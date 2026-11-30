@@ -54,6 +54,7 @@ test('безрамочные окна, кастомные диалоги и MD3-
     await expect(page.locator('#btnMin')).toBeVisible();
     await expect(page.locator('#btnMax')).toBeVisible();
     await expect(page.locator('#btnClose')).toBeVisible();
+    await expect(page.locator('#panelVersion')).toContainText('v');
 
     // Кастомный MD3-диалог поверх главного окна («О программе»).
     await app.evaluate(({ app: electronApp }) => {
