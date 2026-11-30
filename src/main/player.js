@@ -134,6 +134,12 @@ function pageScript(config) {
       haltedUntil: 0,
       videosLeft: next.sleepVideosLeft,
       ticker: null,
+      // Скорость, выбранная в собственном меню скорости TikTok. Пока приложение
+      // само не меняло скорость, она важнее сохранённой по умолчанию.
+      userSpeed: null,
+      configSpeed: next.speed,
+      pickedRate: null,
+      pickedAt: 0,
     };
 
     const videos = () => [...document.querySelectorAll('video')];
@@ -698,12 +704,49 @@ function pageScript(config) {
       apply(video);
     };
 
+    /**
+     * Клик пользователя по пункту меню скорости на сайте («0.75x», «1.25x»…).
+     * Только по реальному (isTrusted) клику: сброс скорости самим сайтом при
+     * смене ролика не должен приниматься за выбор пользователя.
+     */
+    const RATE_LABEL = /^(\\d+(?:[.,]\\d+)?)\\s*[x×]$/i;
+    const handlePick = (event) => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return;
+      let node = event.target;
+      for (let depth = 0; node && depth < 3; depth += 1) {
+        const match = RATE_LABEL.exec((node.textContent || '').trim());
+        if (match) {
+          const rate = Number(match[1].replace(',', '.'));
+          if (rate > 0) {
+            state.pickedRate = rate;
+            state.pickedAt = Date.now();
+          }
+          return;
+        }
+        node = node.parentElement;
+      }
+    };
+
     const handleRate = (event) => {
-      if (!current.stickySpeed) return;
       const video = event.target;
       if (!(video instanceof HTMLVideoElement)) return;
       const own = appliedRate.get(video);
       if (own !== undefined && Math.abs(video.playbackRate - own) <= 0.001) return;
+      // Пользователь выбрал скорость в меню сайта: принимаем её, а не возвращаем
+      // сохранённую. Раньше «липкая скорость» сразу перезаписывала выбор, и
+      // выбрать 0.75x/1.25x/1.5x в меню TikTok было невозможно.
+      if (
+        state.pickedRate !== null &&
+        Date.now() - state.pickedAt < 3000 &&
+        Math.abs(video.playbackRate - state.pickedRate) <= 0.01
+      ) {
+        state.userSpeed = video.playbackRate;
+        current = { ...current, speed: video.playbackRate };
+        appliedRate.set(video, video.playbackRate);
+        state.pickedRate = null;
+        return;
+      }
+      if (!current.stickySpeed) return;
       if (Math.abs(video.playbackRate - current.speed) > 0.001) apply(video);
     };
 
@@ -726,6 +769,8 @@ function pageScript(config) {
     document.addEventListener('loadedmetadata', handle, true);
     document.addEventListener('volumechange', handleVolume, true);
     document.addEventListener('ratechange', handleRate, true);
+    document.addEventListener('pointerdown', handlePick, true);
+    document.addEventListener('click', handlePick, true);
     document.addEventListener('timeupdate', onTimeUpdate, true);
     document.addEventListener('ended', onEnded, true);
 
@@ -740,6 +785,14 @@ function pageScript(config) {
         const beforeLeft = current.sleepVideosLeft;
         const beforeStop = Boolean(current.sleepStopAtEnd);
         current = { ...current, ...configuration };
+        // Любое обновление настроек (громкость, эквалайзер…) присылает и скорость.
+        // Выбор из меню сайта сохраняем, пока приложение не задало новую скорость.
+        if (Math.abs(Number(configuration.speed) - Number(state.configSpeed)) > 0.001) {
+          state.userSpeed = null;
+        } else if (state.userSpeed !== null) {
+          current.speed = state.userSpeed;
+        }
+        state.configSpeed = configuration.speed;
 
         const hasTimer =
           (Number(current.sleepEndsAt) || 0) > 0 ||
@@ -773,6 +826,8 @@ function pageScript(config) {
         document.removeEventListener('loadedmetadata', handle, true);
         document.removeEventListener('volumechange', handleVolume, true);
         document.removeEventListener('ratechange', handleRate, true);
+        document.removeEventListener('pointerdown', handlePick, true);
+        document.removeEventListener('click', handlePick, true);
         document.removeEventListener('timeupdate', onTimeUpdate, true);
         document.removeEventListener('ended', onEnded, true);
         document.querySelectorAll('video').forEach((video) => {
