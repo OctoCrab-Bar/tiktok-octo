@@ -846,9 +846,8 @@ function canGoForward(wc) {
  * помечает записи как "skippable", и смещение -1 схлопывается в текущую же
  * запись (запрос просто игнорируется). goToIndex(index) при этом работает.
  */
-function stepHistory(delta) {
-  if (!ctx.view) return;
-  const wc = ctx.view.webContents;
+function stepHistory(delta, targetWc) {
+  const wc = targetWc && !targetWc.isDestroyed?.() ? targetWc : ctx.view?.webContents;
   if (!wc || wc.isDestroyed()) return;
   try {
     const history = wc.navigationHistory;

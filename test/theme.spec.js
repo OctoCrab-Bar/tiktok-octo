@@ -118,6 +118,43 @@ test('тёмная тема: cookie для всех поддоменов и auto
       .poll(async () => (await cookies()).some((cookie) => cookie.value === 'dark'))
       .toBe(true);
     await expect.poll(async () => brightness(await sample())).toBeLessThan(80);
+
+    // Системная тема: смена системного флага (updated) обновляет cookie и auto-dark с перезагрузкой.
+    await app.evaluate(({ nativeTheme, app: electronApp }) => {
+      const cosmetics = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/cosmetics.js`,
+      );
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      let osDark = true;
+      Object.defineProperty(nativeTheme, 'shouldUseDarkColors', {
+        configurable: true,
+        get: () => osDark,
+      });
+      globalThis.__setOsDark = (next) => {
+        osDark = next;
+        nativeTheme.emit('updated');
+      };
+      globalThis.__themeReloads = 0;
+      ctx.view.webContents.on('did-finish-load', () => {
+        globalThis.__themeReloads += 1;
+      });
+      cosmetics.applyThemeMode('system');
+    });
+
+    await app.evaluate(() => globalThis.__setOsDark(false));
+    await expect
+      .poll(() => app.evaluate(() => globalThis.__themeReloads))
+      .toBeGreaterThanOrEqual(1);
+    await expect.poll(async () => (await cookies()).length).toBe(0);
+    await expect.poll(async () => brightness(await sample())).toBeGreaterThan(220);
+
+    await app.evaluate(() => globalThis.__setOsDark(true));
+    await expect
+      .poll(async () => (await cookies()).some((cookie) => cookie.value === 'dark'))
+      .toBe(true);
+    await expect.poll(async () => brightness(await sample())).toBeLessThan(80);
   } finally {
     if (app) await app.close();
     await new Promise((resolve) => server.close(resolve));

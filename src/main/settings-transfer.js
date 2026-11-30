@@ -19,6 +19,7 @@ const { REGION_PRESETS } = require('./region-catalog');
 const { COSMETIC_RULES } = require('./cosmetic-catalog');
 const { PARTITION } = require('./shared');
 const { stripProxyCredentials, stripRegionCredentials } = require('./proxy-url');
+const logger = require('./logger');
 
 /**
  * Экспорт и импорт настроек одним JSON, плюс ежедневные резервные копии.
@@ -441,13 +442,15 @@ function applyPluginSettings(patch) {
 function refreshLive() {
   const state = readState();
   const proxyBefore = ctx.region?.proxy;
-  const call = (module, method) => {
+  const siteLangBefore = ctx.siteLanguage;
+  const call = (module, method, ...args) => {
     try {
       const loaded = require(module);
-      if (typeof loaded[method] === 'function') loaded[method]();
+      if (typeof loaded[method] === 'function') return loaded[method](...args);
     } catch (err) {
       if (process.env.OCTO_DEBUG) console.warn(`[octo] refresh ${module}.${method}:`, err.message);
     }
+    return undefined;
   };
 
   if (state.uiScale !== undefined) require('./app-context').setUiScale(state.uiScale);
@@ -508,12 +511,20 @@ function refreshLive() {
     call('./cosmetics', 'applyThemeMode', state.themeMode, { reload: false });
   }
   call('./cosmetics', 'schedule');
+  const siteLangChanged = siteLangBefore !== ctx.siteLanguage;
+  const proxyChanged = proxyBefore !== ctx.region?.proxy;
+  let siteLanguageTask = Promise.resolve(false);
   try {
     const ses = require('electron').session.fromPartition(
       require('./profiles').activePartition() || PARTITION,
     );
     require('./cosmetics').prepareTheme(ses);
-    require('./region').applySiteLanguageCookie(ses);
+    siteLanguageTask = require('./region')
+      .applySiteLanguageCookie(ses, { clear: true })
+      .catch((err) => {
+        logger.warn('settings-transfer', 'applySiteLanguageCookie failed', err?.message);
+        return false;
+      });
   } catch {
     /* тема и язык сайта применятся при следующей загрузке страницы */
   }
@@ -525,16 +536,31 @@ function refreshLive() {
 
   const wc = ctx.view?.webContents;
   if (wc && !wc.isDestroyed()) {
-    const zoom = clampNumber(state.zoomFactor, 0.5, 2);
+    const zoom = clampNumber(state.zoomFactor, 0.5, 3);
     wc.setZoomFactor(zoom === null ? 1 : zoom);
   }
   if (ctx.win && !ctx.win.isDestroyed()) {
     ctx.win.setAlwaysOnTop(state.alwaysOnTop === true, state.alwaysOnTop ? 'floating' : 'normal');
   }
 
-  // Импортированный прокси применяем к сессии, иначе панель показывала бы
-  // новый адрес, а запросы шли через старый до перезапуска.
-  if (proxyBefore !== ctx.region?.proxy) call('./region', 'applySavedProxy');
+  // Импортированный прокси и язык сайта применяем к сессии, иначе панель
+  // показывала бы новые значения, а запросы шли со старыми до перезапуска.
+  if (proxyChanged) {
+    siteLanguageTask.finally(() => call('./region', 'applySavedProxy', siteLangChanged));
+  } else if (siteLangChanged) {
+    siteLanguageTask.finally(() => call('./region', 'reloadView', true));
+  } else {
+    siteLanguageTask.then((cleared) => {
+      if (cleared) call('./region', 'reloadView', true);
+    });
+  }
+
+  logger.info('settings-transfer', 'refreshLive applied', {
+    proxyChanged,
+    siteLangChanged,
+    themeMode: ctx.themeMode,
+    themePalette: ctx.themePalette,
+  });
 
   onChange?.();
   pushState();

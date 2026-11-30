@@ -119,15 +119,25 @@ async function togglePlayback() {
            videos.forEach((video) => video.pause());
            return 'paused';
          }
-         const visible = videos.find((video) => {
-           const rect = video.getBoundingClientRect();
-           return rect.width > 120 && rect.height > 120;
-         });
-         const video = visible || videos[0];
+         const video = (${require('./media').ACTIVE_VIDEO_FN_SRC})(videos, true);
          if (!video) return 'none';
          video.play();
          return 'playing';
        })()`,
+      true,
+    );
+    pushState();
+  } catch {
+    /* нет видео на странице */
+  }
+}
+
+async function pausePlayback() {
+  const wc = viewContents();
+  if (!wc) return;
+  try {
+    await wc.executeJavaScript(
+      `document.querySelectorAll('video').forEach((video) => { try { video.pause(); } catch {} });`,
       true,
     );
     pushState();
@@ -573,6 +583,9 @@ function handleCommand(command, payload) {
       break;
     case 'togglePlayback':
       togglePlayback();
+      break;
+    case 'pause':
+      pausePlayback();
       break;
     case 'mute': {
       const next = !wc.isAudioMuted();

@@ -5,7 +5,7 @@ const { PARTITION, CHROME_UA, isTikTokUrl, isAuthHost, isOAuthPopupUrl } = requi
 const downloads = require('./downloads');
 const region = require('./region');
 const { findAppLanguage } = require('./language-catalog');
-const { readState } = require('./store');
+const { readState, writeState } = require('./store');
 const profileRoute = require('./profile-route');
 const logger = require('./logger');
 
@@ -32,6 +32,7 @@ const ALLOWED_PERMISSIONS = new Set([
 ]);
 
 const preparedSessions = new Set();
+let mediaPrompt = null;
 
 const INFRA_STORAGE_PERMISSIONS = new Set([
   'storage-access',
@@ -42,6 +43,59 @@ const INFRA_STORAGE_PERMISSIONS = new Set([
 /** Разрешения выдаём только самому TikTok, а не любому хосту в этой сессии. */
 function isTrustedOrigin(url) {
   return isTikTokUrl(url);
+}
+
+function storedMediaPermission() {
+  const value = readState().mediaPermission;
+  return value === 'allow' || value === 'deny' ? value : '';
+}
+
+function resetMediaPermission() {
+  if (!storedMediaPermission()) return;
+  writeState({ mediaPermission: undefined });
+  logger.info('perm', 'mediaPermission reset');
+}
+
+async function askMediaPermission(origin) {
+  const saved = storedMediaPermission();
+  if (saved) return saved === 'allow';
+  if (mediaPrompt) return mediaPrompt;
+
+  mediaPrompt = (async () => {
+    try {
+      const { ctx } = require('./app-context');
+      const { showMessageBox } = require('./dialogs');
+      const options = {
+        type: 'question',
+        title: 'Доступ к камере и микрофону',
+        message: 'Разрешить TikTok доступ к камере и микрофону?',
+        detail:
+          'Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.',
+        buttons: ['Запретить', 'Разрешить'],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
+      };
+      logger.info('perm', 'media prompt opened', { origin: logger.sanitizeUrl(origin) });
+      const answer = ctx.win
+        ? await showMessageBox(ctx.win, options)
+        : await showMessageBox(options);
+      const allowed = answer?.response === 1;
+      writeState({ mediaPermission: allowed ? 'allow' : 'deny' });
+      logger.info('perm', 'media permission decided', {
+        decision: allowed ? 'allow' : 'deny',
+        origin: logger.sanitizeUrl(origin),
+      });
+      return allowed;
+    } catch (err) {
+      logger.warn('perm', 'media prompt failed', err?.message);
+      return false;
+    } finally {
+      mediaPrompt = null;
+    }
+  })();
+
+  return mediaPrompt;
 }
 
 /** Языки проверки орфографии: язык оболочки, русский и английский. */
@@ -311,58 +365,91 @@ function prepareSession(partition) {
   const part = partition || require('./profiles').activePartition() || PARTITION;
   const ses = session.fromPartition(part);
 
-  // Окно могут пересоздать (macOS activate) — обработчики ставим один раз.
-  if (preparedSessions.has(ses)) return ses;
-  preparedSessions.add(ses);
-  logger.info('session', 'prepareSession', { partition: part });
+  // Окно могут пересоздать или переключить профиль обратно — обработчики ставим
+  // один раз, а текущий прокси применяем при каждом использовании сессии.
+  if (!preparedSessions.has(ses)) {
+    preparedSessions.add(ses);
+    logger.info('session', 'prepareSession', { partition: part });
 
-  // Прокси, Accept-Language для TikTok и согласованные Client Hints.
-  region.installSessionHooks(ses);
-  installSessionHeaders(ses);
-  installNetworkDiagnostics(ses);
+    // Язык сайта, Accept-Language для TikTok и согласованные Client Hints.
+    region.installSessionHooks(ses);
+    installSessionHeaders(ses);
+    installNetworkDiagnostics(ses);
 
-  // Chromium сам добавляет веса (;q=0.9, …) к списку языков; если передать
-  // уже взвешенную строку, получается битый заголовок «ru;q=0.9;q=0.9».
-  ses.setUserAgent(CHROME_UA, 'ru-RU,ru,en-US,en');
-  applySpellChecker(ses);
+    // Chromium сам добавляет веса (;q=0.9, …) к списку языков; если передать
+    // уже взвешенную строку, получается битый заголовок «ru;q=0.9;q=0.9».
+    ses.setUserAgent(CHROME_UA, 'ru-RU,ru,en-US,en');
+    applySpellChecker(ses);
 
-  ses.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const origin = details?.requestingUrl || wc?.getURL() || '';
-    if (!ALLOWED_PERMISSIONS.has(permission)) {
-      logger.info('perm', 'request denied (not allowed)', {
+    ses.setPermissionRequestHandler((wc, permission, callback, details) => {
+      const origin = details?.requestingUrl || details?.securityOrigin || wc?.getURL() || '';
+      if (!ALLOWED_PERMISSIONS.has(permission)) {
+        logger.info('perm', 'request denied (not allowed)', {
+          permission,
+          origin: logger.sanitizeUrl(origin),
+        });
+        return callback(false);
+      }
+      if (permission === 'media') {
+        if (!isTrustedOrigin(origin)) {
+          logger.info('perm', 'request denied (untrusted)', {
+            permission,
+            origin: logger.sanitizeUrl(origin),
+          });
+          return callback(false);
+        }
+        const saved = storedMediaPermission();
+        if (saved) {
+          const allowed = saved === 'allow';
+          logger.info('perm', allowed ? 'request granted (saved)' : 'request denied (saved)', {
+            permission,
+            origin: logger.sanitizeUrl(origin),
+          });
+          return callback(allowed);
+        }
+        askMediaPermission(origin).then((allowed) => callback(allowed));
+        return;
+      }
+      const allowed = permissionAllowed(permission, origin);
+      logger.info('perm', allowed ? 'request granted' : 'request denied (untrusted)', {
         permission,
         origin: logger.sanitizeUrl(origin),
       });
-      return callback(false);
-    }
-    const allowed = permissionAllowed(permission, origin);
-    logger.info('perm', allowed ? 'request granted' : 'request denied (untrusted)', {
-      permission,
-      origin: logger.sanitizeUrl(origin),
+      callback(allowed);
     });
-    callback(allowed);
-  });
 
-  ses.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
-    const origin = requestingOrigin || wc?.getURL() || '';
-    const allowed = permissionAllowed(permission, origin);
-    if (!allowed && (isTikTokUrl(origin) || isTikTokInfraUrl(origin))) {
-      logger.throttled(
-        `perm-check:${permission}`,
-        10_000,
-        'DEBUG',
-        'perm',
-        'permissionCheck denied',
-        { permission, origin: logger.sanitizeUrl(origin) },
-      );
-    }
-    return allowed;
-  });
+    ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+      const origin = details?.securityOrigin || requestingOrigin || wc?.getURL() || '';
+      if (permission === 'media') {
+        if (!isTrustedOrigin(origin)) return false;
+        return storedMediaPermission() === 'allow';
+      }
+      const allowed = permissionAllowed(permission, origin);
+      if (!allowed && (isTikTokUrl(origin) || isTikTokInfraUrl(origin))) {
+        logger.throttled(
+          `perm-check:${permission}`,
+          10_000,
+          'DEBUG',
+          'perm',
+          'permissionCheck denied',
+          { permission, origin: logger.sanitizeUrl(origin) },
+        );
+      }
+      return allowed;
+    });
 
-  // Загрузки: системный диалог сохранения + очередь и прогресс в панели.
-  ses.on('will-download', (_event, item, webContents) => downloads.handle(item, webContents));
+    // Загрузки: системный диалог сохранения + очередь и прогресс в панели.
+    ses.on('will-download', (_event, item, webContents) => downloads.handle(item, webContents));
+  }
 
+  region.applyProxy(ses);
   return ses;
 }
 
-module.exports = { prepareSession, applySpellChecker, ALLOWED_PERMISSIONS };
+module.exports = {
+  prepareSession,
+  applySpellChecker,
+  storedMediaPermission,
+  resetMediaPermission,
+  ALLOWED_PERMISSIONS,
+};

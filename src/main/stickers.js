@@ -1371,9 +1371,85 @@ function fallbackScript(base64, mime, name) {
 })()`;
 }
 
-function autoSendScript() {
+const SNAPSHOT_HELPER = `
+  const previewNodes = (root) => {
+    if (!root) return [];
+    return deepAll(
+      'img[src^="blob:"], img[src^="data:"], [data-e2e*="preview"], [data-e2e*="attachment"], [class*="Preview"], [class*="Attachment"], [class*="Upload"]',
+      root,
+    ).filter((el) => {
+      if (el.tagName === 'IMG' && (el.complete && el.naturalWidth > 0)) return true;
+      return isVisible(el);
+    });
+  };
+  const peerHeaderText = () => {
+    const header = deepFind(
+      '[data-e2e="chat-room-header"], [data-e2e*="user-name"], [data-e2e*="chat-name"], [class*="ChatHeader"], header h2, header h3',
+    );
+    return header ? (header.innerText || header.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 120) : '';
+  };
+  const composerScope = (composer) => {
+    if (!composer) return null;
+    const preferred = composer.closest(
+      '[data-e2e*="chat"], [data-e2e*="message"], [class*="Chat"], [class*="chat"], [class*="Message"], [class*="message"], form',
+    );
+    const hasSend = (root) =>
+      root &&
+      deepAll('button, [role="button"]', root).some((el) => {
+        const aria = (el.getAttribute('aria-label') || '').trim().toLowerCase();
+        const text = (el.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+        const cls = typeof el.className === 'string' ? el.className : '';
+        const e2e = (el.getAttribute('data-e2e') || '').trim().toLowerCase();
+        return (
+          e2e.includes('message-send') ||
+          e2e.includes('send-button') ||
+          e2e === 'send' ||
+          /StyledSendButton|SendButton|send-button/i.test(cls) ||
+          /^(send|отправить)$/.test(text) ||
+          aria === 'send' ||
+          aria === 'send message' ||
+          aria === 'отправить' ||
+          aria === 'отправить сообщение'
+        );
+      });
+    if (preferred && hasSend(preferred)) return preferred;
+    let cur = preferred || composer.parentElement;
+    while (cur && cur !== document.documentElement) {
+      const otherComposers = deepAll(COMPOSER_SELECTOR, cur).filter(
+        (node) => isTypingField(node) && !isSearchField(node) && isVisible(node),
+      );
+      if (otherComposers.length > 1) break;
+      if (hasSend(cur)) return cur;
+      cur = cur.parentElement;
+    }
+    return preferred || composer.parentElement || null;
+  };
+`;
+
+function captureTargetScript(token) {
+  return `(() => {
+  ${DEEP_QUERY_EXPR}
+  ${SNAPSHOT_HELPER}
+  const composer = findComposer();
+  const scope = composerScope(composer);
+  window.__octoStickerTarget = { token: ${JSON.stringify(token)}, composer, scope };
+  if (scope) scope.setAttribute('data-octo-sticker-scope', ${JSON.stringify(token)});
+  return {
+    token: ${JSON.stringify(token)},
+    href: location.href,
+    peerText: peerHeaderText(),
+    initialPreviews: previewNodes(scope).length,
+    hadComposer: Boolean(composer),
+    hasScope: Boolean(scope),
+  };
+})()`;
+}
+
+function autoSendScript(snapshot = {}) {
   return `(async () => {
   ${DEEP_QUERY_EXPR}
+  ${SNAPSHOT_HELPER}
+  const snap = ${JSON.stringify(snapshot || {})};
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const visible = (element) => {
     if (!element || element.disabled) return false;
@@ -1384,32 +1460,84 @@ function autoSendScript() {
     return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) !== 0;
   };
   const labels = new Set(['send', 'send message', 'отправить', 'отправить сообщение']);
-  const candidates = () =>
-    deepAll('button, [role="button"]').filter((element) => {
-      const aria = (element.getAttribute('aria-label') || '').trim().toLowerCase();
-      const text = (element.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
-      const cls = typeof element.className === 'string' ? element.className : '';
-      const e2e = (element.getAttribute('data-e2e') || '').trim().toLowerCase();
-      return (
-        e2e.includes('message-send') ||
-        e2e.includes('send-button') ||
-        e2e === 'send' ||
-        /StyledSendButton|SendButton|send-button/i.test(cls) ||
-        /^(send|отправить)$/.test(text) ||
-        labels.has(aria)
-      );
-    });
+  const isSendButton = (element) => {
+    const aria = (element.getAttribute('aria-label') || '').trim().toLowerCase();
+    const text = (element.textContent || '').replace(/\\s+/g, ' ').trim().toLowerCase();
+    const cls = typeof element.className === 'string' ? element.className : '';
+    const e2e = (element.getAttribute('data-e2e') || '').trim().toLowerCase();
+    return (
+      e2e.includes('message-send') ||
+      e2e.includes('send-button') ||
+      e2e === 'send' ||
+      /StyledSendButton|SendButton|send-button/i.test(cls) ||
+      /^(send|отправить)$/.test(text) ||
+      labels.has(aria)
+    );
+  };
+  const currentScope = () => {
+    const marked = snap.token
+      ? deepFind('[data-octo-sticker-scope="' + snap.token + '"]')
+      : null;
+    if (marked && marked.isConnected) return marked;
+    return composerScope(findComposer());
+  };
+  const cleanup = () => {
+    if (window.__octoStickerTarget?.token === snap.token) delete window.__octoStickerTarget;
+    if (!snap.token) return;
+    deepAll('[data-octo-sticker-scope="' + snap.token + '"]').forEach((node) =>
+      node.removeAttribute('data-octo-sticker-scope'),
+    );
+  };
 
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    const send = candidates().find(visible);
-    if (send) {
-      send.click();
-      await sleep(350);
-      return { clicked: true };
+  let sawPreview = false;
+  try {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (snap.href && location.href !== snap.href) {
+        return { clicked: false, reason: 'peer-changed' };
+      }
+      const nowPeer = peerHeaderText();
+      if (snap.peerText && nowPeer && nowPeer !== snap.peerText) {
+        return { clicked: false, reason: 'peer-changed' };
+      }
+      const savedTarget =
+        window.__octoStickerTarget?.token === snap.token ? window.__octoStickerTarget : null;
+      if (snap.hadComposer && savedTarget?.composer && !savedTarget.composer.isConnected) {
+        return { clicked: false, reason: 'peer-changed' };
+      }
+
+      const scope = currentScope();
+      const composer = savedTarget?.composer && savedTarget.composer.isConnected
+        ? savedTarget.composer
+        : findComposer();
+      if (scope) {
+        const previews = previewNodes(scope);
+        const hasPreviewDom = previews.length > (Number(snap.initialPreviews) || 0);
+        const composerDraft = composer
+          ? (typeof composer.value === 'string' ? composer.value : composer.innerText || '').trim()
+          : '';
+        const accessibleInputs = deepAll('input[type="file"]', scope).filter(isImageInput);
+        const hasInputFiles = accessibleInputs.some((input) => input.files && input.files.length > 0);
+        const attachmentReady = composerDraft
+          ? hasPreviewDom
+          : hasPreviewDom || (accessibleInputs.length ? hasInputFiles : true);
+        if (attachmentReady) {
+          sawPreview = true;
+          const send = deepAll('button, [role="button"]', scope).find(
+            (btn) => isSendButton(btn) && visible(btn),
+          );
+          if (send) {
+            send.click();
+            await sleep(350);
+            return { clicked: true };
+          }
+        }
+      }
+      await sleep(200);
     }
-    await sleep(200);
+    return { clicked: false, reason: sawPreview ? 'no-send-button' : 'no-preview' };
+  } finally {
+    cleanup();
   }
-  return { clicked: false };
 })()`;
 }
 
@@ -1483,6 +1611,11 @@ async function runSend(item, wc, ticket, report) {
     console.warn('[octo] sticker chat frame:', report.frame);
   }
 
+  const targetSnapshot =
+    (await evaluateFrame(chatFrame, captureTargetScript(`octo-${ticket}`), { timeout: 2000 })) ||
+    {};
+  if (activeSend !== ticket) return { ok: false, error: 'timeout' };
+
   let attached = null;
   if (chatFrame === wc.mainFrame) {
     report.stage = 'attach-input';
@@ -1534,16 +1667,17 @@ async function runSend(item, wc, ticket, report) {
   report.mode = attached.mode;
   writeSendLog(report);
 
-  // Даём сайту создать превью и включаем кнопку отправки.
-  await new Promise((resolve) => setTimeout(resolve, 650));
+  // Даём сайту создать превью и ищем кнопку отправки только в том же диалоге и контейнере.
+  await new Promise((resolve) => setTimeout(resolve, 250));
   if (activeSend !== ticket) return { ok: false, error: 'timeout' };
   report.stage = 'autosend';
   writeSendLog(report);
-  const sent = await evaluateFrame(chatFrame, autoSendScript(), { timeout: 6000 });
+  const sent = await evaluateFrame(chatFrame, autoSendScript(targetSnapshot), { timeout: 6000 });
   if (activeSend !== ticket) return { ok: false, error: 'timeout' };
 
   report.stage = 'done';
   report.sent = Boolean(sent?.clicked);
+  report.autoSendReason = sent?.reason || '';
 
   // После отправки TikTok может ответить баннером «недоступно в регионе».
   let regionBlocked = false;
@@ -1559,13 +1693,20 @@ async function runSend(item, wc, ticket, report) {
     toast('Получатель не может получать фото в личных сообщениях — картинка не доставлена');
   } else if (sent?.clicked) {
     toast('Картинка отправлена');
+  } else if (sent?.reason === 'peer-changed') {
+    toast('Собеседник сменился — отправка стикера отменена');
+  } else if (sent?.reason === 'no-preview') {
+    toast('Сайт не принял картинку — отправка отменена');
   } else {
     toast('Картинка прикреплена — нажмите «Отправить» в чате');
   }
 
   pushState();
+  const failed = regionBlocked || sent?.reason === 'peer-changed' || sent?.reason === 'no-preview';
   return {
-    ok: !regionBlocked,
+    ok: !failed,
+    error:
+      sent?.reason === 'peer-changed' || sent?.reason === 'no-preview' ? sent.reason : undefined,
     mode: attached.mode,
     sent: Boolean(sent?.clicked),
     regionBlocked,
@@ -1699,4 +1840,6 @@ module.exports = {
   openNativePanel,
   send,
   sendFile,
+  findChatFrame,
+  DEEP_QUERY_EXPR,
 };

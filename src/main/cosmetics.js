@@ -1452,7 +1452,9 @@ async function syncThemeCookies(ses, enabled) {
  * данных TikTok, который стирает cookie.
  */
 async function prepareTheme(ses) {
-  await syncThemeCookies(ses, isEnabled('dark-theme'));
+  const dark = isEnabled('dark-theme');
+  lastAppliedDark = dark;
+  await syncThemeCookies(ses, dark);
 }
 
 /**
@@ -1770,6 +1772,7 @@ let timer = null;
 let scriptTimer = null;
 let onChange = null;
 let eco = false;
+let lastAppliedDark = null;
 
 function settings() {
   const value = readState().cosmetics;
@@ -2016,7 +2019,7 @@ function schedule(delay = 300) {
 
 function applyThemeMode(mode, { reload = true } = {}) {
   const nextMode = mode === 'system' || mode === 'light' || mode === 'dark' ? mode : 'dark';
-  const prevDark = isEnabled('dark-theme');
+  const prevDark = lastAppliedDark === null ? isEnabled('dark-theme') : lastAppliedDark;
   try {
     nativeTheme.themeSource = nextMode;
   } catch {
@@ -2024,6 +2027,14 @@ function applyThemeMode(mode, { reload = true } = {}) {
   }
   const nextDark =
     nextMode === 'system' ? Boolean(nativeTheme.shouldUseDarkColors) : nextMode === 'dark';
+  lastAppliedDark = nextDark;
+
+  logger.info('cosmetics', 'applyThemeMode', {
+    mode: nextMode,
+    prevDark,
+    nextDark,
+    reload: Boolean(reload && nextDark !== prevDark),
+  });
 
   ctx.themeMode = nextMode;
   writeState({
@@ -2131,6 +2142,9 @@ function applyThemeRainbow(patch) {
 function initThemeListener() {
   try {
     nativeTheme.themeSource = getThemeMode();
+    lastAppliedDark = isEnabled('dark-theme');
+    setCosmeticsState(effectiveSettings());
+    syncThemeContext();
     nativeTheme.on('updated', () => {
       if (getThemeMode() !== 'system') return;
       applyThemeMode('system', { reload: true });
@@ -2195,6 +2209,7 @@ if (ctx.themeRandomOnStart) {
 }
 ctx.themeCustom = getThemeCustom();
 ctx.themeRainbow = getThemeRainbow();
+lastAppliedDark = isEnabled('dark-theme');
 setCosmeticsState(effectiveSettings());
 autoTheme.setMd3Enabled(isEnabled('md3-design'));
 syncThemeContext();

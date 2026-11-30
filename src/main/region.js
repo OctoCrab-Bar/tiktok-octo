@@ -68,22 +68,24 @@ async function applySiteLanguageCookie(ses, { clear = false } = {}) {
   const site = activeSiteLanguage();
 
   if (!site) {
-    if (!clear) return;
+    if (!clear) return false;
     let cookies = [];
     try {
       cookies = await ses.cookies.get({ name: 'default_lang' });
     } catch {
-      return;
+      return false;
     }
+    let removed = false;
     for (const cookie of cookies) {
       const host = String(cookie.domain || 'www.tiktok.com').replace(/^\./, '');
       try {
         await ses.cookies.remove(`https://${host}${cookie.path || '/'}`, cookie.name);
+        removed = true;
       } catch {
         /* cookie уже удалена */
       }
     }
-    return;
+    return removed;
   }
 
   const expirationDate = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
@@ -268,6 +270,7 @@ async function resetSiteData() {
     require('./profile-route').clearKnownProfilePath(
       require('./profiles').activePartition() || PARTITION,
     );
+    require('./session').resetMediaPermission();
     // Сброс стёр cookie темы и языка — вернём их до перезагрузки страницы.
     await cosmetics.prepareTheme(ses);
     await applySiteLanguageCookie(ses);
@@ -431,14 +434,16 @@ function applyProxy(ses) {
     mode: cfg.mode || (ctx.dpi?.active ? 'dpi' : 'proxy'),
     proxy: logger.describeProxy(ctx.region.proxy),
   });
-  return ses.setProxy(cfg).catch((err) => {
+  const task = ses.setProxy(cfg).catch((err) => {
     logger.error('region', 'setProxy failed', err?.message);
     if (process.env.OCTO_DEBUG) console.warn('[octo] proxy failed:', err.message);
   });
+  proxyReady = task;
+  return task;
 }
 
 /** Применить текущий способ смены IP и перезагрузить ленту. */
-function refreshProxy() {
+function refreshProxy(ignoreCache = false) {
   const ses = appSession();
   if (!ses) return;
   // Перезагрузку ждём до применения прокси: иначе первый запрос страницы
@@ -449,13 +454,13 @@ function refreshProxy() {
     } catch {
       /* старые соединения закроются сами */
     }
-    reloadView();
+    reloadView(ignoreCache);
   });
 }
 
 /** После импорта настроек: применить сохранённый адрес без перезапуска. */
-function applySavedProxy() {
-  refreshProxy();
+function applySavedProxy(ignoreCache = false) {
+  refreshProxy(ignoreCache);
 }
 
 function applyRequestHeaders(details) {
@@ -470,13 +475,12 @@ function applyRequestHeaders(details) {
 }
 
 /**
- * Восстанавливает сохранённый прокси и cookie языка при старте persistent-сессии.
- * Перехватчик onBeforeSendHeaders регистрируется единым местом в session.js,
- * чтобы не перетирать другие модификации заголовков той же сессии.
+ * Разовая подготовка сессии для региона и языка сайта.
+ * Прокси применяется отдельно перед каждым созданием/переключением view,
+ * чтобы смена адреса в другом профиле подхватывалась и уже открытой сессией.
  */
 function installSessionHooks(ses) {
-  proxyReady = applyProxy(ses);
-  applySiteLanguageCookie(ses).catch(() => {});
+  applySiteLanguageCookie(ses, { clear: true }).catch(() => {});
 }
 
 function setPreset(id) {
@@ -723,6 +727,8 @@ module.exports = {
   setDpiBypass,
   prepareDpi,
   applySavedProxy,
+  applyProxy,
+  reloadView,
   checkIp,
   testConnection,
   discoverProxies,

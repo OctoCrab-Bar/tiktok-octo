@@ -3426,8 +3426,8 @@ function renderResilience() {
   renderUiFont();
 
   const parts = [];
-  parts.push(state.onBattery === true ? 'Питание: батарея' : 'Питание: сеть');
-  if (state.eco === true) parts.push('экономный режим включён');
+  parts.push(tr(state.onBattery === true ? 'Питание: батарея' : 'Питание: сеть'));
+  if (state.eco === true) parts.push(tr('экономный режим включён'));
   el.ecoNote.textContent = parts.join(' · ');
 }
 
@@ -4069,7 +4069,9 @@ setInterval(() => {
     if (payload.action !== 'open') return;
 
     current = payload;
-    sourceEl.textContent = payload.pluginName || 'Плагин';
+    if (payload.pluginName) sourceEl.setAttribute('data-i18n-skip', '');
+    else sourceEl.removeAttribute('data-i18n-skip');
+    sourceEl.textContent = payload.pluginName || tr('Плагин');
     titleEl.textContent = payload.title || '';
     messageEl.textContent = payload.message || '';
     messageEl.hidden = !payload.message;

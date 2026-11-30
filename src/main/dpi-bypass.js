@@ -1,5 +1,6 @@
 'use strict';
 
+const dns = require('node:dns');
 const https = require('node:https');
 const net = require('node:net');
 const logger = require('./logger');
@@ -50,25 +51,207 @@ function track(socket) {
   socket.once('close', () => sockets.delete(socket));
 }
 
-/** В обычной жизни пропускаем только HTTPS и не-локальные IP; в тестах нужен свой порт. */
-function isPrivateHost(host) {
-  const lower = String(host || '').toLowerCase();
-  if (lower === 'localhost' || lower === '::1' || lower === '::') return true;
-  if (/^fe80:/i.test(lower) || /^fc[0-9a-f]{2}:/i.test(lower) || /^fd[0-9a-f]{2}:/i.test(lower)) {
-    return true;
+function stripHost(raw) {
+  let text = String(raw || '').trim();
+  if (text.startsWith('[') && text.endsWith(']')) text = text.slice(1, -1);
+  const zone = text.indexOf('%');
+  if (zone !== -1) text = text.slice(0, zone);
+  return text.replace(/\.+$/, '').toLowerCase();
+}
+
+function parseIpv4Part(part) {
+  if (!part) return null;
+  if (/^0x[0-9a-f]+$/i.test(part)) return Number.parseInt(part.slice(2), 16);
+  if (/^0[0-7]+$/.test(part)) return Number.parseInt(part.slice(1), 8);
+  if (/^(?:0|[1-9][0-9]*)$/.test(part)) return Number.parseInt(part, 10);
+  return null;
+}
+
+function parseIpv4ToUint32(host) {
+  if (!host || host.startsWith('.') || host.endsWith('.') || host.includes('..')) return null;
+  const rawParts = host.split('.');
+  if (rawParts.length < 1 || rawParts.length > 4) return null;
+  const parts = [];
+  for (const rawPart of rawParts) {
+    const val = parseIpv4Part(rawPart);
+    if (val === null || !Number.isFinite(val) || val < 0) return null;
+    parts.push(val);
   }
-  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(lower);
-  if (!m) return false;
-  const [a, b] = [Number(m[1]), Number(m[2])];
+  if (parts.length === 1) {
+    return parts[0] <= 0xffffffff ? parts[0] >>> 0 : null;
+  }
+  if (parts.length === 2) {
+    if (parts[0] > 255 || parts[1] > 0xffffff) return null;
+    return ((parts[0] << 24) | parts[1]) >>> 0;
+  }
+  if (parts.length === 3) {
+    if (parts[0] > 255 || parts[1] > 255 || parts[2] > 0xffff) return null;
+    return ((parts[0] << 24) | (parts[1] << 16) | parts[2]) >>> 0;
+  }
+  if (parts.some((p) => p > 255)) return null;
+  return ((parts[0] << 24) | (parts[1] << 16) | (parts[2] << 8) | parts[3]) >>> 0;
+}
+
+function ipv4BytesFromUint32(val) {
+  return [(val >>> 24) & 0xff, (val >>> 16) & 0xff, (val >>> 8) & 0xff, val & 0xff];
+}
+
+function isPrivateIpv4Bytes(a, b, c) {
   return (
     a === 0 ||
     a === 10 ||
     a === 127 ||
+    (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
+    (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+    (a === 203 && b === 0 && c === 113) ||
+    a >= 224
   );
+}
+
+function parseDottedIpv4Bytes(segment) {
+  const parts = segment.split('.');
+  if (parts.length !== 4) return null;
+  const bytes = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9][0-9]*)$/.test(part)) return null;
+    const num = Number(part);
+    if (num < 0 || num > 255) return null;
+    bytes.push(num);
+  }
+  return bytes;
+}
+
+function parseIpv6Groups(host) {
+  if (!host || !host.includes(':')) return null;
+  const halves = host.split('::');
+  if (halves.length > 2) return null;
+
+  const parseSide = (side, allowIpv4Tail) => {
+    if (!side) return [];
+    const tokens = side.split(':');
+    const out = [];
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i];
+      if (!token) return null;
+      if (token.includes('.')) {
+        if (!allowIpv4Tail || i !== tokens.length - 1) return null;
+        const bytes = parseDottedIpv4Bytes(token);
+        if (!bytes) return null;
+        out.push((bytes[0] << 8) | bytes[1], (bytes[2] << 8) | bytes[3]);
+      } else {
+        if (!/^[0-9a-f]{1,4}$/i.test(token)) return null;
+        out.push(Number.parseInt(token, 16));
+      }
+    }
+    return out;
+  };
+
+  const hasDoubleColon = halves.length === 2;
+  const left = parseSide(halves[0], !hasDoubleColon);
+  const right = hasDoubleColon ? parseSide(halves[1], true) : [];
+  if (!left || !right) return null;
+
+  if (hasDoubleColon) {
+    const missing = 8 - (left.length + right.length);
+    if (missing < 1) return null;
+    return [...left, ...new Array(missing).fill(0), ...right];
+  }
+  return left.length === 8 ? left : null;
+}
+
+function isPrivateIpv6Groups(g) {
+  if (g.every((v) => v === 0)) return true; // ::
+  if (
+    g[0] === 0 &&
+    g[1] === 0 &&
+    g[2] === 0 &&
+    g[3] === 0 &&
+    g[4] === 0 &&
+    g[5] === 0 &&
+    g[6] === 0 &&
+    g[7] === 1
+  ) {
+    return true; // ::1
+  }
+  // IPv4-mapped (::ffff:a.b.c.d), IPv4-compatible (::a.b.c.d), IPv4-translated (::ffff:0:a.b.c.d)
+  if (
+    (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0xffff) ||
+    (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) ||
+    (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0 && g[4] === 0xffff && g[5] === 0)
+  ) {
+    return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
+  }
+  // NAT64 (64:ff9b::/96 и 64:ff9b:1::/48)
+  if (g[0] === 0x0064 && g[1] === 0xff9b) {
+    if (g[2] === 0 && g[3] === 0 && g[4] === 0 && g[5] === 0) {
+      return isPrivateIpv4Bytes(g[6] >> 8, g[6] & 0xff, g[7] >> 8, g[7] & 0xff);
+    }
+    if (g[2] === 0x0001) return true;
+  }
+  if ((g[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
+  if ((g[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
+  if ((g[0] & 0xffc0) === 0xfec0) return true; // fec0::/10
+  if ((g[0] & 0xff00) === 0xff00) return true; // ff00::/8
+  if (g[0] === 0x2001 && g[1] === 0x0db8) return true; // 2001:db8::/32
+  if (g[0] === 0x2002) {
+    return isPrivateIpv4Bytes(g[1] >> 8, g[1] & 0xff, g[2] >> 8, g[2] & 0xff);
+  }
+  return false;
+}
+
+function canonicalizeIp(host) {
+  const clean = stripHost(host);
+  if (!clean) return '';
+  const v4 = parseIpv4ToUint32(clean);
+  if (v4 !== null) {
+    const [a, b, c, d] = ipv4BytesFromUint32(v4);
+    return `${a}.${b}.${c}.${d}`;
+  }
+  const v6 = parseIpv6Groups(clean);
+  if (v6) {
+    if (
+      v6[0] === 0 &&
+      v6[1] === 0 &&
+      v6[2] === 0 &&
+      v6[3] === 0 &&
+      v6[4] === 0 &&
+      v6[5] === 0xffff
+    ) {
+      const a = v6[6] >> 8;
+      const b = v6[6] & 0xff;
+      const c = v6[7] >> 8;
+      const d = v6[7] & 0xff;
+      return `::ffff:${a}.${b}.${c}.${d}`;
+    }
+    return v6.map((group) => group.toString(16)).join(':');
+  }
+  return '';
+}
+
+/** В обычной жизни пропускаем только HTTPS и не-локальные IP; в тестах нужен свой порт. */
+function isPrivateHost(host) {
+  const clean = stripHost(host);
+  if (
+    !clean ||
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean === 'local' ||
+    clean.endsWith('.local')
+  ) {
+    return true;
+  }
+  const v4 = parseIpv4ToUint32(clean);
+  if (v4 !== null) {
+    const [a, b, c, d] = ipv4BytesFromUint32(v4);
+    return isPrivateIpv4Bytes(a, b, c, d);
+  }
+  const v6 = parseIpv6Groups(clean);
+  if (v6) return isPrivateIpv6Groups(v6);
+  return false;
 }
 
 function allowedTarget(host, targetPort) {
@@ -250,13 +433,17 @@ function fetchDohJson(url) {
           try {
             const json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
             const answers = Array.isArray(json.Answer) ? json.Answer : [];
-            const record = answers.find((item) => item.type === 1 && net.isIPv4(item.data));
+            const record = answers.find(
+              (item) =>
+                (item.type === 1 || item.type === 28) && net.isIP(String(item.data || '')) !== 0,
+            );
             if (!record) {
               resolve(null);
               return;
             }
+            const canonical = canonicalizeIp(record.data) || String(record.data).trim();
             const ttl = Math.min(300, Math.max(30, Number(record.TTL) || 60));
-            resolve({ ip: record.data, expiresAt: Date.now() + ttl * 1000 });
+            resolve({ ip: canonical, expiresAt: Date.now() + ttl * 1000 });
           } catch {
             resolve(null);
           }
@@ -276,10 +463,12 @@ function fetchDohJson(url) {
  * При неудаче или в E2E-тестах возвращает исходный хост для системного DNS.
  */
 async function resolveTargetHost(host) {
-  if (!host || net.isIP(host) !== 0 || isPrivateHost(host)) return host;
-  if (process.env.OCTO_E2E === '1' && !process.env.OCTO_DOH_URL) return host;
+  const clean = stripHost(host);
+  const directIp = canonicalizeIp(clean);
+  if (!clean || directIp || isPrivateHost(clean)) return directIp || clean;
+  if (process.env.OCTO_E2E === '1' && !process.env.OCTO_DOH_URL) return clean;
 
-  const key = host.toLowerCase();
+  const key = clean;
   const cached = dnsCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.ip;
   if (cached) dnsCache.delete(key);
@@ -292,6 +481,7 @@ async function resolveTargetHost(host) {
   for (const url of urls) {
     const resolved = await fetchDohJson(url);
     if (resolved) {
+      if (isPrivateHost(resolved.ip)) return resolved.ip;
       if (dnsCache.size >= DOH_CACHE_MAX) {
         const oldest = dnsCache.keys().next().value;
         if (oldest) dnsCache.delete(oldest);
@@ -301,7 +491,24 @@ async function resolveTargetHost(host) {
     }
   }
 
-  return host;
+  return clean;
+}
+
+async function lookupPublicIp(host, lookup = dns.promises.lookup) {
+  try {
+    const results = await lookup(host, { all: true });
+    if (!Array.isArray(results) || !results.length) return { ok: false, blocked: false };
+    for (const entry of results) {
+      if (isPrivateHost(entry.address)) return { ok: false, blocked: true };
+    }
+    const ipv4 = results.find((entry) => entry.family === 4);
+    const chosen = ipv4 || results[0];
+    const ip = canonicalizeIp(chosen.address) || chosen.address;
+    if (isPrivateHost(ip)) return { ok: false, blocked: true };
+    return { ok: true, ip };
+  } catch {
+    return { ok: false, blocked: false };
+  }
 }
 
 function deny(client, status, reason) {
@@ -313,12 +520,36 @@ function deny(client, status, reason) {
 }
 
 async function openTunnel(client, host, targetPort, rest) {
-  const connectHost = await resolveTargetHost(host);
+  let connectHost = await resolveTargetHost(host);
   if (client.destroyed) return;
 
+  const allowLocal = process.env.OCTO_E2E === '1' && !process.env.OCTO_DOH_URL;
+  if (!allowLocal) {
+    if (isPrivateHost(connectHost)) {
+      logger.warn('dpi', 'blocked private resolved target', { host });
+      deny(client, 403, 'Forbidden');
+      return;
+    }
+    if (!canonicalizeIp(connectHost)) {
+      const dnsResult = await lookupPublicIp(connectHost);
+      if (client.destroyed) return;
+      if (!dnsResult.ok) {
+        if (dnsResult.blocked) {
+          logger.warn('dpi', 'blocked private DNS target', { host });
+          deny(client, 403, 'Forbidden');
+        } else {
+          logger.warn('dpi', 'DNS lookup failed', { host });
+          deny(client, 502, 'Bad Gateway');
+        }
+        return;
+      }
+      connectHost = dnsResult.ip;
+    }
+  } else {
+    connectHost = canonicalizeIp(connectHost) || connectHost;
+  }
+
   const connectOpts = { host: connectHost, port: targetPort };
-  // Если DoH не сработал, предпочитаем IPv4: на части провайдеров IPv6 висит.
-  if (net.isIP(connectHost) === 0 && !isPrivateHost(connectHost)) connectOpts.family = 4;
 
   const upstream = net.connect(connectOpts);
   track(upstream);
@@ -452,14 +683,28 @@ function handleConnection(client) {
     }
 
     const target = parts[1];
-    const colon = target.lastIndexOf(':');
-    if (colon <= 0) {
-      deny(client, 400, 'Bad Request');
-      return;
+    let rawHost = '';
+    let portStr = '';
+    if (target.startsWith('[')) {
+      const close = target.indexOf(']');
+      if (close <= 1 || target[close + 1] !== ':') {
+        deny(client, 400, 'Bad Request');
+        return;
+      }
+      rawHost = target.slice(1, close);
+      portStr = target.slice(close + 2);
+    } else {
+      const colon = target.lastIndexOf(':');
+      if (colon <= 0 || target.indexOf(':') !== colon) {
+        deny(client, 400, 'Bad Request');
+        return;
+      }
+      rawHost = target.slice(0, colon);
+      portStr = target.slice(colon + 1);
     }
 
-    const host = target.slice(0, colon).replace(/^\[|\]$/g, '');
-    const targetPort = Number(target.slice(colon + 1));
+    const host = stripHost(rawHost);
+    const targetPort = Number(portStr);
     if (!host || !Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65535) {
       deny(client, 400, 'Bad Request');
       return;
@@ -540,4 +785,9 @@ module.exports = {
   isActive,
   findClientHelloSni,
   buildTlsPieces,
+  canonicalizeIp,
+  isPrivateHost,
+  allowedTarget,
+  resolveTargetHost,
+  lookupPublicIp,
 };

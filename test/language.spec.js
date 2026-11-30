@@ -128,3 +128,47 @@ test('язык интерфейса и сайта переключается и 
     await app?.close();
   }
 });
+
+test('словари: все строки интерфейса и ключи переведены без английских заглушек', () => {
+  const localesDir = path.join(__dirname, '..', 'src', 'main', 'locales');
+  const en = JSON.parse(fs.readFileSync(path.join(localesDir, 'en.json'), 'utf8'));
+  const files = fs.readdirSync(localesDir).filter((name) => name.endsWith('.json'));
+  const enKeys = Object.keys(en).sort();
+
+  for (const file of files) {
+    const data = JSON.parse(fs.readFileSync(path.join(localesDir, file), 'utf8'));
+    expect(Object.keys(data).sort(), `${file}: набор ключей`).toEqual(enKeys);
+    if (file !== 'en.json') {
+      for (const mustTranslate of [
+        'Закреплять скорость',
+        'Добавить профиль',
+        'История просмотров',
+        '+1 кадр',
+        '−1 кадр',
+        'Автор TikTok',
+        'Доступ к камере и микрофону',
+        'Обновить аудиовыходы',
+      ]) {
+        expect(data[mustTranslate], `${file}:${mustTranslate}`).toBeTruthy();
+        expect(
+          data[mustTranslate],
+          `${file}:${mustTranslate} не должен быть на английском`,
+        ).not.toBe(en[mustTranslate]);
+      }
+    }
+  }
+
+  for (const required of [
+    'Обновить аудиовыходы',
+    'Плагин',
+    'Менеджер',
+    'Доступна версия',
+    'экономный режим включён',
+    'Питание: сеть · экономный режим включён',
+    'Обновления приходят через пакетный менеджер',
+    'Непрочитанных: {0}',
+    'Новое сообщение',
+  ]) {
+    expect(en[required], `отсутствует ключ en.json: ${required}`).toBeTruthy();
+  }
+});

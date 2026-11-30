@@ -833,9 +833,18 @@ function badgesScript() {
       ),
     );
 
+  const clearHostBadges = (host) => {
+    if (!host) return;
+    host.removeAttribute(MARK);
+    host.querySelectorAll('.' + CLS).forEach((el) => el.remove());
+  };
+
   const attachBadges = (host, handle, size = 'sm') => {
     const list = lookupBadges(handle);
-    if (!list || !list.length) return;
+    if (!list || !list.length) {
+      clearHostBadges(host);
+      return;
+    }
     const sig = handle + ':' + list.map((b) => b.icon + ':' + b.title).join('|');
     if (host.getAttribute(MARK) === sig && host.querySelector('.' + CLS)) return;
 
@@ -903,11 +912,13 @@ function badgesScript() {
     );
 
     candidates.forEach((el) => {
-      if (el.hasAttribute(MARK) && el.querySelector('.' + CLS)) return;
       if (isNavOrHiddenHost(el)) return;
       if (el.closest('[' + MARK + ']') && el.closest('[' + MARK + ']') !== el) return;
       const text = (el.textContent || '').trim();
-      if (!text || text.length > 64) return;
+      if (!text || text.length > 64) {
+        clearHostBadges(findInlineHost(el));
+        return;
+      }
       if (el.querySelector('img, video, canvas') && !el.querySelector('span, p, h3, h4')) return;
 
       const explicit = normHandle(el.getAttribute('data-octo-user-handle'));
@@ -918,10 +929,16 @@ function badgesScript() {
       const fromText =
         !explicit && !fromHref && !fromParentLink ? normHandle(text) : '';
       const handle = explicit || fromHref || fromParentLink || fromText;
-      if (!handle || !lookupBadges(handle)) return;
-
       const host = findInlineHost(el);
       if (host.closest('[' + MARK + ']') && host.closest('[' + MARK + ']') !== host) return;
+      if (!handle || !lookupBadges(handle)) {
+        clearHostBadges(host);
+        return;
+      }
+
+      const list = lookupBadges(handle);
+      const expectedSig = handle + ':' + list.map((b) => b.icon + ':' + b.title).join('|');
+      if (host.getAttribute(MARK) === expectedSig && host.querySelector('.' + CLS)) return;
       attachBadges(host, handle, 'sm');
     });
   };
@@ -988,6 +1005,7 @@ function badgesScript() {
     scan,
     update(nextData) {
       currentData = nextData;
+      document.querySelectorAll('.' + CLS).forEach((el) => el.remove());
       document.querySelectorAll('[' + MARK + ']').forEach((el) => el.removeAttribute(MARK));
       scan();
     },

@@ -238,3 +238,148 @@ test('приватность: локальные данные, удаление,
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('разрешение камеры/микрофона спрашивается один раз и хранится в состоянии', async () => {
+  test.setTimeout(90_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-media-perm-'));
+  const stateFile = path.join(userData, 'octo-state.json');
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox', '--use-fake-device-for-media-stream'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'полоса заголовка',
+    );
+    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank', 'view');
+
+    // Перехватываем локальные https-ответы для доверенного tiktok.com и чужого домена.
+    await app.evaluate(({ session, net }) => {
+      const ses = session.fromPartition('persist:octo-tiktok');
+      ses.protocol.handle('https', (request) => {
+        const url = new URL(request.url);
+        if (url.hostname === 'www.tiktok.com' || url.hostname === 'evil.example') {
+          return new Response('<!doctype html><html><body>media-test</body></html>', {
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          });
+        }
+        return net.fetch(request);
+      });
+    });
+
+    // Считаем сколько раз открывался диалог разрешения через отслеживание #appDialog.
+    await page.evaluate(() => {
+      globalThis.__dialogOpens = 0;
+      const dlg = document.getElementById('appDialog');
+      const obs = new MutationObserver(() => {
+        if (!dlg.hidden) globalThis.__dialogOpens += 1;
+      });
+      obs.observe(dlg, { attributes: true, attributeFilter: ['hidden'] });
+    });
+
+    // Недоверенный origin получает немедленный отказ без диалога и без записи в состояние.
+    const untrustedAllowed = await app.evaluate(async ({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      await ctx.view.webContents.loadURL('https://evil.example/media');
+      return ctx.view.webContents.executeJavaScript(
+        'navigator.mediaDevices.getUserMedia({ audio: true }).then(() => true, () => false)',
+      );
+    });
+    expect(untrustedAllowed).toBe(false);
+    expect(await page.evaluate(() => globalThis.__dialogOpens)).toBe(0);
+    expect(
+      fs.existsSync(stateFile) ? readJson(stateFile).mediaPermission : undefined,
+    ).toBeUndefined();
+
+    // Два параллельных запроса на доверенном origin вызывают один диалог.
+    const concurrentPromise = app.evaluate(async ({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      await ctx.view.webContents.loadURL('https://www.tiktok.com/media');
+      return ctx.view.webContents.executeJavaScript(`
+        Promise.all([
+          navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return true; }, () => false),
+          navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return true; }, () => false),
+        ])
+      `);
+    });
+
+    await expect(page.locator('#appDialog')).toBeVisible();
+    await page.locator('#appDialogActions button', { hasText: 'Разрешить' }).click();
+    await expect(page.locator('#appDialog')).toBeHidden();
+    expect(await concurrentPromise).toEqual([true, true]);
+    expect(await page.evaluate(() => globalThis.__dialogOpens)).toBe(1);
+    expect(readJson(stateFile).mediaPermission).toBe('allow');
+
+    // Повторный запрос и Permissions API проходят без повторного диалога.
+    const repeatAllowed = await app.evaluate(async ({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      return ctx.view.webContents.executeJavaScript(`
+        (async () => {
+          const status = await navigator.permissions.query({ name: 'microphone' });
+          const ok = await navigator.mediaDevices.getUserMedia({ audio: true }).then(
+            (s) => { s.getTracks().forEach((t) => t.stop()); return true; },
+            () => false,
+          );
+          return { state: status.state, ok };
+        })()
+      `);
+    });
+    expect(repeatAllowed).toEqual({ state: 'granted', ok: true });
+    expect(await page.evaluate(() => globalThis.__dialogOpens)).toBe(1);
+
+    // Сброс разрешения очищает mediaPermission: следующий запрос спрашивает снова, и отказ сохраняется.
+    await app.evaluate(({ app: electronApp }) => {
+      const { resetMediaPermission } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/session.js`,
+      );
+      resetMediaPermission();
+    });
+    expect(readJson(stateFile).mediaPermission).toBeUndefined();
+
+    const denyPromise = app.evaluate(async ({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      return ctx.view.webContents.executeJavaScript(
+        'navigator.mediaDevices.getUserMedia({ audio: true }).then(() => true, () => false)',
+      );
+    });
+    await expect(page.locator('#appDialog')).toBeVisible();
+    await page.locator('#appDialogActions button', { hasText: 'Запретить' }).click();
+    await expect(page.locator('#appDialog')).toBeHidden();
+    expect(await denyPromise).toBe(false);
+    expect(readJson(stateFile).mediaPermission).toBe('deny');
+
+    // После отказа повторный запрос сразу отклоняется без диалога.
+    const secondDeny = await app.evaluate(async ({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      return ctx.view.webContents.executeJavaScript(
+        'navigator.mediaDevices.getUserMedia({ audio: true }).then(() => true, () => false)',
+      );
+    });
+    expect(secondDeny).toBe(false);
+    expect(await page.evaluate(() => globalThis.__dialogOpens)).toBe(2);
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

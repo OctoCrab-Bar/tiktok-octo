@@ -274,6 +274,27 @@ test('свои кнопки в верхней полосе, все страни�
     }
     expect(dlWin, 'окно загрузок не открылось').toBeTruthy();
     await expect(dlWin.locator('.manager-title')).toHaveText('Мои загрузки');
+    // В дочернем окне текст не переписывается циклически (нет петли MutationObserver -> RAF -> textContent).
+    const titleMutations = await dlWin.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const titleEl = document.querySelector('.manager-title');
+          const textNode = titleEl.firstChild;
+          let count = 0;
+          const obs = new MutationObserver(() => {
+            count += 1;
+          });
+          obs.observe(document.body, { childList: true, subtree: true, characterData: true });
+          window.requestAnimationFrame(() => {
+            setTimeout(() => {
+              obs.disconnect();
+              resolve({ count, sameNode: titleEl.firstChild === textNode });
+            }, 350);
+          });
+        }),
+    );
+    expect(titleMutations.count).toBe(0);
+    expect(titleMutations.sameNode).toBe(true);
     await dlWin.close();
 
     // 5. Перезапуск сохраняет свои кнопки и кастомизацию разных страниц, а удаление убирает кнопки.

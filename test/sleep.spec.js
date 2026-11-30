@@ -146,6 +146,19 @@ test('таймер сна: затухание, стоп после видео и
     expect(stopAtEnd.paused).toBe(true);
     expect(stopAtEnd.done).toBe(true);
 
+    // Остановка не сбрасывает haltedUntil при выключении таймера в update().
+    const haltedPreserved = await site.evaluate(() => {
+      window.__octoPlayer.update({ sleepStopAtEnd: false, sleepEndsAt: 0, sleepVideosLeft: null });
+      const stillHalted = (Number(window.__octoSleepHaltedUntil) || 0) > Date.now();
+      window.__octoPlayer.unhalt();
+      return {
+        stillHalted,
+        afterUnhalt: Number(window.__octoSleepHaltedUntil) || 0,
+      };
+    });
+    expect(haltedPreserved.stillHalted).toBe(true);
+    expect(haltedPreserved.afterUnhalt).toBe(0);
+
     // --- Команды интерфейса доходят до страницы -----------------------------
     await page.evaluate(() => window.octo.cmd('sleepMode', 'end'));
     await expect(page.locator('#rowSleepEnd')).toHaveAttribute('aria-checked', 'true');

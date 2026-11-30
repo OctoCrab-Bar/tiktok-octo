@@ -371,3 +371,95 @@ test('разбиение TLS без SNI сохраняет целостност�
   expect(pieces.length).toBeGreaterThan(1);
   expect(Buffer.concat(pieces)).toEqual(raw);
 });
+
+test('обход DPI блокирует нестандартные локальные IP и приватный результат DNS/DoH', async () => {
+  const dns = require('node:dns');
+  const dpi = require('../src/main/dpi-bypass');
+  const { canonicalizeIp, isPrivateHost, allowedTarget, lookupPublicIp, start, stop } = dpi;
+
+  const privateInputs = [
+    'localhost',
+    'localhost.',
+    'sub.localhost.',
+    '127.0.0.1',
+    '127.0.0.1.',
+    '127.1',
+    '127.0.1',
+    '2130706433',
+    '0x7f000001',
+    '0177.0.0.1',
+    '017700000001',
+    '0',
+    '0.0.0.0',
+    '10.0.0.1',
+    '172.16.5.4',
+    '192.168.1.1',
+    '169.254.169.254',
+    '::1',
+    '[::1]',
+    '[::ffff:127.0.0.1]',
+    '::ffff:7f00:1',
+    '0:0:0:0:0:ffff:127.0.0.1',
+    '0:0:0:0:0:ffff:7f00:1',
+    'fe80::1%eth0',
+    'fc00::1',
+    'fd12:3456::1',
+  ];
+  for (const host of privateInputs) {
+    expect(isPrivateHost(host), `ожидалась блокировка: ${host}`).toBe(true);
+    expect(allowedTarget(host, 443), `allowedTarget должен запрещать: ${host}`).toBe(false);
+  }
+
+  expect(canonicalizeIp('0x01010101')).toBe('1.1.1.1');
+  expect(isPrivateHost('1.1.1.1')).toBe(false);
+  expect(allowedTarget('www.tiktok.com', 443)).toBe(true);
+
+  const blockedDns = await lookupPublicIp('rebind.example', async () => [
+    { address: '::ffff:127.0.0.1', family: 6 },
+  ]);
+  expect(blockedDns).toEqual({ ok: false, blocked: true });
+
+  const publicDns = await lookupPublicIp('example.com', async () => [
+    { address: '93.184.216.34', family: 4 },
+  ]);
+  expect(publicDns).toEqual({ ok: true, ip: '93.184.216.34' });
+
+  // Реальный туннель в обычном режиме (без OCTO_E2E) отклоняет локальные формы и DNS на 127.0.0.1.
+  const prevE2e = process.env.OCTO_E2E;
+  const prevDoh = process.env.OCTO_DOH_URL;
+  const origLookup = dns.promises.lookup;
+  delete process.env.OCTO_E2E;
+  process.env.OCTO_DOH_URL = 'https://127.0.0.1:1/dns-query';
+  let proxyPort = 0;
+  try {
+    proxyPort = await start();
+    for (const target of [
+      '[::ffff:127.0.0.1]:443',
+      '[::ffff:7f00:1]:443',
+      '[0:0:0:0:0:ffff:127.0.0.1]:443',
+      'localhost.:443',
+      '127.1:443',
+      '0x7f000001:443',
+    ]) {
+      const sock = await connect(proxyPort);
+      sock.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`);
+      const resp = await readUntil(sock, '\r\n\r\n');
+      sock.destroy();
+      expect(resp, `туннель не заблокировал ${target}`).toContain('403 Forbidden');
+    }
+
+    // Симулируем DNS-ответ 127.0.0.1 для доменного имени: соединение отклоняется до net.connect.
+    dns.promises.lookup = async () => [{ address: '127.0.0.1', family: 4 }];
+    const sock = await connect(proxyPort);
+    sock.write('CONNECT rebind.test:443 HTTP/1.1\r\nHost: rebind.test:443\r\n\r\n');
+    const resp = await readUntil(sock, '\r\n\r\n');
+    sock.destroy();
+    expect(resp).toContain('403 Forbidden');
+  } finally {
+    dns.promises.lookup = origLookup;
+    stop();
+    if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
+    if (prevDoh !== undefined) process.env.OCTO_DOH_URL = prevDoh;
+    else delete process.env.OCTO_DOH_URL;
+  }
+});

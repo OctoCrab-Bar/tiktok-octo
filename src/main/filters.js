@@ -87,10 +87,10 @@ function pageScript(config) {
       return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
     };
 
+    const pickActive = (${require('./media').ACTIVE_VIDEO_FN_SRC});
     const activeItem = () => {
-      const videos = [...document.querySelectorAll('video')].filter(visible);
-      if (!videos.length) return null;
-      const video = videos.find((item) => !item.paused) || videos[0];
+      const video = pickActive(document.querySelectorAll('video'), false);
+      if (!video) return null;
       return video.closest(ITEM_SELECTOR) || video.parentElement;
     };
 
@@ -156,18 +156,16 @@ function pageScript(config) {
           }
         }
       }
-      for (const target of [document, window]) {
-        target.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'ArrowDown',
-            code: 'ArrowDown',
-            keyCode: 40,
-            which: 40,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      }
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowDown',
+          code: 'ArrowDown',
+          keyCode: 40,
+          which: 40,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       return false;
     };
 

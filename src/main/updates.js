@@ -132,6 +132,9 @@ function initUpdates() {
   logger.info('updates', 'startup checkForUpdates');
   autoUpdater
     .checkForUpdates()
+    .then((result) => {
+      if (!result) logger.info('updates', 'startup check skipped: updater inactive');
+    })
     .catch((err) => {
       logger.warn('updates', 'startup check failed', err?.message ?? err);
       console.warn('[octo] update check failed:', err?.message ?? err);
@@ -142,15 +145,30 @@ function initUpdates() {
 }
 
 /** Ручная проверка из панели функций. */
-async function checkNow() {
-  logger.info('updates', 'manual checkNow', { packaged, flatpak: IS_FLATPAK, phase });
-  if (IS_FLATPAK) {
+async function checkNow(overrides = null) {
+  const testOverrides = process.env.OCTO_E2E === '1' && overrides ? overrides : null;
+  const isFlatpak = testOverrides?.flatpak ?? IS_FLATPAK;
+  const isPackaged = testOverrides?.packaged ?? packaged;
+  const updater =
+    testOverrides?.autoUpdater !== undefined ? testOverrides.autoUpdater : autoUpdater;
+
+  logger.info('updates', 'manual checkNow', { packaged: isPackaged, flatpak: isFlatpak, phase });
+  if (isFlatpak) {
     toast('Обновления приходят через Flathub');
     return;
   }
 
-  if (!packaged || !autoUpdater) {
+  if (!isPackaged) {
     toast('Обновления доступны только в собранной версии');
+    return;
+  }
+
+  if (!updater) {
+    toast(
+      process.platform === 'linux'
+        ? 'Обновления приходят через пакетный менеджер'
+        : 'Обновления доступны только в собранной версии',
+    );
     return;
   }
 
@@ -164,9 +182,21 @@ async function checkNow() {
   checking = true;
 
   try {
-    const result = await autoUpdater.checkForUpdates();
-    const version = String(result?.updateInfo?.version || '');
-    if (!version || version === app.getVersion()) toast('Обновлений нет');
+    const result = await updater.checkForUpdates();
+    if (!result) {
+      logger.info('updates', 'manual check skipped (updater inactive)');
+      toast(
+        process.platform === 'linux'
+          ? 'Обновления приходят через пакетный менеджер'
+          : 'Автообновление недоступно для этой сборки',
+      );
+      return;
+    }
+    const version = String(result.updateInfo?.version || '');
+    if (!version || version === app.getVersion()) {
+      logger.info('updates', 'no updates available', { current: app.getVersion() });
+      toast('Обновлений нет');
+    }
   } catch (err) {
     logger.warn('updates', 'manual check failed', err?.message ?? err);
     toast('Не удалось проверить обновления');

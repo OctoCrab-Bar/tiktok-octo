@@ -320,6 +320,10 @@ function startUrl() {
 function createView(urlOverride) {
   if (!ctx.win) return;
 
+  // Забираем ожидающий deep link до асинхронной подготовки сессии,
+  // иначе отложенный startUrl() перетрёт открытый по ссылке ролик.
+  const initialTarget = urlOverride || require('./deep-links').consumePending();
+
   const ses = prepareSession(profiles.activePartition());
   const view = new WebContentsView({
     webPreferences: {
@@ -811,9 +815,9 @@ function createView(urlOverride) {
     .catch(() => {})
     .then(() => cosmetics.prepareTheme(ses))
     .catch(() => {})
-    .then(() => region.applySiteLanguageCookie(ses).catch(() => {}))
+    .then(() => region.applySiteLanguageCookie(ses, { clear: true }).catch(() => {}))
     .finally(() => {
-      const target = urlOverride || startUrl();
+      const target = initialTarget || startUrl();
       logger.info('view', 'initial loadURL', { url: logger.sanitizeUrl(target) });
       if (!wc.isDestroyed()) wc.loadURL(target);
     });

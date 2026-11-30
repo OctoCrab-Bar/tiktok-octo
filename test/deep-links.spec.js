@@ -102,3 +102,35 @@ test('parseExecLine и readDesktopExec корректно разбирают .de
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test('deep-links: queueFrom и consumePending забирают стартовую ссылку ровно один раз', () => {
+  const Module = require('node:module');
+  const origLoad = Module._load;
+  const target = require.resolve('../src/main/deep-links');
+  delete require.cache[target];
+  Module._load = (request, parent, isMain) => {
+    if (request === 'electron') {
+      return {
+        app: {
+          setAsDefaultProtocolClient() {},
+          on() {},
+        },
+      };
+    }
+    return origLoad(request, parent, isMain);
+  };
+  try {
+    const dl = require(target);
+    expect(
+      dl.queueFrom([
+        'app',
+        'tiktok-octo://open?url=https%3A%2F%2Fwww.tiktok.com%2F%40octo%2Fvideo%2F42',
+      ]),
+    ).toBe(true);
+    expect(dl.consumePending()).toBe('https://www.tiktok.com/@octo/video/42');
+    expect(dl.consumePending()).toBe('');
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[target];
+  }
+});

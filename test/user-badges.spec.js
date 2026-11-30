@@ -209,6 +209,23 @@ test('бейджи сообщества отображаются у ников �
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
     await expect(creatorBadge).toHaveCount(1);
     await expect(supporterBadge).toHaveCount(1);
+
+    // SPA переиспользовала ссылку под другим автором — старый бейдж убирается,
+    // а отзыв правил через update() очищает оставшиеся бейджи.
+    await site.evaluate(() => {
+      const link = document.getElementById('supporterLink');
+      if (link) {
+        link.setAttribute('href', '/@random_other_user');
+        link.textContent = '@random_other_user';
+      }
+      window.__octoBadges?.scan();
+    });
+    await expect(supporterBadge).toHaveCount(0);
+    await expect(creatorBadge).toHaveCount(1);
+    await site.evaluate(() =>
+      window.__octoBadges?.update({ version: 2, icons: {}, users: {}, aliases: {} }),
+    );
+    await expect(site.locator('.octo-user-badge')).toHaveCount(0);
   } finally {
     if (app) await app.close();
     await new Promise((resolve) => server.close(resolve));

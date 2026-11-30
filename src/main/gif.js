@@ -81,8 +81,11 @@ function captureScript(config) {
     if (!video) return { error: 'no-video' };
 
     const duration = Number.isFinite(video.duration) ? video.duration : 0;
+    const rawFrames = Math.max(2, Math.round(CONFIG.fps * CONFIG.duration));
+    const frameCount = Math.min(60, rawFrames);
+    const stepSec = frameCount < rawFrames && frameCount > 1 ? CONFIG.duration / frameCount : 1 / CONFIG.fps;
+    const delay = Math.round(stepSec * 1000);
     const start = Math.max(0, Math.min(Number(video.currentTime) || 0, duration > 0 ? duration - 0.15 : Number(video.currentTime) || 0));
-    const frameCount = Math.max(2, Math.min(60, Math.round(CONFIG.fps * CONFIG.duration)));
     const width = CONFIG.width;
     const ratio = video.videoHeight > 0 && video.videoWidth > 0 ? video.videoHeight / video.videoWidth : 9 / 16;
     const height = Math.max(2, Math.round(width * ratio));
@@ -121,7 +124,7 @@ function captureScript(config) {
     const frames = [];
     try {
       for (let index = 0; index < frameCount; index += 1) {
-        await seek(start + index / CONFIG.fps);
+        await seek(start + index * stepSec);
         context.drawImage(video, 0, 0, width, height);
         frames.push(canvas.toDataURL('image/jpeg', 0.85));
       }
@@ -142,7 +145,7 @@ function captureScript(config) {
       /* видео ушло со страницы */
     }
 
-    return { frames, width, height, delay: Math.round(1000 / CONFIG.fps) };
+    return { frames, width, height, delay };
   })()`;
 }
 
@@ -217,7 +220,7 @@ async function exportGif() {
       captured = await Promise.race([
         wc.executeJavaScript(captureScript(settings), false),
         new Promise((resolve) => {
-          setTimeout(() => resolve({ error: 'timeout' }), 30000);
+          setTimeout(() => resolve({ error: 'timeout' }), 45000);
         }),
       ]);
     } catch {

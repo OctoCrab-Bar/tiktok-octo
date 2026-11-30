@@ -70,6 +70,12 @@ function init() {
   });
 }
 
+function consumePending() {
+  const url = pending;
+  pending = '';
+  return url;
+}
+
 function setReady() {
   ready = true;
   flush();
@@ -79,6 +85,7 @@ module.exports = {
   PROTOCOL,
   init,
   setReady,
+  consumePending,
   open,
   queueFrom,
   decodeArgument,
