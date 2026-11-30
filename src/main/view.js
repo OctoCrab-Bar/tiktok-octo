@@ -367,9 +367,10 @@ function createView(urlOverride) {
   };
   setViewLoading(true);
 
-  // Непрозрачный фон: полупрозрачный WebContentsView на Linux заставляет
-  // композитор собирать видео через лишний слой и кадры могут «застыть».
-  view.setBackgroundColor('#000000');
+  // Непрозрачный фон в цвет поверхности темы: полупрозрачный WebContentsView на Linux
+  // заставляет композитор собирать видео через лишний слой, а жёсткий #000000
+  // даёт чёрную вспышку в светлой теме и на экране входа.
+  view.setBackgroundColor(cosmetics.pageBackgroundColor());
   wc.setZoomFactor(readState().zoomFactor ?? 1);
 
   // --- Навигация: внутри приложения только TikTok и OAuth --------------------

@@ -340,7 +340,8 @@ function isSideNavVisible() {
 /** Фактическая ширина кастомного левого меню в DIP. */
 function sideNavWidth() {
   if (!isSideNavVisible()) return 0;
-  const css = ctx.sideNavCollapsed ? SIDENAV_COLLAPSED_W : SIDENAV_W;
+  const winWidth = ctx.win && !ctx.win.isDestroyed() ? ctx.win.getContentSize()[0] : 1280;
+  const css = ctx.sideNavCollapsed || winWidth < 1100 ? SIDENAV_COLLAPSED_W : SIDENAV_W;
   return Math.round(css * (ctx.uiScale || 1));
 }
 

@@ -1364,6 +1364,7 @@ const COMPONENT_CSS = `
   [${ACCENT_ATTR}="primary"]:not([class*="DivSideNavContainer"] *):not([${SURFACE_ATTR}="sidenav"] *),
   button[type="submit"]:not([data-e2e="search-button"]):not([data-e2e="comment-post"]):not([class*="TUXButton--secondary"]):not([class*="TUXButton--outline"]):not([class*="Secondary"]):not([class*="Outline"]):not(:disabled):not([aria-disabled="true"]):not([id^="octo-"]):not([class*="DivSideNavContainer"] *):not([${SURFACE_ATTR}="sidenav"] *) {
     background-color: var(--octo-md-primary) !important;
+    background-image: none !important;
     color: var(--octo-md-on-primary) !important;
     border-color: transparent !important;
     box-shadow: none !important;
@@ -2536,6 +2537,24 @@ const COMPONENT_CSS = `
     background-color: var(--octo-md-surface-container) !important;
   }
 
+  footer:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-footer"]):not([${SURFACE_ATTR}="live-chat"] *),
+  [class*="DivFooter" i]:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-chat"] *),
+  [class*="FooterContainer" i]:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-chat"] *) {
+    background-color: var(--octo-md-surface-container-low) !important;
+    background-image: none !important;
+    color: var(--octo-md-on-surface-variant) !important;
+    border-color: color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+    box-sizing: border-box !important;
+  }
+
+  :is(
+    footer:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-footer"]):not([${SURFACE_ATTR}="live-chat"] *),
+    [class*="DivFooter" i]:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-chat"] *),
+    [class*="FooterContainer" i]:not([id^="octo-"]):not([class*="Live" i]):not([${SURFACE_ATTR}="live-chat"] *)
+  ) :where(span, p, div, a, strong, label):not([${ACCENT_ATTR}="primary-text"]):not([${ACCENT_ATTR}="primary"]) {
+    color: var(--octo-md-on-surface-variant) !important;
+  }
+
   [${SURFACE_ATTR}="setting-nav"] {
     background-color: var(--octo-md-surface-container-low) !important;
     color: var(--octo-md-on-surface) !important;
@@ -2936,6 +2955,31 @@ function syncScript(dark = true, amoled = false) {
     const isDarkColor = (value) => {
       const c = typeof value === 'object' && value ? value : parseRgb(value);
       return Boolean(c && c.a >= 0.5 && c.r <= 115 && c.g <= 115 && c.b <= 115);
+    };
+
+    const isNeutralDarkBg = (value) => {
+      const c = typeof value === 'object' && value ? value : parseRgb(value);
+      if (!c || c.a < 0.7 || c.r > 42 || c.g > 42 || c.b > 42) return false;
+      return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) <= 16;
+    };
+
+    const hasTikTokRedGradient = (value) => {
+      if (!value || value === 'none') return false;
+      return /(?:rgb\\(\\s*(?:254,\\s*44,\\s*85|255,\\s*59,\\s*92|255,\\s*23,\\s*100|234,\\s*40,\\s*78)|#(?:fe2c55|ff3b5c|ff1764|ea284e))/i.test(
+        String(value),
+      );
+    };
+
+    const isAuthContext = () => {
+      if (/^\\/(?:login|signup|register|passport|auth)(?:\\/|$)/i.test(location.pathname || '')) {
+        return true;
+      }
+      if (document.querySelector('video')) return false;
+      return Boolean(
+        document.querySelector(
+          'a[href*="/signup"], a[href*="/login"], [class*="DivLogin" i], [class*="LoginContainer" i], [class*="AuthContainer" i], [class*="Passport" i]',
+        ),
+      );
     };
 
     const luminanceOf = (c) => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
@@ -4287,6 +4331,7 @@ function syncScript(dark = true, amoled = false) {
       }
 
       const msgCtx = isMessagesContext();
+      const authCtx = isAuthContext();
       const pageContainers = root.querySelectorAll(
         '#app > div, #root > div, #root > div > div, main > div, [role="main"] > div, [id^="main-content-"] > div, [id^="main-content-"] > div > div',
       );
@@ -4303,15 +4348,51 @@ function syncScript(dark = true, amoled = false) {
         if (rect.width >= window.innerWidth * 0.45 && rect.height >= window.innerHeight * 0.45) {
           const bg = getComputedStyle(el).backgroundColor;
           const isLight = MODE === 'dark' && msgCtx && isLightColor(bg);
+          const isAuthDark = MODE === 'dark' && !AMOLED && authCtx && isNeutralDarkBg(bg);
           if (
             !isLight &&
+            !isAuthDark &&
             el.querySelector(':scope > video, :scope > [class*="DivBasicPlayerWrapper"], [class*="DivBrowserModeContainer"], [class*="BrowserMode"]')
           ) {
             continue;
           }
           const alreadyPage = el.getAttribute(SURFACE) === 'page';
-          if (alreadyPage || (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')) {
+          if (alreadyPage || isAuthDark || (bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')) {
             nextSurface.set(el, 'page');
+          }
+        }
+      }
+
+      if (MODE === 'dark' && !AMOLED && authCtx) {
+        for (const card of root.querySelectorAll('div, section, form')) {
+          if (
+            card.id?.startsWith('octo-') ||
+            nextSurface.has(card) ||
+            card.matches(
+              'button, [role="button"], input, textarea, [role="dialog"], [role="menu"], [role="tooltip"], footer, [class*="DivFooter" i], [class*="FooterContainer" i], [class*="DivSideNavContainer"], [' +
+                SURFACE +
+                '="sidenav"], [class*="DivBodyContainer"], [class*="DivLayoutContainer"], [class*="DivMainContainer"]',
+            ) ||
+            card.closest('[role="dialog"], [role="menu"], [' + SURFACE + '="sidenav"]') ||
+            hasPlannedAncestor(card, 'card') ||
+            card.querySelector('video, iframe')
+          ) {
+            continue;
+          }
+          const cr = card.getBoundingClientRect();
+          if (
+            cr.width < 220 ||
+            cr.width > 640 ||
+            cr.height < 140 ||
+            cr.height >= window.innerHeight * 0.92
+          ) {
+            continue;
+          }
+          if (!card.querySelector('button, [role="button"], input, a[href*="/signup"], a[href*="/login"]')) {
+            continue;
+          }
+          if (isNeutralDarkBg(getComputedStyle(card).backgroundColor)) {
+            nextSurface.set(card, 'card');
           }
         }
       }
@@ -5131,11 +5212,18 @@ function syncScript(dark = true, amoled = false) {
       }
 
       if (existing) return;
-      const bg = getComputedStyle(el).backgroundColor;
-      const red = isTikTokRed(bg);
+      const st = getComputedStyle(el);
+      const bg = st.backgroundColor;
+      const red = isTikTokRed(bg) || hasTikTokRedGradient(st.backgroundImage);
       const cyan = isTikTokCyan(bg);
       if (!red && !cyan) {
-        if (MODE === 'dark' && isLightColor(bg)) {
+        const darkAuthBtn =
+          MODE === 'dark' &&
+          !AMOLED &&
+          isAuthContext() &&
+          el.matches('button, [role="button"]') &&
+          isNeutralDarkBg(bg);
+        if ((MODE === 'dark' && isLightColor(bg)) || darkAuthBtn) {
           const isCtrl = el.matches('button, [role="button"]');
           const rect = el.getBoundingClientRect();
           const isMsgCompactBtn =
@@ -6297,7 +6385,7 @@ function syncScript(dark = true, amoled = false) {
     const CLASSIFY_SELECTOR =
       'button, [role="button"], [role="switch"], [class*="Switch"], [class*="Toggle"], [class*="AutoScroll"] div, [class*="DivPlayerControls"] > div, [class*="DivBottomControls"] > div, [' +
       SURFACE +
-      '="player-controls"] div, [class*="Progress"], [class*="SeekBar"] div, [class*="Badge" i], [class*="Unread" i], sup, [' +
+      '="player-controls"] div, [class*="Progress"], [class*="SeekBar"] div, [class*="Badge" i], [class*="Unread" i], sup, a[href*="/signup"], a[href*="/login"], a[href*="/register"], [' +
       SURFACE +
       '="comments"] a, [class*="DivComment"] a, [' +
       SURFACE +
@@ -6374,34 +6462,50 @@ function syncScript(dark = true, amoled = false) {
     const scan = (root = document) => {
       if (!root || !root.querySelectorAll) return;
 
-      // Красные текстовые ссылки в модалках (например «Отправить код заново») перекрашиваем в primary
-      const dialogs = Array.from(root.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
-      if (dialogs.length) {
-        const dialogProbes = [];
-        for (const dialog of dialogs) {
+      // Красные текстовые ссылки в модалках и на экранах входа/регистрации перекрашиваем в primary
+      const redTextScopes = Array.from(root.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
+      const extraAuthLinks = Array.from(
+        root.querySelectorAll(
+          'a[href*="/signup"], a[href*="/login"], a[href*="/register"], [class*="SignUp" i], [class*="Signup" i], [class*="Register" i], [class*="Login" i] :where(a, button, span), [class*="Auth" i] :where(a, button, span), [class*="Passport" i] :where(a, button, span)',
+        ),
+      );
+      if (redTextScopes.length || extraAuthLinks.length) {
+        const probeNodes = [];
+        for (const dialog of redTextScopes) {
           if (dialog.id?.startsWith('octo-')) continue;
           dialog.setAttribute(PROBE, '');
-          dialogProbes.push(dialog);
+          probeNodes.push(dialog);
+        }
+        for (const node of extraAuthLinks) {
+          if (node.id?.startsWith('octo-') || node.closest('[role="dialog"], [aria-modal="true"]')) continue;
+          node.setAttribute(PROBE, '');
+          probeNodes.push(node);
         }
         try {
-          for (const dialog of dialogProbes) {
-            for (const node of dialog.querySelectorAll('button, a, span, p, div')) {
-              if (
-                node.id?.startsWith('octo-') ||
-                node.matches('button:disabled, [aria-disabled="true"]') ||
-                node.getAttribute(ACCENT) === 'primary-text'
-              ) {
-                continue;
-              }
-              const tc = (node.textContent || '').trim();
-              if (!tc || tc.length > 64) continue;
-              if (isTikTokRed(getComputedStyle(node).color)) {
-                setAttrIfDiff(node, ACCENT, 'primary-text');
-              }
+          const checkRedText = (node) => {
+            if (
+              node.id?.startsWith('octo-') ||
+              node.matches('button:disabled, [aria-disabled="true"]') ||
+              node.closest('[data-e2e="inbox-badge"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i]') ||
+              node.getAttribute(ACCENT) === 'primary-text' ||
+              node.getAttribute(ACCENT) === 'primary'
+            ) {
+              return;
             }
+            const tc = (node.textContent || '').trim();
+            if (!tc || tc.length > 64) return;
+            const st = getComputedStyle(node);
+            if (isTikTokRed(st.color) && !isTikTokRed(st.backgroundColor)) {
+              setAttrIfDiff(node, ACCENT, 'primary-text');
+            }
+          };
+          for (const dialog of redTextScopes) {
+            if (dialog.id?.startsWith('octo-')) continue;
+            for (const node of dialog.querySelectorAll('button, a, span, p, div')) checkRedText(node);
           }
+          for (const node of extraAuthLinks) checkRedText(node);
         } finally {
-          endProbe(dialogProbes);
+          endProbe(probeNodes);
         }
       }
 

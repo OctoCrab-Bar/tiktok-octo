@@ -2463,3 +2463,204 @@ test('MD3 на странице сообщений: подложки не миг
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('MD3 аудит: палитра, подгруппы, узкий рельс 960px, вход в чате, подсказка и радиусы', async () => {
+  test.setTimeout(90_000);
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    if ((req.url || '').startsWith('/messages')) {
+      res.end(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+        html,body{margin:0;background:#000;color:#fff;font-family:system-ui}
+        .DivBodyContainer{margin-left:240px;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:space-between;background:#000}
+        .login-card{width:340px;padding:24px;background:#121212;border-radius:12px}
+        .login-btn{display:block;width:100%;height:42px;background:#1f1f23;color:#fff;border:0}
+        .signup-link{color:#fe2c55}
+        footer.DivFooter{width:100%;padding:12px;background:#000;color:#888}
+      </style></head><body>
+        <div class="DivBodyContainer">
+          <div class="login-card">
+            <h2>Войдите в TikTok</h2>
+            <button class="login-btn" type="button">Введите QR-код</button>
+            <div>Ещё нет аккаунта? <a class="signup-link" href="/signup" id="signupLink">Регистрация</a></div>
+          </div>
+          <footer class="DivFooter" id="chatFooter"><span>© 2026 TikTok</span></footer>
+        </div>
+      </body></html>`);
+      return;
+    }
+    res.end(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><style>
+      body{margin:0;background:#fff;color:#161823;font-family:system-ui}
+      .DivSideNavContainer{width:240px;position:fixed;left:0;top:0;bottom:0}
+      .DivBodyContainer{margin-left:240px;min-height:100vh;padding:40px}
+      .TUXTooltip-tooltip{position:fixed;background:#fff;color:#161823;padding:8px 12px}
+    </style></head><body>
+      <div class="DivSideNavContainer" id="sideNav">
+        <a href="/foryou">Рекомендации</a>
+        <button type="button" id="promoRef" aria-describedby="promoTip">Магазин</button>
+      </div>
+      <div class="DivBodyContainer"><main>Лента</main></div>
+      <div role="tooltip" class="TUXTooltip-tooltip" id="promoTip" style="left:0;top:0">Предложения Киберпонедельника</div>
+      <div role="tooltip" class="TUXTooltip-tooltip" id="validTip" style="left:420px;top:240px">Обычная подсказка</div>
+    </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-audit-'));
+  let app;
+
+  try {
+    // 1. В CSS нет анимируемых радиусов 9999px и :hover:not(.is-on) с 9999px.
+    const css = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
+    expect(css).not.toMatch(/\.icon-btn\.is-on[\s\S]{0,160}var\(--md-shape-full\)/);
+    expect(css).not.toMatch(/\.timer-btn\.is-on[\s\S]{0,160}var\(--md-shape-full\)/);
+    expect(css).not.toMatch(/\.color-reset-btn:hover[\s\S]{0,120}var\(--md-shape-full\)/);
+    expect(css).not.toMatch(/\.comp-emoji-chip:hover[\s\S]{0,120}var\(--md-shape-full\)/);
+
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: `${baseUrl}/`,
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'оболочка',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith(baseUrl),
+      'сайт',
+    );
+
+    // 2. Подсказка у скрытого сайдбара на (0, 0) скрыта, а обычная в (420, 240) видна.
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          promoVis: getComputedStyle(document.getElementById('promoTip')).visibility,
+          validVis: getComputedStyle(document.getElementById('validTip')).visibility,
+        })),
+      )
+      .toEqual({ promoVis: 'hidden', validVis: 'visible' });
+
+    // 3. Чат сбоку без входа: не чёрный фон, «Регистрация» в primary, футер скрыт в панели.
+    await page.evaluate(() => window.octo.cmd('chat'));
+    const chat = await waitForWindow(
+      app,
+      (candidate) => candidate.url().includes('/messages'),
+      'чат',
+    );
+    await expect
+      .poll(() =>
+        chat.evaluate(() => {
+          const link = document.getElementById('signupLink');
+          const footer = document.getElementById('chatFooter');
+          const card = document.querySelector('.login-card');
+          return {
+            bodyBg: getComputedStyle(document.body).backgroundColor,
+            cardSurface: card?.getAttribute('data-octo-md3-surface'),
+            signupAccent: link?.getAttribute('data-octo-md3-accent'),
+            signupColor: link ? getComputedStyle(link).color : '',
+            footerDisplay: footer ? getComputedStyle(footer).display : '',
+          };
+        }),
+      )
+      .toEqual({
+        bodyBg: expect.not.stringMatching(/^rgb\(0,\s*0,\s*0\)$/),
+        cardSurface: 'card',
+        signupAccent: 'primary-text',
+        signupColor: expect.not.stringMatching(/^rgb\(254,\s*44,\s*85\)$/),
+        footerDisplay: 'none',
+      });
+    await page.evaluate(() => window.octo.cmd('chat'));
+
+    // 4. Палитра команд: hover != active, нет прямоугольного outline, aria-activedescendant, светлая тема.
+    await page.evaluate(() => window.octo.cmd('themeMode', 'light'));
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.evaluate(() => window.octo.cmd('palette'));
+    await expect(page.locator('#palette')).toBeVisible();
+    await page.locator('#paletteInput').focus();
+    const hoveredItem = page.locator('#paletteList .palette-item').nth(6);
+    const box = await hoveredItem.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+
+    const paletteCheck = await page.evaluate(() => {
+      const input = document.getElementById('paletteInput');
+      const active = document.querySelector('#paletteList .palette-item.is-active');
+      const items = document.querySelectorAll('#paletteList .palette-item');
+      const hovered = items[6];
+      const card = document.querySelector('.palette-card');
+      const parse = (s) =>
+        s
+          .match(/\d+(\.\d+)?/g)
+          .slice(0, 3)
+          .map(Number);
+      const lum = ([r, g, b]) => {
+        const ch = (v) => {
+          const x = v / 255;
+          return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+        };
+        return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+      };
+      const aBg = parse(getComputedStyle(active).backgroundColor);
+      const cBg = parse(getComputedStyle(card).backgroundColor);
+      const ratio = (Math.max(lum(aBg), lum(cBg)) + 0.05) / (Math.min(lum(aBg), lum(cBg)) + 0.05);
+      return {
+        outlineStyle: getComputedStyle(input).outlineStyle,
+        activedescendant: input.getAttribute('aria-activedescendant'),
+        activeId: active?.id,
+        activeBg: getComputedStyle(active).backgroundColor,
+        hoverBg: getComputedStyle(hovered).backgroundColor,
+        lightContrast: ratio,
+      };
+    });
+    expect(paletteCheck.outlineStyle).toBe('none');
+    expect(paletteCheck.activedescendant).toBe(paletteCheck.activeId);
+    expect(paletteCheck.activeBg).not.toBe(paletteCheck.hoverBg);
+    expect(paletteCheck.lightContrast).toBeGreaterThan(1.3);
+
+    await page.evaluate(() => window.octo.cmd('palette'));
+    await page.evaluate(() => window.octo.cmd('themeMode', 'dark'));
+
+    // 5. Настройки: подгруппы и стрелки у действий; на 960px меню сворачиваются в рельсы 44x44.
+    await page.click('#btnPanel');
+    await expect(page.locator('#catPage .panel-subhead').first()).toBeVisible();
+    await expect(page.locator('#catPage button[data-cmd="home"] .panel-row-action')).toBeVisible();
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      if (win) win.setSize(960, 760);
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(() => ({
+          sideW: Math.round(document.getElementById('appSideNav').getBoundingClientRect().width),
+          sideCollapsed: document.getElementById('appSideNav').classList.contains('is-collapsed'),
+          navW: Math.round(document.getElementById('settingsNav').getBoundingClientRect().width),
+          tileW: Math.round(
+            document.querySelector('.settings-nav .panel-cat-head').getBoundingClientRect().width,
+          ),
+          titleVis: getComputedStyle(document.querySelector('.settings-nav .panel-cat-title'))
+            .display,
+        })),
+      )
+      .toEqual({
+        sideW: 72,
+        sideCollapsed: true,
+        navW: 76,
+        tileW: 44,
+        titleVis: 'none',
+      });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
