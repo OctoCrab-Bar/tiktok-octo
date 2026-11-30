@@ -89,6 +89,15 @@ function authWindowOptions() {
   };
 }
 
+/**
+ * Запрос окна Document Picture-in-Picture: Electron передаёт его в
+ * setWindowOpenHandler как about:blank с disposition 'other' (у window.open
+ * это 'new-window' / 'foreground-tab' / 'background-tab').
+ */
+function isDocumentPipRequest(url, disposition) {
+  return disposition === 'other' && (!url || /^about:blank$/i.test(String(url).trim()));
+}
+
 function attachOAuthChrome(childWin) {
   if (!childWin || childWin.isDestroyed()) return;
   try {
@@ -417,6 +426,16 @@ function createView(urlOverride) {
       });
       wc.loadURL(url);
       return { action: 'deny' };
+    }
+    // «Плавающий видеоплеер» TikTok — Document Picture-in-Picture:
+    // documentPictureInPicture.requestWindow() открывает about:blank с
+    // disposition 'other'. Раньше такое окно уходило в ветку «внешняя ссылка»:
+    // deny + openExternal(about:blank), и сайт получал DOMException.
+    if (isDocumentPipRequest(url, disposition)) {
+      logger.info('view', 'windowOpen allow document PiP', { disposition });
+      // Окно PiP создаёт и держит поверх всех сам Chromium (это не BrowserWindow,
+      // did-create-window для него не приходит), опции окна здесь не нужны.
+      return { action: 'allow' };
     }
     // Окна OAuth (Google/Apple/Facebook/X) — безрамочные popup'ы поверх приложения.
     // Часть SDK открывает окно на about:blank и тут же перенаправляет его на провайдера;
