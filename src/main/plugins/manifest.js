@@ -1,5 +1,6 @@
 'use strict';
 
+const net = require('node:net');
 const path = require('node:path');
 const { API_VERSION, LIMITS } = require('./constants');
 const { isKnownPermission } = require('./permissions');
@@ -18,6 +19,251 @@ const VERSION_RE =
 const SETTING_KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const HOST_RE =
   /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const PUBLIC_SUFFIX_2L = new Set([
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'net.uk',
+  'me.uk',
+  'ltd.uk',
+  'plc.uk',
+  'sch.uk',
+  'com.au',
+  'net.au',
+  'org.au',
+  'edu.au',
+  'gov.au',
+  'asn.au',
+  'id.au',
+  'com.br',
+  'net.br',
+  'org.br',
+  'gov.br',
+  'edu.br',
+  'art.br',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'ac.jp',
+  'ad.jp',
+  'ed.jp',
+  'go.jp',
+  'gr.jp',
+  'lg.jp',
+  'co.kr',
+  'ne.kr',
+  'or.kr',
+  're.kr',
+  'pe.kr',
+  'go.kr',
+  'mil.kr',
+  'ac.kr',
+  'co.nz',
+  'net.nz',
+  'org.nz',
+  'govt.nz',
+  'ac.nz',
+  'co.za',
+  'org.za',
+  'gov.za',
+  'ac.za',
+  'net.za',
+  'co.in',
+  'net.in',
+  'org.in',
+  'gen.in',
+  'firm.in',
+  'ind.in',
+  'gov.in',
+  'ac.in',
+  'com.cn',
+  'net.cn',
+  'org.cn',
+  'gov.cn',
+  'edu.cn',
+  'ac.cn',
+  'com.tw',
+  'org.tw',
+  'net.tw',
+  'gov.tw',
+  'edu.tw',
+  'com.hk',
+  'org.hk',
+  'net.hk',
+  'gov.hk',
+  'edu.hk',
+  'com.sg',
+  'org.sg',
+  'net.sg',
+  'gov.sg',
+  'edu.sg',
+  'com.mx',
+  'org.mx',
+  'net.mx',
+  'gob.mx',
+  'edu.mx',
+  'com.ar',
+  'org.ar',
+  'net.ar',
+  'gov.ar',
+  'edu.ar',
+  'com.tr',
+  'org.tr',
+  'net.tr',
+  'gov.tr',
+  'edu.tr',
+  'com.ua',
+  'org.ua',
+  'net.ua',
+  'gov.ua',
+  'edu.ua',
+  'com.ru',
+  'net.ru',
+  'org.ru',
+  'pp.ru',
+  'msk.ru',
+  'spb.ru',
+  'com.kz',
+  'org.kz',
+  'edu.kz',
+  'gov.kz',
+  'com.by',
+  'gov.by',
+  'mil.by',
+  'co.id',
+  'or.id',
+  'ac.id',
+  'go.id',
+  'web.id',
+  'my.id',
+  'co.th',
+  'or.th',
+  'ac.th',
+  'go.th',
+  'in.th',
+  'com.vn',
+  'net.vn',
+  'org.vn',
+  'gov.vn',
+  'edu.vn',
+  'com.my',
+  'net.my',
+  'org.my',
+  'gov.my',
+  'edu.my',
+  'com.ph',
+  'net.ph',
+  'org.ph',
+  'gov.ph',
+  'edu.ph',
+  'com.pk',
+  'net.pk',
+  'org.pk',
+  'gov.pk',
+  'edu.pk',
+  'com.eg',
+  'net.eg',
+  'org.eg',
+  'gov.eg',
+  'edu.eg',
+  'com.sa',
+  'net.sa',
+  'org.sa',
+  'gov.sa',
+  'edu.sa',
+  'com.ng',
+  'org.ng',
+  'gov.ng',
+  'edu.ng',
+  'co.ke',
+  'or.ke',
+  'go.ke',
+  'ac.ke',
+  'co.il',
+  'org.il',
+  'net.il',
+  'ac.il',
+  'gov.il',
+  'muni.il',
+  'com.pl',
+  'net.pl',
+  'org.pl',
+  'gov.pl',
+  'edu.pl',
+  'com.es',
+  'org.es',
+  'nom.es',
+  'edu.es',
+  'gob.es',
+  'eu.org',
+  'us.org',
+  'uk.com',
+  'uk.net',
+  'gb.com',
+  'gb.net',
+  'de.com',
+  'jp.net',
+  'ru.com',
+  'br.com',
+  'cn.com',
+  'se.com',
+  'se.net',
+  'github.io',
+  'githubusercontent.com',
+  'herokuapp.com',
+  'netlify.app',
+  'vercel.app',
+  'pages.dev',
+  'workers.dev',
+  'appspot.com',
+  'blogspot.com',
+  'firebaseapp.com',
+  'web.app',
+  'azurewebsites.net',
+  'cloudfront.net',
+  's3.amazonaws.com',
+]);
+const SECOND_LEVEL_DOMAINS = new Set([
+  'co',
+  'com',
+  'org',
+  'net',
+  'gov',
+  'govt',
+  'gob',
+  'edu',
+  'ac',
+  'mil',
+  'nom',
+  'or',
+  'ne',
+  'go',
+  'ed',
+  'gr',
+  'lg',
+  'ad',
+  'pe',
+  're',
+  'hs',
+  'ms',
+  'es',
+  'kg',
+  'gen',
+  'ind',
+  'asn',
+  'id',
+  'ltd',
+  'plc',
+  'sch',
+  'in',
+  'web',
+  'my',
+  'pp',
+  'mus',
+  'biz',
+  'info',
+]);
 const SAFE_FILE_RE = /^[A-Za-z0-9._/-]+$/;
 const SAFE_URL_RE = /^https:\/\/[^\s]+$/i;
 const ICON_RE = /\.(?:png|jpe?g|webp|svg)$/i;
@@ -216,13 +462,78 @@ function normalizeSetting(raw, index, errors) {
   return setting;
 }
 
+/** Проверка хоста для networkHosts: вне dev-режима запрещены localhost, IP и маски публичных суффиксов. */
+function isDevOnlyHost(rawHost) {
+  const value = typeof rawHost === 'string' ? rawHost.trim().toLowerCase() : '';
+  const bare = value.replace(/^\[|\]$/g, '');
+  if (bare === 'localhost' || bare.endsWith('.localhost') || bare === '::1') return true;
+  if (net.isIP(bare) === 4 && bare.startsWith('127.')) return true;
+  return false;
+}
+
+function isAllowedNetworkHost(rawHost, { allowDevHosts = false } = {}) {
+  const value = typeof rawHost === 'string' ? rawHost.trim().toLowerCase() : '';
+  if (!value || value.length > 253 || value.endsWith('.')) return false;
+
+  const bare = value.replace(/^\[|\]$/g, '');
+  if (bare === '::1') return allowDevHosts === true;
+
+  if (!HOST_RE.test(value)) return false;
+
+  const isWildcard = value.startsWith('*.');
+  const base = isWildcard ? value.slice(2) : value;
+  const labels = base.split('.');
+
+  if (base === 'localhost' || base.endsWith('.localhost')) {
+    return allowDevHosts === true;
+  }
+
+  // Любые IP-литералы (loopback, приватные и публичные) вне dev-режима запрещены;
+  // в dev-режиме допускается только loopback 127.x / ::1 без wildcard.
+  if (net.isIP(base) !== 0) {
+    return allowDevHosts === true && !isWildcard && net.isIP(base) === 4 && base.startsWith('127.');
+  }
+
+  // Числовые/hex/восьмеричные формы IPv4 (127.1, 2130706433, 0177.0.0.1) и числовые TLD.
+  if (
+    labels.every((label) => /^(?:0x[0-9a-f]+|\d+)$/i.test(label)) ||
+    /^\d+$/.test(labels[labels.length - 1])
+  ) {
+    return false;
+  }
+
+  if (
+    base === 'local' ||
+    base.endsWith('.local') ||
+    base === 'internal' ||
+    base.endsWith('.internal') ||
+    base === 'arpa' ||
+    base.endsWith('.arpa')
+  ) {
+    return false;
+  }
+
+  if (isWildcard) {
+    if (labels.length < 2) return false;
+    if (labels.length === 2) {
+      if (PUBLIC_SUFFIX_2L.has(base)) return false;
+      if (labels[1].length === 2 && SECOND_LEVEL_DOMAINS.has(labels[0])) return false;
+    }
+    return true;
+  }
+
+  if (labels.length < 2) return false;
+  return true;
+}
+
 /**
  * Разбирает и нормализует plugin.json.
  * @returns {{ ok: boolean, manifest: object|null, errors: string[], warnings: string[] }}
  */
-function validateManifest(raw) {
+function validateManifest(raw, options = {}) {
   const errors = [];
   const warnings = [];
+  const allowDevHosts = options?.allowDevHosts === true;
 
   if (!isPlainObject(raw)) {
     return { ok: false, manifest: null, errors: ['plugin.json: ожидается JSON-объект'], warnings };
@@ -311,11 +622,12 @@ function validateManifest(raw) {
     } else {
       for (const host of raw.networkHosts.slice(0, 30)) {
         const value = typeof host === 'string' ? host.trim().toLowerCase() : '';
-        if (!HOST_RE.test(value) || value.length > 253) {
+        const normalized = value === '[::1]' ? '::1' : value;
+        if (!isAllowedNetworkHost(normalized, { allowDevHosts })) {
           errors.push(`networkHosts: некорректный хост «${String(host).slice(0, 60)}»`);
           continue;
         }
-        if (!networkHosts.includes(value)) networkHosts.push(value);
+        if (!networkHosts.includes(normalized)) networkHosts.push(normalized);
       }
     }
   }
@@ -467,6 +779,8 @@ module.exports = {
   compareVersions,
   isCompatible,
   isSafeRelativePath,
+  isDevOnlyHost,
+  isAllowedNetworkHost,
   validateManifest,
   settingsDefaults,
   applySettings,

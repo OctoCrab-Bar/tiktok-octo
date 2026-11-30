@@ -4,6 +4,7 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DEFAULT_REGISTRY_URL, LIMITS } = require('./constants');
+const { PUBLIC_KEYS } = require('./plugin-trust');
 
 /**
  * Состояние плагинов.
@@ -84,7 +85,7 @@ function read() {
 
   settings.autoUpdate = settings.autoUpdate === true;
   settings.allowUnsigned = settings.allowUnsigned !== false;
-  settings.requireSignatures = settings.requireSignatures === true;
+  settings.requireSignatures = PUBLIC_KEYS.length > 0 && settings.requireSignatures === true;
   const interval = Number(settings.updateIntervalHours);
   settings.updateIntervalHours = [0, 1, 6, 24].includes(interval)
     ? interval
@@ -105,7 +106,11 @@ function read() {
 }
 
 function write(state) {
-  writeJson(statePath(), { schema: SCHEMA, ...state });
+  const next =
+    PUBLIC_KEYS.length === 0 && state?.settings && typeof state.settings === 'object'
+      ? { ...state, settings: { ...state.settings, requireSignatures: false } }
+      : state;
+  writeJson(statePath(), { schema: SCHEMA, ...next });
 }
 
 function getSettings() {
@@ -115,6 +120,7 @@ function getSettings() {
 function saveSettings(patch) {
   const state = read();
   state.settings = { ...state.settings, ...patch };
+  if (PUBLIC_KEYS.length === 0) state.settings.requireSignatures = false;
   write(state);
   return state.settings;
 }

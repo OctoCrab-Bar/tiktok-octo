@@ -38,13 +38,13 @@ function check() {
       continue;
     }
 
-    const result = validateManifest(manifest);
+    const result = validateManifest(manifest, { allowDevHosts: true });
     if (!result.ok) {
       console.error(`[octo] ${entry.name}: ${result.errors.join('; ')}`);
       continue;
     }
 
-    const inspection = inspectDirectory(path.join(dir, entry.name));
+    const inspection = inspectDirectory(path.join(dir, entry.name), { allowDevHosts: true });
     if (!inspection.ok) {
       console.error(`[octo] ${entry.name}: ${inspection.error}`);
       continue;

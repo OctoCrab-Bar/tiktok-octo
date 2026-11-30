@@ -171,7 +171,7 @@ function main() {
     usage('plugin.json — некорректный JSON');
   }
 
-  const validation = validateManifest(raw);
+  const validation = validateManifest(raw, { allowDevHosts: false });
   if (!validation.ok) {
     console.error('Манифест не прошёл проверку:');
     for (const error of validation.errors) console.error(`  • ${error}`);

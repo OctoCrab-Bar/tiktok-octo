@@ -14,7 +14,7 @@ const managerWindow = require('./window');
 const docsWindow = require('./docs-window');
 const { compareVersions, isCompatible, applySettings } = require('./manifest');
 const { installDecision } = require('./security');
-const { trustNotice, needsTrustWarning } = require('./plugin-trust');
+const { PUBLIC_KEYS, trustNotice, needsTrustWarning } = require('./plugin-trust');
 const { compareUpdate } = require('./update-trust');
 const {
   describePermissions,
@@ -139,13 +139,16 @@ function updateInfo(record, release) {
   };
 }
 
-function findCatalogItem(id) {
+function findCatalogItem(id, registryUrl = '') {
+  const fromRegistry = registry.find(id, registryUrl);
+  if (fromRegistry) return fromRegistry;
+  if (registryUrl) return null;
   return catalog.plugins.find((plugin) => plugin.id === id) || null;
 }
 
 function installedView(record) {
   const manifest = manifestOf(record);
-  const latest = findCatalogItem(record.id)?.latest || null;
+  const latest = findCatalogItem(record.id, record.registryUrl)?.latest || null;
   const update = updateInfo(record, latest);
   const report = record.scan || {
     verdict: 'review',
@@ -301,6 +304,7 @@ function managerState() {
 
   return {
     version: app.getVersion(),
+    hasTrustedKeys: PUBLIC_KEYS.length > 0,
     settings: settings(),
     catalog: {
       status: catalog.status,
@@ -337,7 +341,7 @@ function publishSummaryNow() {
   const records = allRecords();
   const updates = records
     .map((record) => {
-      const latest = findCatalogItem(record.id)?.latest || null;
+      const latest = findCatalogItem(record.id, record.registryUrl)?.latest || null;
       return { record, update: updateInfo(record, latest) };
     })
     .filter((entry) => entry.update);
@@ -674,6 +678,13 @@ async function showError(message, title = 'Плагин не установле�
 async function loadRecord(record, { silent = false } = {}) {
   if (!record || record.enabled !== true) return false;
   if (record.tampered) return false;
+  if (record.scan?.verdict === 'blocked') {
+    record.enabled = false;
+    record.lastError = 'Плагин заблокирован проверкой безопасности';
+    if (!record.dev) state.set(record);
+    if (!silent) toast(`${record.name}: ${record.lastError}`);
+    return false;
+  }
 
   const integrity = installer.verifyInstalled(record);
   if (!integrity.ok) {
@@ -950,6 +961,31 @@ async function performUpdate(record, release, { auto = false } = {}) {
       return { ok: false, error: inspection.error };
     }
 
+    const applied = applyInspection(inspection);
+    if (!applied.ok) {
+      if (inspection.report?.verdict === 'blocked' && record.pendingUpdate) {
+        record.pendingUpdate = '';
+        if (!record.dev) state.set(record);
+      }
+      if (!auto) {
+        await showError(
+          applied.error,
+          applied.unchanged ? 'Уже установлено' : 'Обновление не установлено',
+        );
+      }
+      return applied;
+    }
+
+    const preview = installer.preview(inspection, { source: 'registry', entry: release });
+    const trust = compareUpdate(record, inspection);
+    if (auto && trust?.publisherChanged) {
+      record.pendingUpdate = release.version;
+      if (!record.dev) state.set(record);
+      publishSummary();
+      toast(`«${record.name}»: у обновления сменился издатель`);
+      return { ok: false, pending: true, error: 'У обновления сменился издатель' };
+    }
+
     if (auto && inspection.report.verdict !== 'safe') {
       record.pendingUpdate = release.version;
       if (!record.dev) state.set(record);
@@ -959,7 +995,9 @@ async function performUpdate(record, release, { auto = false } = {}) {
     }
 
     if (!auto) {
-      const preview = installer.preview(inspection, { source: 'registry', entry: release });
+      if (trust?.publisherChanged && !(await confirmPublisherChange(preview, trust))) {
+        return { ok: false, cancelled: true };
+      }
       const confirmed = await confirmInstall(preview, {
         update: true,
         addedPermissions: [
@@ -967,6 +1005,7 @@ async function performUpdate(record, release, { auto = false } = {}) {
           ...(changedHosts ? ['networkHosts изменены'] : []),
           ...(signatureDowngrade ? ['подпись больше не проверена'] : []),
         ],
+        trust,
       });
       if (!confirmed) return { ok: false, cancelled: true };
     }
@@ -977,7 +1016,9 @@ async function performUpdate(record, release, { auto = false } = {}) {
     const result = installer.install(inspection, {
       source: 'registry',
       registryUrl:
-        findCatalogItem(record.id)?.registryUrl || record.registryUrl || settings().registryUrl,
+        record.registryUrl ||
+        findCatalogItem(record.id, record.registryUrl)?.registryUrl ||
+        settings().registryUrl,
       entry: release,
     });
 
@@ -1015,8 +1056,8 @@ async function checkForUpdates({ auto = false, silent = false } = {}) {
 
   const updates = [];
   for (const record of state.list()) {
-    if (record.source !== 'registry') continue;
-    const item = findCatalogItem(record.id);
+    if (record.source !== 'registry' || record.dev) continue;
+    const item = findCatalogItem(record.id, record.registryUrl);
     const update = updateInfo(record, item?.latest || null);
     if (!update) continue;
     updates.push({ record, update });
@@ -1213,6 +1254,9 @@ async function setEnabled(id, enabled) {
   if (record.tampered) return { ok: false, error: 'Плагин изменён после установки' };
 
   if (enabled) {
+    if (record.scan?.verdict === 'blocked') {
+      return { ok: false, error: 'Плагин заблокирован проверкой безопасности' };
+    }
     if (!manifestOf(record)) return { ok: false, error: 'Манифест не читается' };
     record.enabled = true;
     record.crashCount = 0;
@@ -1268,12 +1312,13 @@ async function reloadPlugin(id) {
   if (!record) return { ok: false, error: 'Плагин не найден' };
   if (record.enabled !== true) return { ok: false, error: 'Плагин выключен' };
   await host.unload(id);
-  record.lastError = '';
-  if (!record.dev) state.set(record);
-  const loaded = await loadRecord(record, { silent: true });
+  const fresh = getRecord(id) || record;
+  fresh.lastError = '';
+  if (!fresh.dev) state.set(fresh);
+  const loaded = await loadRecord(fresh, { silent: true });
   publishSummary();
-  if (!loaded) return { ok: false, error: record.lastError || 'Не удалось запустить' };
-  toast(`Плагин «${record.name}» перезагружен`);
+  if (!loaded) return { ok: false, error: fresh.lastError || 'Не удалось запустить' };
+  toast(`Плагин «${fresh.name}» перезагружен`);
   return { ok: true };
 }
 
@@ -1346,6 +1391,8 @@ async function setPluginAutoUpdate(id, value) {
   if (!record) return { ok: false, error: 'Плагин не найден' };
   record.autoUpdate = Boolean(value);
   if (!record.dev) state.set(record);
+  const running = host.getHost(id);
+  if (running) running.record = record;
   publishSummary();
   return { ok: true };
 }
@@ -1378,6 +1425,8 @@ function savePluginSetting(id, key, value) {
     }
     record.secrets = secrets;
     if (!record.dev) installer.saveRecord(record);
+    const running = host.getHost(id);
+    if (running) running.record.secrets = { ...secrets };
     if (managerWindow.isOpen()) managerWindow.send(managerState());
     publishSummary();
     return { ok: true };
@@ -1420,7 +1469,7 @@ function saveSettings(patch) {
   if (patch.autoUpdate !== undefined) next.autoUpdate = patch.autoUpdate === true;
   if (patch.allowUnsigned !== undefined) next.allowUnsigned = patch.allowUnsigned !== false;
   if (patch.requireSignatures !== undefined) {
-    next.requireSignatures = patch.requireSignatures === true;
+    next.requireSignatures = PUBLIC_KEYS.length > 0 && patch.requireSignatures === true;
   }
   if (patch.updateIntervalHours !== undefined) {
     const value = Number(patch.updateIntervalHours);
@@ -1474,10 +1523,13 @@ function saveSettings(patch) {
 async function updatePlugin(id) {
   const record = getRecord(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
-  let item = findCatalogItem(id);
+  if (record.source !== 'registry' || record.dev) {
+    return { ok: false, error: 'Обновление из каталога доступно только для плагинов из каталога' };
+  }
+  let item = findCatalogItem(id, record.registryUrl);
   if (!item) {
     await refreshCatalog({ silent: true });
-    item = findCatalogItem(id);
+    item = findCatalogItem(id, record.registryUrl);
   }
   if (!item) return { ok: false, error: 'Плагин не найден в каталоге' };
   return performUpdate(record, item.latest, { auto: false });
@@ -1487,8 +1539,8 @@ async function updateAll() {
   const records = state.list();
   const planned = [];
   for (const record of records) {
-    if (record.source !== 'registry') continue;
-    const item = findCatalogItem(record.id);
+    if (record.source !== 'registry' || record.dev) continue;
+    const item = findCatalogItem(record.id, record.registryUrl);
     const update = updateInfo(record, item?.latest || null);
     if (update && !update.blocked && !update.incompatible) {
       planned.push({ record, update });

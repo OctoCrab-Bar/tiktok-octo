@@ -25,6 +25,7 @@
     badgeInstalled: $('badgeInstalled'),
     switchAllowUnsigned: $('switchAllowUnsigned'),
     switchRequireSignatures: $('switchRequireSignatures'),
+    rowRequireSignatures: $('rowRequireSignatures'),
   };
 
   let state = {
@@ -651,8 +652,10 @@
 
   function renderSettings() {
     const settings = state.settings || {};
+    const hasTrustedKeys = state.hasTrustedKeys === true;
+    if (el.rowRequireSignatures) el.rowRequireSignatures.hidden = !hasTrustedKeys;
     setSwitch(el.switchAllowUnsigned, settings.allowUnsigned !== false);
-    setSwitch(el.switchRequireSignatures, settings.requireSignatures === true);
+    setSwitch(el.switchRequireSignatures, hasTrustedKeys && settings.requireSignatures === true);
   }
 
   // --- Общая отрисовка --------------------------------------------------------

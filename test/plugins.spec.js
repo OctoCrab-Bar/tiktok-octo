@@ -154,20 +154,16 @@ test('плагин, команды, панель и менеджер', async () 
     await expect(manager.locator('#installedList')).toContainText('Команды: 1 из 64');
 
     await manager.locator('[data-tab="settings"]').click();
+    // Пока в trusted-keys нет публичных ключей, строгий режим подписей скрыт и не включается.
+    await expect(manager.locator('#rowRequireSignatures')).toBeHidden();
+    await manager.evaluate(() =>
+      window.octoPlugins.action('setSettings', { patch: { requireSignatures: true } }),
+    );
     await expect(manager.locator('#switchRequireSignatures')).toHaveAttribute(
       'aria-checked',
       'false',
     );
-    await manager.locator('#switchRequireSignatures').click();
-    await expect(manager.locator('#switchRequireSignatures')).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
-    await manager.locator('#switchRequireSignatures').click();
-    await expect(manager.locator('#switchRequireSignatures')).toHaveAttribute(
-      'aria-checked',
-      'false',
-    );
+    await expect(manager.locator('#rowRequireSignatures')).toBeHidden();
 
     await page.evaluate(() => {
       window.octoPlugins.action('close').catch(() => {});

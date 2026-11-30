@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ctx, toast, setPluginDialogOpen } = require('../app-context');
 const { openExternal } = require('../links');
-const { isSafeRelativePath, isCompatible } = require('./manifest');
+const { isSafeRelativePath, isCompatible, isAllowedNetworkHost } = require('./manifest');
 const { scanPageScript, validateCss } = require('./security');
 const {
   registerWorld,
@@ -22,7 +22,7 @@ const {
   wrapPageRun,
   unwrapPageRun,
 } = require('./page-world');
-const { verifyInstalled, manifestFor, saveRecord, setRecordSettings } = require('./installer');
+const { verifyInstalled, manifestFor, setRecordSettings } = require('./installer');
 const { LIMITS, PROTOCOL } = require('./constants');
 const state = require('./state');
 const { normalizeTikTokUrl } = require('./navigation');
@@ -240,14 +240,46 @@ function notifyChange() {
   if (onChange) onChange();
 }
 
+function saveRuntime(entry, { includeError = false } = {}) {
+  if (!entry || entry.record?.dev) return;
+  const fresh = state.get(entry.id);
+  if (!fresh) return;
+  if (entry.storageDirty) {
+    fresh.storage =
+      entry.record.storage && typeof entry.record.storage === 'object'
+        ? { ...entry.record.storage }
+        : {};
+  }
+  if (entry.secretsCleared || entry.dirtySecrets.size > 0) {
+    const nextSecrets = entry.secretsCleared ? {} : { ...(fresh.secrets || {}) };
+    for (const [key, value] of entry.dirtySecrets) {
+      if (value === null) delete nextSecrets[key];
+      else nextSecrets[key] = value;
+    }
+    fresh.secrets = nextSecrets;
+    entry.record.secrets = nextSecrets;
+  }
+  fresh.lastLogs = entry.logs.slice(-60);
+  if (includeError || entry.lastErrorDirty) {
+    fresh.lastError = entry.error || entry.record.lastError || '';
+  }
+  state.set(fresh);
+  entry.storageDirty = false;
+  entry.secretsCleared = false;
+  entry.dirtySecrets.clear();
+  entry.lastErrorDirty = false;
+}
+
 function setError(entry, message, options = {}) {
   entry.error = message;
   entry.active = false;
+  entry.lastErrorDirty = true;
+  entry.record.lastError = message;
   logger.error('plugin', `${entry.id}: ${message}`, { crash: Boolean(options.crash) });
   pushLog(entry, 'error', message);
   if (options.crash) {
     entry.record.lastLogs = entry.logs.slice(-60);
-    if (!entry.record.dev) saveRecord(entry.record);
+    if (!entry.record.dev) saveRuntime(entry, { includeError: true });
   }
   if (onError) onError(entry.id, message, options);
 }
@@ -385,6 +417,12 @@ async function load(record) {
     return false;
   }
 
+  if (record.scan?.verdict === 'blocked') {
+    logger.warn('plugins', 'host.load refused blocked plugin', { id: record.id });
+    if (onError) onError(record.id, 'Проверка безопасности запретила запуск этого плагина');
+    return false;
+  }
+
   const integrity = verifyInstalled(record);
   if (!integrity.ok) {
     if (onError) onError(record.id, integrity.error);
@@ -420,6 +458,11 @@ async function load(record) {
     cssCalls: [],
     logs: [],
     saveTimer: null,
+    storageDirty: false,
+    secretsCleared: false,
+    dirtySecrets: new Map(),
+    lastErrorDirty: false,
+    unloading: null,
   };
   registerWorld(entry.worldId, record.id);
 
@@ -516,25 +559,41 @@ async function load(record) {
 async function unload(id) {
   const entry = hostWindows.get(id);
   if (!entry) return;
-  hostWindows.delete(id);
-  entry.watchers.clear();
-  syncWatchTimer();
-  if (activeDialog && activeDialog.pluginId === id) {
-    cancelDialog();
+  if (entry.unloading) {
+    await entry.unloading;
+    return;
   }
-  if (entry.saveTimer) {
-    clearTimeout(entry.saveTimer);
-    if (!entry.record.dev) saveRecord(entry.record);
-  }
-  entry.record.lastLogs = entry.logs.slice(-60);
-  if (!entry.record.dev) saveRecord(entry.record);
-  await requestDeactivate(entry);
-  await removeCss(entry);
-  if (entry.win && !entry.win.isDestroyed()) entry.win.destroy();
-  if (entry.session) {
-    entry.session.clearStorageData().catch(() => {});
-  }
-  notifyChange();
+
+  const task = (async () => {
+    try {
+      if (activeDialog && activeDialog.pluginId === id) {
+        cancelDialog();
+      }
+      await requestDeactivate(entry);
+    } finally {
+      if (hostWindows.get(id) === entry) {
+        hostWindows.delete(id);
+      }
+      entry.active = false;
+      entry.watchers.clear();
+      syncWatchTimer();
+      if (entry.saveTimer) {
+        clearTimeout(entry.saveTimer);
+        entry.saveTimer = null;
+      }
+      entry.record.lastLogs = entry.logs.slice(-60);
+      if (!entry.record.dev) saveRuntime(entry);
+      await removeCss(entry);
+      if (entry.win && !entry.win.isDestroyed()) entry.win.destroy();
+      if (entry.session) {
+        entry.session.clearStorageData().catch(() => {});
+      }
+      notifyChange();
+    }
+  })();
+
+  entry.unloading = task;
+  await task;
 }
 
 async function unloadAll() {
@@ -723,12 +782,13 @@ function rateLimited(entry, bucket, limit, windowMs) {
 }
 
 function scheduleSave(entry) {
-  if (entry.record.dev) return;
+  if (!entry || entry.record.dev || entry.unloading) return;
   if (entry.saveTimer) return;
   entry.saveTimer = setTimeout(() => {
     entry.saveTimer = null;
-    saveRecord(entry.record);
+    saveRuntime(entry);
   }, 300);
+  if (typeof entry.saveTimer.unref === 'function') entry.saveTimer.unref();
 }
 
 function storageSize(storage) {
@@ -757,12 +817,24 @@ function getNetworkSession() {
   return networkSession;
 }
 
-function hostAllowed(host, allowed) {
-  const value = String(host || '').toLowerCase();
-  return allowed.some((pattern) => {
-    if (pattern === value) return true;
-    if (pattern.startsWith('*.')) {
-      const suffix = pattern.slice(1);
+function isLoopbackHost(hostname) {
+  const value = String(hostname || '').toLowerCase();
+  return value === '127.0.0.1' || value === 'localhost' || value === '[::1]' || value === '::1';
+}
+
+function hostAllowed(host, allowed, allowDevHosts = false) {
+  const value = String(host || '')
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  if (!isAllowedNetworkHost(value, { allowDevHosts })) return false;
+  return (Array.isArray(allowed) ? allowed : []).some((pattern) => {
+    const normalized = String(pattern || '')
+      .toLowerCase()
+      .replace(/^\[|\]$/g, '');
+    if (!isAllowedNetworkHost(normalized, { allowDevHosts })) return false;
+    if (normalized === value) return true;
+    if (normalized.startsWith('*.')) {
+      const suffix = normalized.slice(1);
       return value.endsWith(suffix) && value !== suffix.slice(1);
     }
     return false;
@@ -785,10 +857,22 @@ async function handleNetwork(entry, payload) {
     return hostForbidden('Некорректный URL');
   }
 
-  const local =
-    url.protocol === 'http:' && (url.hostname === '127.0.0.1' || url.hostname === 'localhost');
-  if (url.protocol !== 'https:' && !local) return hostForbidden('Разрешён только https');
-  if (!hostAllowed(url.hostname, entry.manifest.networkHosts)) {
+  const allowLocal = Boolean(entry.record?.dev || process.env.OCTO_E2E === '1');
+  const local = allowLocal && url.protocol === 'http:' && isLoopbackHost(url.hostname);
+  if (url.protocol !== 'https:' && !local) {
+    logger.warn('plugin-net', 'blocked non-https request', {
+      id: entry.id,
+      url: logger.sanitizeUrl(url.href),
+      dev: Boolean(entry.record?.dev),
+    });
+    return hostForbidden('Разрешён только https');
+  }
+  if (!hostAllowed(url.hostname, entry.manifest.networkHosts, allowLocal)) {
+    logger.warn('plugin-net', 'blocked disallowed host', {
+      id: entry.id,
+      url: logger.sanitizeUrl(url.href),
+      dev: Boolean(entry.record?.dev),
+    });
     return hostForbidden(`Хост ${url.hostname} не разрешён в манифесте`);
   }
 
@@ -841,12 +925,19 @@ async function handleNetwork(entry, payload) {
           return hostForbidden('Некорректный URL редиректа');
         }
         const nextLocal =
-          nextUrl.protocol === 'http:' &&
-          (nextUrl.hostname === '127.0.0.1' || nextUrl.hostname === 'localhost');
+          allowLocal && nextUrl.protocol === 'http:' && isLoopbackHost(nextUrl.hostname);
         if (nextUrl.protocol !== 'https:' && !nextLocal) {
+          logger.warn('plugin-net', 'blocked redirect to unsafe protocol', {
+            id: entry.id,
+            url: logger.sanitizeUrl(nextUrl.href),
+          });
           return hostForbidden('Редирект увёл на небезопасный протокол');
         }
-        if (!hostAllowed(nextUrl.hostname, entry.manifest.networkHosts)) {
+        if (!hostAllowed(nextUrl.hostname, entry.manifest.networkHosts, allowLocal)) {
+          logger.warn('plugin-net', 'blocked redirect to disallowed host', {
+            id: entry.id,
+            url: logger.sanitizeUrl(nextUrl.href),
+          });
           return hostForbidden('Редирект увёл на неразрешённый хост');
         }
         currentUrl = nextUrl;
@@ -856,7 +947,20 @@ async function handleNetwork(entry, payload) {
     }
 
     const finalUrl = new URL(response.url || currentUrl.toString());
-    if (!hostAllowed(finalUrl.hostname, entry.manifest.networkHosts)) {
+    const finalLocal =
+      allowLocal && finalUrl.protocol === 'http:' && isLoopbackHost(finalUrl.hostname);
+    if (finalUrl.protocol !== 'https:' && !finalLocal) {
+      logger.warn('plugin-net', 'blocked final response unsafe protocol', {
+        id: entry.id,
+        url: logger.sanitizeUrl(finalUrl.href),
+      });
+      return hostForbidden('Редирект увёл на небезопасный протокол');
+    }
+    if (!hostAllowed(finalUrl.hostname, entry.manifest.networkHosts, allowLocal)) {
+      logger.warn('plugin-net', 'blocked final response disallowed host', {
+        id: entry.id,
+        url: logger.sanitizeUrl(finalUrl.href),
+      });
       return hostForbidden('Редирект увёл на неразрешённый хост');
     }
 
@@ -983,6 +1087,7 @@ async function handleApi(entry, method, payload) {
       return { ok: true };
 
     case 'ui.confirm': {
+      if (entry.unloading) return hostForbidden('Плагин выключается');
       if (rateLimited(entry, 'systemCalls', 20, 60_000)) {
         return hostForbidden('Слишком много диалогов');
       }
@@ -1008,6 +1113,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'ui.prompt': {
+      if (entry.unloading) return hostForbidden('Плагин выключается');
       if (rateLimited(entry, 'systemCalls', 20, 60_000)) {
         return hostForbidden('Слишком много диалогов');
       }
@@ -1036,6 +1142,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'ui.pick': {
+      if (entry.unloading) return hostForbidden('Плагин выключается');
       if (rateLimited(entry, 'systemCalls', 20, 60_000)) {
         return hostForbidden('Слишком много диалогов');
       }
@@ -1147,6 +1254,7 @@ async function handleApi(entry, method, payload) {
           return hostForbidden('Хранилище секретов заполнено');
         }
         entry.record.secrets = next;
+        entry.dirtySecrets.set(key, encrypted);
         scheduleSave(entry);
         return { ok: true };
       } catch (err) {
@@ -1178,12 +1286,15 @@ async function handleApi(entry, method, payload) {
       const secrets = { ...(entry.record.secrets || {}) };
       delete secrets[key];
       entry.record.secrets = secrets;
+      entry.dirtySecrets.set(key, null);
       scheduleSave(entry);
       return { ok: true };
     }
 
     case 'secrets.clear':
       entry.record.secrets = {};
+      entry.secretsCleared = true;
+      entry.dirtySecrets.clear();
       scheduleSave(entry);
       return { ok: true };
 
@@ -1226,6 +1337,7 @@ async function handleApi(entry, method, payload) {
         return hostForbidden('Хранилище плагина заполнено');
       }
       entry.record.storage = storage;
+      entry.storageDirty = true;
       scheduleSave(entry);
       return { ok: true };
     }
@@ -1236,12 +1348,14 @@ async function handleApi(entry, method, payload) {
       const storage = { ...(entry.record.storage || {}) };
       delete storage[key];
       entry.record.storage = storage;
+      entry.storageDirty = true;
       scheduleSave(entry);
       return { ok: true };
     }
 
     case 'storage.clear':
       entry.record.storage = {};
+      entry.storageDirty = true;
       scheduleSave(entry);
       return { ok: true };
 

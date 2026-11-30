@@ -597,3 +597,81 @@ test('скрипты подписи: без ключа не собирают, ч
     fs.rmSync(out, { recursive: true, force: true });
   }
 });
+
+test('защиты аудита: строгие networkHosts и сброс requireSignatures без доверенных ключей', () => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const { validateManifest, isAllowedNetworkHost } = require('../src/main/plugins/manifest');
+  const { normalizeRegistry } = require('../src/main/plugins/registry');
+
+  for (const forbidden of [
+    '*.com',
+    '*.co.uk',
+    'localhost',
+    'sub.localhost',
+    '127.0.0.1',
+    '[::1]',
+    '192.168.1.1',
+    'printer.local',
+    'corp.internal',
+    'intranet',
+  ]) {
+    expect(isAllowedNetworkHost(forbidden, { allowDevHosts: false }), forbidden).toBe(false);
+    const nonDev = validateManifest(
+      rawManifest({ permissions: ['network'], networkHosts: [forbidden] }),
+      { allowDevHosts: false },
+    );
+    expect(nonDev.ok, `non-dev ${forbidden}`).toBe(false);
+  }
+
+  expect(isAllowedNetworkHost('localhost', { allowDevHosts: true })).toBe(true);
+  expect(isAllowedNetworkHost('127.0.0.1', { allowDevHosts: true })).toBe(true);
+  expect(isAllowedNetworkHost('*.com', { allowDevHosts: true })).toBe(false);
+  expect(isAllowedNetworkHost('api.example.com', { allowDevHosts: false })).toBe(true);
+  expect(isAllowedNetworkHost('*.example.com', { allowDevHosts: false })).toBe(true);
+
+  const normalized = normalizeRegistry({
+    schema: 1,
+    plugins: [
+      {
+        id: 'app.octo.nettest',
+        name: 'Net Test',
+        author: 'octo',
+        releases: [
+          {
+            version: '1.0.0',
+            download: 'https://example.com/plugin.octoplugin',
+            sha256: 'a'.repeat(64),
+            permissions: ['network'],
+            networkHosts: ['*.com', 'localhost', '127.0.0.1', 'api.example.com'],
+          },
+        ],
+      },
+    ],
+  });
+  expect(normalized.plugins[0].releases[0].networkHosts).toEqual(['api.example.com']);
+
+  // Без публичных ключей в trusted-keys/ строгий режим подписей не включается в state.
+  const Module = require('node:module');
+  const { PUBLIC_KEYS } = require('../src/main/plugins/plugin-trust');
+  expect(PUBLIC_KEYS).toEqual([]);
+  const tmpState = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-pstate-'));
+  const stateFile = require.resolve('../src/main/plugins/state');
+  const origLoad = Module._load;
+  delete require.cache[stateFile];
+  Module._load = (request, parent, isMain) => {
+    if (request === 'electron') return { app: { getPath: () => tmpState } };
+    return origLoad(request, parent, isMain);
+  };
+  try {
+    const stateMod = require(stateFile);
+    stateMod.write({ settings: { requireSignatures: true, allowUnsigned: true }, plugins: {} });
+    expect(stateMod.read().settings.requireSignatures).toBe(false);
+    expect(stateMod.saveSettings({ requireSignatures: true }).requireSignatures).toBe(false);
+  } finally {
+    Module._load = origLoad;
+    delete require.cache[stateFile];
+    fs.rmSync(tmpState, { recursive: true, force: true });
+  }
+});

@@ -258,7 +258,65 @@ test('обновление файлом: смена издателя не пол
     expect(result.dataKept).toBe(false);
     expect(records[id].storage).toEqual({});
     expect(records[id].secrets).toEqual({});
+
+    // Откат восстанавливает метаданные версии (имя, описание, лицензию).
+    const prevName = records[id].name;
+    const prevDesc = records[id].description;
+    const v3 = inspect({
+      ...trustManifest({ version: '3.0.0' }),
+      name: 'Renamed v3',
+      description: 'New desc',
+    });
+    expect(installer.install(v3, { source: 'file' }).ok).toBe(true);
+    expect(records[id].name).toBe('Renamed v3');
+    expect(records[id].description).toBe('New desc');
+    expect(installer.rollback(id, '2.0.0').ok).toBe(true);
+    expect(records[id].name).toBe(prevName);
+    expect(records[id].description).toBe(prevDesc);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('каталог: find(id, registryUrl) не путает плагин с тем же id из другого каталога', () => {
+  const reg = require('../src/main/plugins/registry');
+  const state = require('../src/main/plugins/state');
+  const origReadCache = state.readRegistryCache;
+
+  const makeEntry = (author, version, url) => ({
+    id: 'app.octo.shared',
+    name: `Shared ${author}`,
+    author,
+    registryUrl: url,
+    releases: [
+      {
+        version,
+        download: `https://example.com/${author}-${version}.octoplugin`,
+        sha256: 'b'.repeat(64),
+      },
+    ],
+  });
+
+  const u1 = 'https://official.example/registry.json';
+  const u2 = 'https://mirror.example/registry.json';
+  state.readRegistryCache = () => ({
+    schema: 1,
+    updatedAt: '2026-01-01T00:00:00Z',
+    fetchedAt: Date.now(),
+    plugins: [makeEntry('official', '1.0.0', u1)],
+    byCatalog: {
+      [u1]: [makeEntry('official', '1.0.0', u1)],
+      [u2]: [makeEntry('mirror', '9.9.9', u2)],
+    },
+  });
+
+  try {
+    reg.reset();
+    expect(reg.find('app.octo.shared', u1)?.latest?.version).toBe('1.0.0');
+    expect(reg.find('app.octo.shared', u2)?.latest?.version).toBe('9.9.9');
+    expect(reg.find('app.octo.shared', 'https://other.example/registry.json')).toBeNull();
+  } finally {
+    state.readRegistryCache = origReadCache;
+    reg.reset();
   }
 });

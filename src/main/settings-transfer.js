@@ -164,7 +164,8 @@ function cleanPlugins(patch) {
   if (patch.autoUpdate !== undefined) result.autoUpdate = patch.autoUpdate === true;
   if (patch.allowUnsigned !== undefined) result.allowUnsigned = patch.allowUnsigned !== false;
   if (patch.requireSignatures !== undefined) {
-    result.requireSignatures = patch.requireSignatures === true;
+    const { PUBLIC_KEYS } = require('./plugins/plugin-trust');
+    result.requireSignatures = PUBLIC_KEYS.length > 0 && patch.requireSignatures === true;
   }
   if (patch.updateIntervalHours !== undefined) {
     const interval = Number(patch.updateIntervalHours);
