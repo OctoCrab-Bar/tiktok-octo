@@ -895,3 +895,57 @@ test('стикеры: после watchdog вторая отправка ждёт
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+/**
+ * Если в редакторе уже есть текстовый черновик, а превью вложения не появилось,
+ * автоотправка не должна нажимать Send и отправлять черновик без картинки.
+ */
+test('стикеры: текстовый черновик без превью вложения не отправляется', async () => {
+  const DRAFT_NO_PREVIEW_HTML = `<!doctype html>
+  <html>
+    <body>
+      <div class="chat-box">
+        <div data-e2e="chat-room-header">Alice</div>
+        <div role="textbox" contenteditable="true" aria-label="Send a message...">Привет, это черновик</div>
+        <input type="file" accept="image/*" style="display: none" />
+        <button class="StyledSendButton">Send</button>
+      </div>
+      <script>
+        window.__events = { attached: null, sent: 0 };
+        document.querySelector('.StyledSendButton').addEventListener('click', () => {
+          window.__events.sent += 1;
+        });
+      </script>
+    </body>
+  </html>`;
+  const { userData } = seedProfile();
+  const { server, url } = await startServer(DRAFT_NO_PREVIEW_HTML);
+  let app;
+
+  try {
+    const launched = await launch(electron, userData, url);
+    app = launched.instance;
+    const { page, view } = launched;
+
+    await page.evaluate(() => {
+      window.__toasts = [];
+      window.octo.onState((state) => {
+        if (state?.toast?.text) window.__toasts.push(state.toast.text);
+      });
+    });
+
+    await openStickers(page);
+    await page.evaluate(() => window.octo.cmd('stickerSend', 'test'));
+
+    await expect
+      .poll(() => page.evaluate(() => window.__toasts[window.__toasts.length - 1] || ''), {
+        timeout: 12_000,
+      })
+      .toContain('Сайт не принял картинку');
+    expect(await view.evaluate(() => window.__events.sent)).toBe(0);
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

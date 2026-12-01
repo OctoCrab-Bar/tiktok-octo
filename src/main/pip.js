@@ -520,15 +520,21 @@ function pageScript(auto) {
         }, 80);
       };
 
+      const sleepHalted = () =>
+        (Number(window.__octoSleepHaltedUntil) || 0) > Date.now() ||
+        Boolean(window.__octoPlayer && window.__octoPlayer.isSleepingAtStop?.());
+
       const onEnded = (event) => {
         const video = event.target;
         if (!state.active || !state.auto) return;
         if (!(video instanceof HTMLVideoElement) || video.loop) return;
+        if (sleepHalted()) return;
 
         const href = location.href;
         const src = video.currentSrc;
         setTimeout(() => {
           if (!state.active || !state.auto) return;
+          if (sleepHalted()) return;
           if (Date.now() - state.lastAdvance < 1400) return;
           if (location.href !== href) return;
 

@@ -97,6 +97,33 @@ test('GIF: кадры, кодирование и файл с нужной шир
 
     const state = JSON.parse(fs.readFileSync(path.join(userData, 'octo-state.json'), 'utf8'));
     expect(state.gif).toEqual({ duration: 3, fps: 5, width: 320 });
+
+    // При > 60 кадрах (10 с × 15 fps) шаг времени и задержка растягиваются на всю длительность.
+    await site.evaluate(() => {
+      window.__gifSeekTimes = [];
+      const v = document.querySelector('video');
+      v.currentTime = 0;
+      const origDesc = Object.getOwnPropertyDescriptor(v, 'currentTime');
+      Object.defineProperty(v, 'currentTime', {
+        configurable: true,
+        get: origDesc.get,
+        set: (value) => {
+          window.__gifSeekTimes.push(value);
+          origDesc.set(value);
+        },
+      });
+    });
+    await page.evaluate(() => window.octo.cmd('gifDuration', 10));
+    await page.evaluate(() => window.octo.cmd('gifFps', 15));
+    await page.evaluate(() => window.octo.cmd('gifExport'));
+    await expect
+      .poll(() => fs.readdirSync(gifDir).filter((name) => name.endsWith('.gif')).length, {
+        timeout: 45000,
+      })
+      .toBe(2);
+    const times = await site.evaluate(() => window.__gifSeekTimes);
+    expect(times.length).toBeGreaterThanOrEqual(60);
+    expect(Math.max(...times)).toBeGreaterThan(8.5);
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

@@ -91,9 +91,10 @@ if (!cliMode && !process.env.OCTO_E2E && linkHandler.dispatchEarlyFromArgv(proce
 
 deepLinks.init();
 
-function applyStartupActions() {
+function applyStartupActions(argv = process.argv, delayMs = 1200) {
+  const args = Array.isArray(argv) ? argv : [];
   const run = (flag, command) => {
-    if (!process.argv.includes(flag)) return;
+    if (!args.includes(flag)) return;
     setTimeout(() => {
       try {
         logger.info('app', 'startup action', { flag, command });
@@ -101,7 +102,7 @@ function applyStartupActions() {
       } catch (err) {
         logger.warn('app', 'startup action failed', { flag, command, err: err?.message });
       }
-    }, 1200);
+    }, delayMs);
   };
   run('--pip', 'pip');
   run('--messages', 'chat');
@@ -129,7 +130,7 @@ function registerMediaKeys() {
     }
   };
   bind('MediaPlayPause', 'togglePlayback');
-  bind('MediaStop', 'mute');
+  bind('MediaStop', 'pause');
 
   // MPRIS уже принимает next/previous по D-Bus. Если взять те же клавиши
   // глобально, на некоторых DE лента прыгала бы через видео.
@@ -155,8 +156,10 @@ if (!gotLock) {
         return;
       }
     }
-    if (ctx.win && !ctx.win.isDestroyed()) showWindow();
+    const existing = Boolean(ctx.win && !ctx.win.isDestroyed());
+    if (existing) showWindow();
     else createWindow();
+    applyStartupActions(argv, existing ? 150 : 1200);
   });
 
   app.whenReady().then(async () => {
@@ -233,7 +236,8 @@ if (!gotLock) {
     buildAppMenu();
     deepLinks.queueFrom(process.argv);
     createWindow();
-    applyStartupActions();
+    applyStartupActions(process.argv, 1200);
+    deepLinks.setReady();
     jumpList.install();
     plugins.init({ onChange: rebuildMenus, safeMode: resilience.isSafeMode() });
     settingsTransfer.init({

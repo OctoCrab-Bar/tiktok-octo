@@ -131,3 +131,42 @@ test('прокси с «%» в пароле не роняет приложени
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('переключение профилей A → B → прокси → A применяет актуальный прокси для сессии A', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-proxy-profile-'));
+  let app;
+
+  try {
+    app = await launch(userData);
+    await app.firstWindow();
+    const page = await waitForFileWindow(app);
+    expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
+
+    await expect.poll(() => resolvedProxy(app)).toBe('DIRECT');
+
+    // Создаём профиль B (переключаемся на него), включаем прокси, затем возвращаемся в A.
+    await page.evaluate(() => window.octo.cmd('profileCreate', 'Профиль B'));
+    await expect.poll(() => readState(userData).profiles?.active || '').not.toBe('default');
+    const profileB = readState(userData).profiles.active;
+    const partB = `persist:octo-tiktok-${profileB}`;
+
+    await page.evaluate(() => window.octo.cmd('regionProxyApply', 'http://127.0.0.1:8899'));
+    await expect
+      .poll(() =>
+        app.evaluate(
+          ({ session }, part) =>
+            session.fromPartition(part).resolveProxy('https://www.tiktok.com/'),
+          partB,
+        ),
+      )
+      .toBe('PROXY 127.0.0.1:8899');
+
+    // Возврат в уже подготовленный ранее профиль A обязан применить новый прокси до загрузки.
+    await page.evaluate(() => window.octo.cmd('profileSwitch', 'default'));
+    await expect.poll(() => readState(userData).profiles?.active).toBe('default');
+    await expect.poll(() => resolvedProxy(app)).toBe('PROXY 127.0.0.1:8899');
+  } finally {
+    await app?.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

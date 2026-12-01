@@ -321,6 +321,12 @@ function resume(id) {
   const item = items.get(id);
   const entry = entryOf(id);
   if (!item || !entry || (entry.state !== 'paused' && entry.state !== 'queued')) return;
+  const active = ctx.downloads.filter((candidate) => candidate.state === 'progressing').length;
+  if (active >= settings.limit) {
+    if (!queued.includes(id)) queued.push(id);
+    if (entry.state !== 'queued') patch(id, { state: 'queued' });
+    return;
+  }
   const index = queued.indexOf(id);
   if (index !== -1) queued.splice(index, 1);
   try {

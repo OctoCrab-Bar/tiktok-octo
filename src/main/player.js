@@ -230,21 +230,8 @@ function pageScript(config) {
       return list;
     };
 
-    const visible = (video) => {
-      if (!video || !video.isConnected) return false;
-      const rect = video.getBoundingClientRect();
-      return rect.width > 40 && rect.height > 40;
-    };
-
-    const activeVideo = () => {
-      const list = videos();
-      return (
-        list.find((video) => !video.paused && visible(video)) ||
-        list.find(visible) ||
-        list[0] ||
-        null
-      );
-    };
+    const pickActiveVideo = (${require('./media').ACTIVE_VIDEO_FN_SRC});
+    const activeVideo = () => pickActiveVideo(videos(), true);
 
     /**
      * MediaElementSource для чужого домена без CORS даёт тишину. Поэтому
@@ -428,6 +415,7 @@ function pageScript(config) {
     const halt = () => {
       state.done = true;
       state.haltedUntil = Date.now() + HALT_MS;
+      window.__octoSleepHaltedUntil = state.haltedUntil;
       mediaElements().forEach((media) => {
         try {
           media.pause();
@@ -435,6 +423,12 @@ function pageScript(config) {
           /* элемент уже выгружен */
         }
       });
+    };
+
+    const unhalt = () => {
+      state.done = false;
+      state.haltedUntil = 0;
+      window.__octoSleepHaltedUntil = 0;
     };
 
     const apply = (media, forceSpeed = false) => {
@@ -1020,6 +1014,11 @@ function pageScript(config) {
     document.addEventListener('keydown', resumeAudio, true);
 
     window.__octoPlayer = {
+      halt,
+      unhalt,
+      isSleepingAtStop() {
+        return Boolean(current.sleepStopAtEnd) || state.done || state.haltedUntil > Date.now();
+      },
       update(configuration) {
         const prevSpeed = Number(current.speed) || 1;
         const beforeEnds = Number(current.sleepEndsAt) || 0;
@@ -1044,14 +1043,20 @@ function pageScript(config) {
         const forceSpeed =
           Boolean(configuration.forceSpeed) || Math.abs(nextSpeed - prevSpeed) > 0.001;
 
+        const hasTimer =
+          (Number(current.sleepEndsAt) || 0) > 0 ||
+          Boolean(current.sleepStopAtEnd) ||
+          (current.sleepVideosLeft !== null && current.sleepVideosLeft !== undefined);
         if (
           !configuration.preserveHalt &&
+          hasTimer &&
           ((Number(current.sleepEndsAt) || 0) !== beforeEnds ||
             current.sleepVideosLeft !== beforeLeft ||
             Boolean(current.sleepStopAtEnd) !== beforeStop)
         ) {
           state.done = false;
           state.haltedUntil = 0;
+          window.__octoSleepHaltedUntil = 0;
         }
         delete current.preserveHalt;
         state.videosLeft = current.sleepVideosLeft;
@@ -1614,6 +1619,23 @@ function halt() {
 }
 
 /** Пауза при потере фокуса/сворачивании — только если включено. */
+/** Принудительно остановить видео (например, при срабатывании таймера сна). */
+function halt() {
+  const wc = contents();
+  if (!wc) return;
+  evalInPage(wc, [
+    `if (window.__octoPlayer && window.__octoPlayer.halt) { window.__octoPlayer.halt(); } else { window.__octoSleepHaltedUntil = Date.now() + 12000; document.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch {} }); }`,
+  ]);
+}
+
+function unhalt() {
+  const wc = contents();
+  if (!wc) return;
+  evalInPage(wc, [
+    `window.__octoSleepHaltedUntil = 0; if (window.__octoPlayer && window.__octoPlayer.unhalt) window.__octoPlayer.unhalt();`,
+  ]);
+}
+
 function pauseForBackground() {
   if (!ctx.player.pauseOnBlur) return;
   const wc = contents();
@@ -1650,6 +1672,7 @@ module.exports = {
   seekTo,
   toggle,
   halt,
+  unhalt,
   pauseForBackground,
   pageConfig,
 };

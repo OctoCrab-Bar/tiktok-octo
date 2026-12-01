@@ -68,8 +68,7 @@ function schedule(endsAt) {
   const left = Math.max(0, Number(endsAt) - Date.now());
   timer = setTimeout(() => {
     timer = null;
-    player.halt();
-    finish('Таймер сна: воспроизведение остановлено', { preserveHalt: true });
+    finish('Таймер сна: воспроизведение остановлено', { haltPlayback: true, preserveHalt: true });
   }, left);
   // Таймер сна не должен держать приложение в памяти после закрытия окна.
   if (timer && typeof timer.unref === 'function') timer.unref();
@@ -106,15 +105,19 @@ async function poll() {
       }
     }
 
-    if (info.done) finish('Таймер сна: воспроизведение остановлено', { preserveHalt: true });
+    if (info.done) {
+      finish('Таймер сна: воспроизведение остановлено', { haltPlayback: true, preserveHalt: true });
+    }
   } finally {
     polling = false;
   }
 }
 
 /** Выключить отсчёт, не трогая выбранные пользователем пресеты. */
-function finish(message, { preserveHalt = false } = {}) {
+function finish(message, { haltPlayback = false, preserveHalt = false } = {}) {
   stopTimers();
+  if (haltPlayback) player.halt();
+  else player.unhalt();
   ctx.sleepTimerMode = 'off';
   ctx.sleepTimerEnds = 0;
   ctx.sleepTimerMinutes = 0;

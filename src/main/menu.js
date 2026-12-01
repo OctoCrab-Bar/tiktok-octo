@@ -80,12 +80,12 @@ function attachContextMenu(wc, options = {}) {
       template.push({
         label: 'Назад',
         enabled: canGoBack(wc),
-        click: () => stepHistory(-1),
+        click: () => stepHistory(-1, wc),
       });
       template.push({
         label: 'Вперёд',
         enabled: canGoForward(wc),
-        click: () => stepHistory(1),
+        click: () => stepHistory(1, wc),
       });
       template.push({ label: 'Обновить', click: () => wc.reload() });
       template.push({ label: 'Найти на странице…', click: () => handleCommand('find') });

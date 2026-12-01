@@ -1835,5 +1835,16 @@
   "Диагностика и логи": "Diagnostic et journaux",
   "О проекте": "À propos du projet",
   "Интерфейс и ресурсы": "Interface et ressources",
-  "Система и запуск": "Système et démarrage"
+  "Система и запуск": "Système et démarrage",
+  "Автообновление недоступно для этой сборки": "La mise à jour automatique est indisponible pour cette version",
+  "Доступ к камере и микрофону": "Accès à la caméra et au micro",
+  "Запретить": "Refuser",
+  "Обновления приходят через пакетный менеджер": "Les mises à jour passent par le gestionnaire de paquets",
+  "Откройте диалог в чате, чтобы вставить ответ": "Ouvrez une conversation pour insérer la réponse",
+  "Разрешить": "Autoriser",
+  "Разрешить TikTok доступ к камере и микрофону?": "Autoriser TikTok à accéder à la caméra et au micro ?",
+  "Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.": "Le site demande l’accès à la caméra et au micro pour enregistrer des vidéos. Votre choix sera mémorisé.",
+  "Сайт не принял картинку — отправка отменена": "Le site n’a pas accepté l’image — envoi annulé",
+  "Собеседник сменился — отправка стикера отменена": "Conversation modifiée — envoi du sticker annulé",
+  "экономный режим включён": "mode éco activé"
 }

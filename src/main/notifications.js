@@ -5,6 +5,7 @@ const { Notification } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { shouldNotify } = require('./notifications-policy');
+const i18n = require('./i18n');
 
 /**
  * Нативные уведомления о новых сообщениях.
@@ -93,7 +94,10 @@ function onUnread(previous, next) {
     if (!Notification.isSupported()) return;
     const note = new Notification({
       title: 'TikTok Octo',
-      body: next > 1 ? `Непрочитанных: ${next}` : 'Новое сообщение',
+      body:
+        next > 1
+          ? i18n.t('Непрочитанных: {0}').replace('{0}', String(next))
+          : i18n.t('Новое сообщение'),
       icon: path.join(__dirname, '../../build/icon.png'),
     });
     note.on('click', () => {

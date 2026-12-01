@@ -20,6 +20,7 @@ const MARK = 'data-octo-ad-skip';
 
 const PAGE_SCRIPT = `(() => {
   const MARK = '${MARK}';
+  const instanceId = Math.random().toString(36).slice(2) + Date.now().toString(36);
   if (window.__octoAds) {
     window.__octoAds.start();
     return 0;
@@ -251,18 +252,16 @@ const PAGE_SCRIPT = `(() => {
 
     // Вторая попытка: сайт сам обрабатывает ArrowDown в ленте.
     if (attempt <= 1) {
-      for (const target of [document, window]) {
-        target.dispatchEvent(
-          new KeyboardEvent('keydown', {
-            key: 'ArrowDown',
-            code: 'ArrowDown',
-            keyCode: 40,
-            which: 40,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      }
+      document.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'ArrowDown',
+          code: 'ArrowDown',
+          keyCode: 40,
+          which: 40,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
       return true;
     }
 
@@ -337,7 +336,7 @@ const PAGE_SCRIPT = `(() => {
     delete window.__octoAds;
   }
 
-  window.__octoAds = { start, stop, tick, stats: () => ({ skipped }) };
+  window.__octoAds = { start, stop, tick, stats: () => ({ instanceId, skipped }) };
   start();
   return 1;
 })()`;
@@ -355,6 +354,7 @@ const JOURNAL_MAX = 20;
 
 let pollTimer = null;
 let lastPageCount = 0;
+let lastInstanceId = '';
 
 function readSettings() {
   const saved = readState();
@@ -407,7 +407,13 @@ async function poll() {
     );
     if (!stats || typeof stats.skipped !== 'number') return;
 
-    if (stats.skipped < lastPageCount) lastPageCount = 0;
+    if (
+      (stats.instanceId && stats.instanceId !== lastInstanceId) ||
+      stats.skipped < lastPageCount
+    ) {
+      lastPageCount = 0;
+      lastInstanceId = stats.instanceId || '';
+    }
     const delta = stats.skipped - lastPageCount;
     if (delta <= 0) return;
 
@@ -433,6 +439,7 @@ function stopPoll() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
   lastPageCount = 0;
+  lastInstanceId = '';
 }
 
 function apply() {

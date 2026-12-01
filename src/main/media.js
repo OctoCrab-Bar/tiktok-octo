@@ -19,11 +19,35 @@ const { evalInPage } = require('./page-eval');
  * выдерживает паузу, чтобы не дёргать сеть в цикле.
  */
 
+const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
+  const list = [...videos].filter((video) => {
+    if (!video || !video.isConnected) return false;
+    const rect = video.getBoundingClientRect();
+    if (rect.width <= 40 || rect.height <= 40) return false;
+    const style = getComputedStyle(video);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+  });
+  const area = (video) => {
+    const r = video.getBoundingClientRect();
+    const w = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
+    const h = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
+    return w * h;
+  };
+  const onScreen = list.filter((video) => area(video) > 0).sort((a, b) => area(b) - area(a));
+  if (onScreen.length) {
+    return onScreen.find((video) => !video.paused && !video.ended) || onScreen[0];
+  }
+  if (!allowFallback) return null;
+  return list.find((video) => !video.paused && !video.ended) || list[0] || [...videos][0] || null;
+}`;
+
 const PAGE_SCRIPT = `(() => {
   if (window.__octoMedia) {
     window.__octoMedia.start();
     return 0;
   }
+
+  const ACTIVE_VIDEO_FN = ${ACTIVE_VIDEO_FN_SRC};
 
   const TICK_MS = 1000;
   // Столько ждём движения currentTime, прежде чем считать видео зависшим.
@@ -107,17 +131,7 @@ const PAGE_SCRIPT = `(() => {
     return paused ? screen : null;
   };
 
-  const activeVideo = () => {
-    const list = videos();
-    return (
-      list.find((video) => onScreen(video) && !video.paused && !video.ended) ||
-      list.find(onScreen) ||
-      list.find((video) => visible(video) && !video.paused && !video.ended) ||
-      list.find(visible) ||
-      list[0] ||
-      null
-    );
-  };
+  const activeVideo = () => ACTIVE_VIDEO_FN(videos(), true);
 
   const pageHidden = () => document.visibilityState === 'hidden';
 
@@ -514,4 +528,4 @@ function repaint() {
   evalInPage(wc, [REPAINT_SCRIPT]);
 }
 
-module.exports = { apply, resume, repaint };
+module.exports = { apply, resume, repaint, ACTIVE_VIDEO_FN_SRC };

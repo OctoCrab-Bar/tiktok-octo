@@ -210,7 +210,7 @@ test('бейджи сообщества отображаются у ников �
     await expect(creatorBadge).toHaveCount(1);
     await expect(supporterBadge).toHaveCount(1);
 
-    // Прототипные ключи вроде constructor не получают бейдж, а update() удаляет старые значки.
+    // Прототипные ключи вроде constructor не получают бейдж, а на переиспользованных SPA-ссылках старый бейдж убирается.
     await site.evaluate(() => {
       const protoEl = document.createElement('span');
       protoEl.id = 'proto-handle-node';
@@ -221,7 +221,19 @@ test('бейджи сообщества отображаются у ников �
     });
     await expect(site.locator('#proto-handle-node .octo-user-badge')).toHaveCount(0);
 
-    await site.evaluate(() => window.__octoBadges.update({ users: {}, icons: {}, labels: {} }));
+    await site.evaluate(() => {
+      const link = document.getElementById('supporterLink');
+      if (link) {
+        link.setAttribute('href', '/@random_other_user');
+        link.textContent = '@random_other_user';
+      }
+      window.__octoBadges?.scan();
+    });
+    await expect(supporterBadge).toHaveCount(0);
+    await expect(creatorBadge).toHaveCount(1);
+    await site.evaluate(() =>
+      window.__octoBadges?.update({ version: 2, icons: {}, users: {}, aliases: {} }),
+    );
     await expect(site.locator('.octo-user-badge')).toHaveCount(0);
   } finally {
     if (app) await app.close();

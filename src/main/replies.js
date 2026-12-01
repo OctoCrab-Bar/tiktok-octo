@@ -2,7 +2,7 @@
 
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
-const { evalInPage } = require('./page-eval');
+const stickers = require('./stickers');
 
 /**
  * Быстрые ответы.
@@ -45,17 +45,16 @@ function set(text) {
 
 function insertScript(text) {
   return `(() => {
+    ${stickers.DEEP_QUERY_EXPR}
     const value = ${JSON.stringify(text)};
-    const visible = (node) => {
-      const rect = node.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
-    };
-    const nodes = [
-      ...document.querySelectorAll(
-        'textarea, input[type="text"], [contenteditable="true"], [contenteditable=""], [contenteditable="plaintext-only"]',
-      ),
-    ].filter((node) => visible(node) && !node.disabled && !node.readOnly);
-    const field = nodes[nodes.length - 1];
+    const composer = findComposer();
+    const candidates = deepAll(COMPOSER_SELECTOR).filter(
+      (node) => isTypingField(node) && !isSearchField(node) && isVisible(node) && !node.readOnly,
+    );
+    const field =
+      composer && !composer.readOnly && isVisible(composer)
+        ? composer
+        : candidates[candidates.length - 1] || null;
     if (!field) return false;
 
     field.focus();
@@ -93,7 +92,7 @@ function insertScript(text) {
   })()`;
 }
 
-function insert(index) {
+async function insert(index) {
   const text = ctx.replies[Number(index)];
   if (typeof text !== 'string') {
     toast('Быстрый ответ не найден');
@@ -107,9 +106,25 @@ function insert(index) {
     return false;
   }
 
-  evalInPage(wc, [insertScript(text)]);
-  toast('Ответ вставлен в поле сообщения');
-  return true;
+  const chatFrame = await stickers.findChatFrame(wc);
+  const frame = chatFrame || wc.mainFrame;
+  let ok = false;
+  try {
+    if (frame && typeof frame.executeJavaScript === 'function') {
+      ok = Boolean(await frame.executeJavaScript(insertScript(text), true));
+    } else {
+      ok = Boolean(await wc.executeJavaScript(insertScript(text), true));
+    }
+  } catch {
+    ok = false;
+  }
+
+  if (ok) {
+    toast('Ответ вставлен в поле сообщения');
+  } else {
+    toast('Откройте диалог в чате, чтобы вставить ответ');
+  }
+  return ok;
 }
 
 sync();

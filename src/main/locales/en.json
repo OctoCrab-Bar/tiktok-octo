@@ -1835,5 +1835,16 @@
   "Диагностика и логи": "Diagnostics & Logs",
   "О проекте": "About the Project",
   "Интерфейс и ресурсы": "Interface & Resources",
-  "Система и запуск": "System & Startup"
+  "Система и запуск": "System & Startup",
+  "Автообновление недоступно для этой сборки": "Auto-update is unavailable for this build",
+  "Доступ к камере и микрофону": "Camera & microphone access",
+  "Запретить": "Deny",
+  "Обновления приходят через пакетный менеджер": "Updates are delivered by your package manager",
+  "Откройте диалог в чате, чтобы вставить ответ": "Open a chat conversation to insert the reply",
+  "Разрешить": "Allow",
+  "Разрешить TikTok доступ к камере и микрофону?": "Allow TikTok to access camera and microphone?",
+  "Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.": "The site requests access to camera and microphone for video recording. Your choice will be remembered.",
+  "Сайт не принял картинку — отправка отменена": "The site did not accept the image — sending cancelled",
+  "Собеседник сменился — отправка стикера отменена": "Conversation changed — sticker sending cancelled",
+  "экономный режим включён": "eco mode enabled"
 }

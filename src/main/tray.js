@@ -148,8 +148,8 @@ function refreshTrayMenu() {
           const next = saved.closeToTray !== true;
           setCloseToTray(next);
           writeState({ closeToTray: next });
-          pushState();
           refreshTrayMenu();
+          pushState();
         },
       },
       { type: 'separator' },

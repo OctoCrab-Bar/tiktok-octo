@@ -225,7 +225,29 @@ test('настройки: экспорт, импорт, ежедневная к�
     // Копия хранит и настройки плагинов.
     expect(JSON.parse(fs.readFileSync(pluginsFile, 'utf8')).settings).toBeTruthy();
 
-    // Импорт проверяет типы и отбрасывает небезопасные адреса каталогов.
+    // Импорт проверяет типы, отбрасывает небезопасные адреса каталогов и применяет тему, масштаб и язык сайта.
+    await page2.evaluate(() => window.octo.cmd('siteLanguage', 'de'));
+    await expect
+      .poll(() =>
+        app.evaluate(async ({ session }) => {
+          const list = await session
+            .fromPartition('persist:octo-tiktok')
+            .cookies.get({ name: 'default_lang' });
+          return list[0]?.value || '';
+        }),
+      )
+      .toBe('de');
+
+    await app.evaluate(({ app: electronApp }) => {
+      const { ctx } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context.js`,
+      );
+      globalThis.__octoTestReloads = 0;
+      ctx.view.webContents.on('did-finish-load', () => {
+        globalThis.__octoTestReloads += 1;
+      });
+    });
+
     const custom = path.join(userData, 'custom-settings.json');
     fs.writeFileSync(
       custom,
@@ -234,8 +256,19 @@ test('настройки: экспорт, импорт, ежедневная к�
         kind: 'tiktok-octo-settings',
         schema: 1,
         settings: {
-          zoomFactor: 1.25,
+          zoomFactor: 2.5,
           feedKeys: false,
+          themeMode: 'dark',
+          themeAmoled: true,
+          themePalette: 'custom',
+          themeCustom: {
+            primary: '#12aa88',
+            secondary: '#334455',
+            tertiary: '#778899',
+            surface: '#0a0b0c',
+            text: '#f5f6f7',
+          },
+          siteLanguage: 'auto',
           region: { preset: 'off', proxy: 'http://user:pa55word-import@127.0.0.1:9090' },
           replies: ['Привет', 'Куда пропал?'],
           focus: { enabled: false, minutes: 50, breakMinutes: 10 },
@@ -251,7 +284,7 @@ test('настройки: экспорт, импорт, ежедневная к�
     await page2.evaluate((file) => window.octo.cmd('settingsImport', { path: file }), custom);
     await waitForValue(
       () => readJson(stateFile).zoomFactor,
-      (value) => value === 1.25,
+      (value) => value === 2.5,
       'импорт пользовательского файла',
     );
     const pluginSettings = await waitForValue(
@@ -262,6 +295,85 @@ test('настройки: экспорт, импорт, ежедневная к�
     expect(pluginSettings.updateIntervalHours).toBe(24);
     expect(pluginSettings.registryUrls).toEqual([]);
     expect(readJson(stateFile).feedKeys).toBe(false);
+
+    // Масштаб > 2 (до 3) применяется к WebContentsView при импорте.
+    await expect
+      .poll(() =>
+        app.evaluate(({ app: electronApp }) => {
+          const { ctx } = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/app-context.js`,
+          );
+          return ctx.view.webContents.getZoomFactor();
+        }),
+      )
+      .toBeCloseTo(2.5, 2);
+
+    // Импорт темы/AMOLED/палитры/своих цветов применяется вживую.
+    await expect(page2.locator('html')).toHaveAttribute('data-palette', 'custom');
+    await expect(page2.locator('html')).toHaveAttribute('data-amoled', 'true');
+    const customVars = await page2.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement);
+      return {
+        primary: cs.getPropertyValue('--md-primary').trim(),
+        surface: cs.getPropertyValue('--md-surface').trim(),
+      };
+    });
+    expect(customVars.primary).toBe('#12aa88');
+    // При включённом AMOLED --md-surface становится #000000, а при выключении возвращается свой surface.
+    expect(customVars.surface).toBe('#000000');
+
+    // Экспорт сохраняет применённую кастомную тему, AMOLED и палитру, а повторный импорт их восстанавливает.
+    await page2.evaluate(() => window.octo.cmd('settingsExport'));
+    const exportedCustomFile = await waitForValue(
+      () => {
+        const file = settingsFile(exportDir);
+        return file && file !== exportedFile ? file : '';
+      },
+      (value) => Boolean(value),
+      'повторный экспорт темы',
+    );
+    const exportedCustom = readJson(exportedCustomFile);
+    expect(exportedCustom.settings.themeAmoled).toBe(true);
+    expect(exportedCustom.settings.themePalette).toBe('custom');
+    expect(exportedCustom.settings.themeCustom).toMatchObject({
+      primary: '#12aa88',
+      surface: '#0a0b0c',
+    });
+
+    await page2.evaluate(() => {
+      window.octo.cmd('themeAmoled', false);
+      window.octo.cmd('themePalette', 'octo-lavender');
+    });
+    await expect(page2.locator('html')).toHaveAttribute('data-palette', 'octo-lavender');
+    await page2.evaluate(
+      (file) => window.octo.cmd('settingsImport', { path: file }),
+      exportedCustomFile,
+    );
+    await expect(page2.locator('html')).toHaveAttribute('data-palette', 'custom');
+    await expect(page2.locator('html')).toHaveAttribute('data-amoled', 'true');
+    await page2.evaluate(() => window.octo.cmd('themeAmoled', false));
+    await expect
+      .poll(() =>
+        page2.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--md-surface').trim(),
+        ),
+      )
+      .toBe('#0a0b0c');
+
+    // При импорте siteLanguage: 'auto' старая cookie default_lang удаляется, а страница перезагружается.
+    await expect
+      .poll(() =>
+        app.evaluate(async ({ session }) => {
+          const list = await session
+            .fromPartition('persist:octo-tiktok')
+            .cookies.get({ name: 'default_lang' });
+          return list.length;
+        }),
+      )
+      .toBe(0);
+    await expect
+      .poll(() => app.evaluate(() => globalThis.__octoTestReloads))
+      .toBeGreaterThanOrEqual(1);
 
     // Импорт применяет быстрые ответы и лимиты Focus без перезапуска.
     await expect(page2.locator('#repliesInput')).toHaveValue('Привет\nКуда пропал?');

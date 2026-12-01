@@ -92,6 +92,7 @@ function createWindow() {
   // Свернули во время воспроизведения — после возврата продолжим сами:
   // Chromium иногда ставит видео на паузу в фоне, а сайт этого не замечает.
   let resumeOnReturn = false;
+  let pendingMaximize = false;
   const rememberPlayback = () => {
     // При включённой «паузе в фоне» решение остаётся за пользователем.
     resumeOnReturn = ctx.playing && !ctx.player.pauseOnBlur;
@@ -111,12 +112,15 @@ function createWindow() {
       maximized: Boolean(saved.maximized),
     });
     if (saved.alwaysOnTop) win.setAlwaysOnTop(true, 'floating');
-    if (saved.maximized) win.maximize();
 
     // Запуск в трее: окно не показываем, если есть куда свернуться.
     // Без трея (Linux без StatusNotifier) лучше показать окно, иначе
     // приложение станет невидимым.
-    if (startHidden && ctx.tray) return;
+    if (startHidden && ctx.tray) {
+      pendingMaximize = Boolean(saved.maximized);
+      return;
+    }
+    if (saved.maximized) win.maximize();
     win.show();
   });
 
@@ -143,6 +147,10 @@ function createWindow() {
   });
   win.on('show', () => {
     logger.debug('window', 'show');
+    if (pendingMaximize) {
+      pendingMaximize = false;
+      win.maximize();
+    }
     layout();
     win.webContents.invalidate();
     resumePlayback();

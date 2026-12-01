@@ -1835,5 +1835,16 @@
   "Диагностика и логи": "Diagnose & Protokolle",
   "О проекте": "Über das Projekt",
   "Интерфейс и ресурсы": "Oberfläche & Ressourcen",
-  "Система и запуск": "System & Start"
+  "Система и запуск": "System & Start",
+  "Автообновление недоступно для этой сборки": "Auto-Update für diesen Build nicht verfügbar",
+  "Доступ к камере и микрофону": "Zugriff auf Kamera und Mikrofon",
+  "Запретить": "Ablehnen",
+  "Обновления приходят через пакетный менеджер": "Updates kommen über den Paketmanager",
+  "Откройте диалог в чате, чтобы вставить ответ": "Öffnen Sie einen Chat, um die Antwort einzufügen",
+  "Разрешить": "Erlauben",
+  "Разрешить TikTok доступ к камере и микрофону?": "TikTok den Zugriff auf Kamera und Mikrofon erlauben?",
+  "Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.": "Die Website bittet um Zugriff auf Kamera und Mikrofon zur Videoaufnahme. Die Entscheidung wird gespeichert.",
+  "Сайт не принял картинку — отправка отменена": "Website hat das Bild nicht akzeptiert — Senden abgebrochen",
+  "Собеседник сменился — отправка стикера отменена": "Chat gewechselt — Sticker-Versand abgebrochen",
+  "экономный режим включён": "Sparmodus aktiv"
 }

@@ -1835,5 +1835,16 @@
   "Диагностика и логи": "Tanılama ve Günlükler",
   "О проекте": "Proje Hakkında",
   "Интерфейс и ресурсы": "Arayüz ve Kaynaklar",
-  "Система и запуск": "Sistem ve Başlangıç"
+  "Система и запуск": "Sistem ve Başlangıç",
+  "Автообновление недоступно для этой сборки": "Bu derleme için otomatik güncelleme kullanılamıyor",
+  "Доступ к камере и микрофону": "Kamera ve mikrofon erişimi",
+  "Запретить": "Reddet",
+  "Обновления приходят через пакетный менеджер": "Güncellemeler paket yöneticisi üzerinden gelir",
+  "Откройте диалог в чате, чтобы вставить ответ": "Yanıt eklemek için bir sohbet açın",
+  "Разрешить": "İzin ver",
+  "Разрешить TikTok доступ к камере и микрофону?": "TikTok’un kamera ve mikrofona erişmesine izin verilsin mi?",
+  "Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.": "Site, video kaydı için kamera ve mikrofon erişimi istiyor. Kararınız kaydedilecek.",
+  "Сайт не принял картинку — отправка отменена": "Site görseli kabul etmedi — gönderim iptal edildi",
+  "Собеседник сменился — отправка стикера отменена": "Sohbet değişti — çıkartma gönderimi iptal edildi",
+  "экономный режим включён": "tasarruf modu etkin"
 }

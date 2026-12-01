@@ -133,3 +133,58 @@ test('окно обновления: предложение, загрузка и
     await app?.close();
   }
 });
+
+test('проверка обновлений отличает null (пакетный менеджер) от актуальной версии', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-update-null-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'главное окно',
+    );
+    await expect(page.locator('#panelVersion')).toContainText('v');
+
+    await app.evaluate(async ({ app: electronApp }) => {
+      const updates = process.mainModule.require(`${electronApp.getAppPath()}/src/main/updates.js`);
+      await updates.checkNow({
+        packaged: true,
+        flatpak: false,
+        autoUpdater: { checkForUpdates: async () => null },
+      });
+    });
+
+    const expectedNullToast =
+      process.platform === 'linux'
+        ? 'Обновления приходят через пакетный менеджер'
+        : 'Автообновление недоступно для этой сборки';
+    await expect(page.locator('#pageTitle')).toHaveText(expectedNullToast);
+
+    await app.evaluate(async ({ app: electronApp }) => {
+      const updates = process.mainModule.require(`${electronApp.getAppPath()}/src/main/updates.js`);
+      await updates.checkNow({
+        packaged: true,
+        flatpak: false,
+        autoUpdater: {
+          checkForUpdates: async () => ({ updateInfo: { version: electronApp.getVersion() } }),
+        },
+      });
+    });
+    await expect(page.locator('#pageTitle')).toHaveText('Обновлений нет');
+  } finally {
+    await app?.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

@@ -1835,5 +1835,16 @@
   "Диагностика и логи": "Diagnostik & Log",
   "О проекте": "Tentang Proyek",
   "Интерфейс и ресурсы": "Antarmuka & Sumber Daya",
-  "Система и запуск": "Sistem & Mulai Otomatis"
+  "Система и запуск": "Sistem & Mulai Otomatis",
+  "Автообновление недоступно для этой сборки": "Pembaruan otomatis tidak tersedia untuk build ini",
+  "Доступ к камере и микрофону": "Akses kamera dan mikrofon",
+  "Запретить": "Tolak",
+  "Обновления приходят через пакетный менеджер": "Pembaruan dikirim melalui pengelola paket",
+  "Откройте диалог в чате, чтобы вставить ответ": "Buka percakapan obrolan untuk menyisipkan balasan",
+  "Разрешить": "Izinkan",
+  "Разрешить TikTok доступ к камере и микрофону?": "Izinkan TikTok mengakses kamera dan mikrofon?",
+  "Сайт запрашивает доступ к камере и микрофону для записи видео. Решение сохранится в настройках.": "Situs meminta akses kamera dan mikrofon untuk merekam video. Pilihan Anda akan disimpan.",
+  "Сайт не принял картинку — отправка отменена": "Situs tidak menerima gambar — pengiriman dibatalkan",
+  "Собеседник сменился — отправка стикера отменена": "Percakapan berubah — pengiriman stiker dibatalkan",
+  "экономный режим включён": "mode hemat aktif"
 }

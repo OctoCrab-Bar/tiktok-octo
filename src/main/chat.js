@@ -498,7 +498,9 @@ function linkScript() {
             item2.getAttribute('title') ||
             ''
           ).toLowerCase();
-          const byText = /^(сообщения|messages|inbox|direct messages)\\b/.test(text);
+          const byText = /^(сообщения|messages|inbox|direct messages)(?=$|[^\\p{L}\\p{N}_])/iu.test(
+            text,
+          );
           const byAria = /(messages|сообщен|inbox|direct)/.test(aria);
           if (!byText && !byAria) return null;
         }

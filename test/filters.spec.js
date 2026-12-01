@@ -151,6 +151,36 @@ test('фильтры: слово в ролике перелистывает ле
     );
     await expect.poll(() => site.evaluate(() => window.__filterClicks), { timeout: 6000 }).toBe(3);
 
+    // Видео вне видимого viewport не листается, а запасной ArrowDown шлёт одно событие.
+    await site.evaluate(() => {
+      document.querySelectorAll('[data-e2e="recommend-list-item-container"]').forEach((node) => {
+        node.remove();
+      });
+      document.querySelector('[data-e2e="feed-navigation-next"]')?.remove();
+      window.__arrowCount = 0;
+      window.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowDown') window.__arrowCount += 1;
+      });
+      const off = document.createElement('div');
+      off.setAttribute('data-e2e', 'recommend-list-item-container');
+      off.style.cssText = 'position: fixed; top: -1500px; left: 0; width: 360px; height: 640px;';
+      off.innerHTML = '<span>#кот</span>';
+      const v = document.createElement('video');
+      v.style.cssText = 'width: 320px; height: 568px;';
+      off.append(v);
+      document.body.append(off);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 2200));
+    expect(await site.evaluate(() => window.__arrowCount)).toBe(0);
+
+    await site.evaluate(() => {
+      document.querySelectorAll('[data-e2e="recommend-list-item-container"]').forEach((node) => {
+        node.remove();
+      });
+    });
+    await site.evaluate(feedItem('#кот для проверки'));
+    await expect.poll(() => site.evaluate(() => window.__arrowCount), { timeout: 6000 }).toBe(1);
+
     await page.evaluate(() => window.octo.cmd('filtersToggle'));
     await expect(page.locator('#rowFilters')).toHaveAttribute('aria-checked', 'false');
   } finally {

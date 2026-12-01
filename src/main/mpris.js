@@ -2,6 +2,7 @@
 
 const { app } = require('electron');
 const { ctx } = require('./app-context');
+const { ACTIVE_VIDEO_FN_SRC } = require('./media');
 const playerApi = require('./player');
 
 /**
@@ -22,27 +23,18 @@ let lastPosition = 0;
 const PAUSE_ALL_JS = 'document.querySelectorAll("video, audio").forEach((node) => node.pause())';
 
 const PLAY_ACTIVE_JS = `(() => {
-  const videos = [...document.querySelectorAll('video')];
-  const video =
-    videos.find((item) => {
-      const rect = item.getBoundingClientRect();
-      return rect.width > 120 && rect.height > 120;
-    }) || videos[0];
+  const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
   if (video) video.play();
 })()`;
 
 const TOGGLE_JS = `(() => {
   const videos = [...document.querySelectorAll('video')];
-  if (videos.some((video) => !video.paused)) {
+  const active = (${ACTIVE_VIDEO_FN_SRC})(videos, true);
+  if (active && !active.paused) {
     videos.forEach((video) => video.pause());
     return;
   }
-  const video =
-    videos.find((item) => {
-      const rect = item.getBoundingClientRect();
-      return rect.width > 120 && rect.height > 120;
-    }) || videos[0];
-  if (video) video.play();
+  if (active) active.play();
 })()`;
 
 function contents() {
@@ -143,12 +135,7 @@ function seekTo(seconds) {
   lastPosition = target;
   runInPage(
     `(() => {
-      const videos = [...document.querySelectorAll('video')];
-      const video =
-        videos.find((item) => {
-          const rect = item.getBoundingClientRect();
-          return rect.width > 120 && rect.height > 120;
-        }) || videos[0];
+      const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
       if (!video) return;
       try {
         const limit =
@@ -211,12 +198,7 @@ async function refreshMetadata() {
     publishMetadata(fallback, 'TikTok', wc.getURL());
 
     const info = await wc.executeJavaScript(`(() => {
-      const videos = [...document.querySelectorAll('video')];
-      const visible = (el) => {
-        const rect = el.getBoundingClientRect();
-        return rect.width > 120 && rect.height > 120;
-      };
-      const video = videos.find((el) => visible(el) && !el.paused) || videos.find(visible);
+      const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
       const scope =
         video?.closest('[data-e2e="recommend-list-item-container"]') ||
         video?.closest('article') ||

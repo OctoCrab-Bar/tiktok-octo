@@ -1525,15 +1525,15 @@
     }
 
     if (mode === 'preset') {
-      const presetKey = String(cfg.iconValue || '');
+      const iconKey = String(cfg.iconValue || '');
       if (
         customNode &&
         customNode.classList.contains('octo-custom-icon--svg') &&
-        customNode.dataset.octoPreset === presetKey
+        customNode.dataset.octoIconValue === iconKey
       ) {
         return;
       }
-      const svg = buildSvgIcon(presetKey);
+      const svg = buildSvgIcon(iconKey);
       if (!svg) {
         clearCustomIcon(id, target);
         return;
@@ -1545,7 +1545,7 @@
         customNode.setAttribute('aria-hidden', 'true');
         host.prepend(customNode);
       }
-      customNode.dataset.octoPreset = presetKey;
+      customNode.dataset.octoIconValue = iconKey;
       customNode.replaceChildren(svg);
       return;
     }
@@ -1582,6 +1582,31 @@
     clearCustomIcon(id, target);
   }
 
+  function setTextIfChanged(node, text) {
+    if (!node) return;
+    const next = String(text ?? '');
+    if (node.textContent !== next) node.textContent = next;
+  }
+
+  function setAttrIfChanged(node, name, value) {
+    if (!node) return;
+    const next = String(value ?? '');
+    if (node.getAttribute(name) !== next) node.setAttribute(name, next);
+  }
+
+  function removeAttrIfPresent(node, name) {
+    if (node && node.hasAttribute(name)) node.removeAttribute(name);
+  }
+
+  function setLeafTextWithoutIcon(target, text) {
+    const next = String(text ?? '');
+    const textNodes = Array.from(target.childNodes).filter((child) => child.nodeType === 3);
+    const current = textNodes.map((child) => child.nodeValue || '').join('');
+    if (current === next && (next ? textNodes.length === 1 : textNodes.length === 0)) return;
+    for (const child of textNodes) child.remove();
+    if (next) target.append(document.createTextNode(next));
+  }
+
   function applyComponentLabel(id, target, cfg, orig) {
     const label = typeof cfg.label === 'string' ? cfg.label : '';
 
@@ -1594,13 +1619,13 @@
           span.setAttribute('data-i18n-skip', '');
           target.append(span);
         }
-        span.textContent = label;
+        setTextIfChanged(span, label);
         target.classList.add('has-brand-label');
-        document.title = label;
+        if (document.title !== label) document.title = label;
       } else {
         span?.remove();
         target.classList.remove('has-brand-label');
-        document.title = 'TikTok Octo';
+        if (document.title !== 'TikTok Octo') document.title = 'TikTok Octo';
       }
       return;
     }
@@ -1609,11 +1634,11 @@
       const span = target.querySelector('.settings-label');
       if (span) {
         if (label) {
-          span.setAttribute('data-i18n-skip', '');
-          span.textContent = label;
+          setAttrIfChanged(span, 'data-i18n-skip', '');
+          setTextIfChanged(span, label);
         } else if (span.hasAttribute('data-i18n-skip')) {
-          span.removeAttribute('data-i18n-skip');
-          span.textContent = orig.labelText || 'Настройки';
+          removeAttrIfPresent(span, 'data-i18n-skip');
+          setTextIfChanged(span, orig.labelText || 'Настройки');
           window.octoI18n?.refresh?.();
         }
       }
@@ -1624,11 +1649,11 @@
       const titleEl = $('panelHeadTitle');
       if (titleEl) {
         if (label) {
-          titleEl.setAttribute('data-i18n-skip', '');
-          titleEl.textContent = label;
+          setAttrIfChanged(titleEl, 'data-i18n-skip', '');
+          setTextIfChanged(titleEl, label);
         } else if (titleEl.hasAttribute('data-i18n-skip')) {
-          titleEl.removeAttribute('data-i18n-skip');
-          titleEl.textContent = orig.labelText || 'Настройки';
+          removeAttrIfPresent(titleEl, 'data-i18n-skip');
+          setTextIfChanged(titleEl, orig.labelText || 'Настройки');
           window.octoI18n?.refresh?.();
         }
       }
@@ -1639,11 +1664,11 @@
       const titleEl = $('pluginsHeadTitle');
       if (titleEl) {
         if (label) {
-          titleEl.setAttribute('data-i18n-skip', '');
-          titleEl.textContent = label;
+          setAttrIfChanged(titleEl, 'data-i18n-skip', '');
+          setTextIfChanged(titleEl, label);
         } else if (titleEl.hasAttribute('data-i18n-skip')) {
-          titleEl.removeAttribute('data-i18n-skip');
-          titleEl.textContent = orig.labelText || 'Плагины';
+          removeAttrIfPresent(titleEl, 'data-i18n-skip');
+          setTextIfChanged(titleEl, orig.labelText || 'Плагины');
           window.octoI18n?.refresh?.();
         }
       }
@@ -1654,11 +1679,11 @@
       const input = $('paletteInput');
       if (input) {
         if (label) {
-          input.setAttribute('data-octo-custom-placeholder', '1');
-          input.setAttribute('placeholder', label);
+          setAttrIfChanged(input, 'data-octo-custom-placeholder', '1');
+          setAttrIfChanged(input, 'placeholder', label);
         } else if (input.hasAttribute('data-octo-custom-placeholder')) {
-          input.removeAttribute('data-octo-custom-placeholder');
-          input.setAttribute('placeholder', orig.placeholder || 'Введите команду или имя…');
+          removeAttrIfPresent(input, 'data-octo-custom-placeholder');
+          setAttrIfChanged(input, 'placeholder', orig.placeholder || 'Введите команду или имя…');
           window.octoI18n?.refresh?.();
         }
       }
@@ -1669,11 +1694,11 @@
       const input = $('findInput');
       if (input) {
         if (label) {
-          input.setAttribute('data-octo-custom-placeholder', '1');
-          input.setAttribute('placeholder', label);
+          setAttrIfChanged(input, 'data-octo-custom-placeholder', '1');
+          setAttrIfChanged(input, 'placeholder', label);
         } else if (input.hasAttribute('data-octo-custom-placeholder')) {
-          input.removeAttribute('data-octo-custom-placeholder');
-          input.setAttribute('placeholder', orig.placeholder || 'Найти на странице');
+          removeAttrIfPresent(input, 'data-octo-custom-placeholder');
+          setAttrIfChanged(input, 'placeholder', orig.placeholder || 'Найти на странице');
           window.octoI18n?.refresh?.();
         }
       }
@@ -1686,11 +1711,11 @@
 
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') {
       if (label) {
-        target.setAttribute('data-octo-custom-placeholder', '1');
-        target.setAttribute('placeholder', label);
+        setAttrIfChanged(target, 'data-octo-custom-placeholder', '1');
+        setAttrIfChanged(target, 'placeholder', label);
       } else if (target.hasAttribute('data-octo-custom-placeholder')) {
-        target.removeAttribute('data-octo-custom-placeholder');
-        target.setAttribute('placeholder', orig.placeholder || '');
+        removeAttrIfPresent(target, 'data-octo-custom-placeholder');
+        setAttrIfChanged(target, 'placeholder', orig.placeholder || '');
         window.octoI18n?.refresh?.();
       }
       return;
@@ -1700,15 +1725,15 @@
     if (inner) {
       if (label) {
         if (inner.classList.contains('octo-custom-label') || !inner.dataset.customBtnDefault) {
-          inner.setAttribute('data-i18n-skip', '');
+          setAttrIfChanged(inner, 'data-i18n-skip', '');
         }
-        inner.textContent = label;
+        setTextIfChanged(inner, label);
         target.classList.add('has-comp-label');
       } else if (inner.hasAttribute('data-i18n-skip')) {
         if (!inner.dataset.customBtnDefault) {
-          inner.removeAttribute('data-i18n-skip');
+          removeAttrIfPresent(inner, 'data-i18n-skip');
         }
-        inner.textContent = inner.dataset.customBtnDefault || orig.labelText || '';
+        setTextIfChanged(inner, inner.dataset.customBtnDefault || orig.labelText || '');
         if (inner.classList.contains('octo-custom-label') && !inner.dataset.customBtnDefault) {
           target.classList.remove('has-comp-label');
         }
@@ -1723,27 +1748,15 @@
       !target.classList.contains('win-btn')
     ) {
       if (label) {
-        target.setAttribute('data-i18n-skip', '');
+        setAttrIfChanged(target, 'data-i18n-skip', '');
         const customIcon = target.querySelector(':scope > .octo-custom-icon');
-        if (customIcon) {
-          for (const child of Array.from(target.childNodes)) {
-            if (child.nodeType === 3) child.remove();
-          }
-          target.append(document.createTextNode(label));
-        } else {
-          target.textContent = label;
-        }
+        if (customIcon) setLeafTextWithoutIcon(target, label);
+        else setTextIfChanged(target, label);
       } else if (target.hasAttribute('data-i18n-skip')) {
-        target.removeAttribute('data-i18n-skip');
+        removeAttrIfPresent(target, 'data-i18n-skip');
         const customIcon = target.querySelector(':scope > .octo-custom-icon');
-        if (customIcon) {
-          for (const child of Array.from(target.childNodes)) {
-            if (child.nodeType === 3) child.remove();
-          }
-          target.append(document.createTextNode(orig.labelText || ''));
-        } else {
-          target.textContent = orig.labelText || '';
-        }
+        if (customIcon) setLeafTextWithoutIcon(target, orig.labelText || '');
+        else setTextIfChanged(target, orig.labelText || '');
         window.octoI18n?.refresh?.();
       }
       return;
@@ -1757,7 +1770,7 @@
         badge.setAttribute('data-i18n-skip', '');
         target.append(badge);
       }
-      badge.textContent = label;
+      setTextIfChanged(badge, label);
       target.classList.add('has-comp-label');
     } else {
       badge?.remove();
@@ -1769,21 +1782,21 @@
     const tooltip = typeof cfg.tooltip === 'string' ? cfg.tooltip : '';
     const host = visualHostOf(target).styleTarget;
     if (tooltip) {
-      target.setAttribute('data-octo-custom-tooltip', '1');
-      target.setAttribute('title', tooltip);
-      if (host !== target) host.setAttribute('title', tooltip);
+      setAttrIfChanged(target, 'data-octo-custom-tooltip', '1');
+      setAttrIfChanged(target, 'title', tooltip);
+      if (host !== target) setAttrIfChanged(host, 'title', tooltip);
       if (orig.ariaLabel) {
-        target.setAttribute('aria-label', tooltip);
-        if (host !== target) host.setAttribute('aria-label', tooltip);
+        setAttrIfChanged(target, 'aria-label', tooltip);
+        if (host !== target) setAttrIfChanged(host, 'aria-label', tooltip);
       }
     } else if (target.hasAttribute('data-octo-custom-tooltip')) {
-      target.removeAttribute('data-octo-custom-tooltip');
-      if (orig.title) target.setAttribute('title', orig.title);
-      else target.removeAttribute('title');
-      if (host !== target) host.removeAttribute('title');
+      removeAttrIfPresent(target, 'data-octo-custom-tooltip');
+      if (orig.title) setAttrIfChanged(target, 'title', orig.title);
+      else removeAttrIfPresent(target, 'title');
+      if (host !== target) removeAttrIfPresent(host, 'title');
       if (orig.ariaLabel) {
-        target.setAttribute('aria-label', orig.ariaLabel);
-        if (host !== target) host.setAttribute('aria-label', orig.ariaLabel);
+        setAttrIfChanged(target, 'aria-label', orig.ariaLabel);
+        if (host !== target) setAttrIfChanged(host, 'aria-label', orig.ariaLabel);
       }
       window.octoI18n?.refresh?.();
     }
@@ -1907,16 +1920,27 @@
     let latestMap = window.octo.uiCustom || {};
     let observer = null;
     let rafId = 0;
+    let observer = null;
+    let applying = false;
+    const runApply = () => {
+      if (applying) return;
+      applying = true;
+      try {
+        applyAll(latestMap);
+      } finally {
+        observer?.takeRecords();
+        applying = false;
+      }
+    };
     const scheduleApply = () => {
-      if (rafId) return;
+      if (rafId || applying) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        applyAll(latestMap);
-        observer?.takeRecords();
+        runApply();
       });
     };
     const startChildSync = () => {
-      applyAll(latestMap);
+      runApply();
       observer = new MutationObserver(scheduleApply);
       observer.observe(document.body, { childList: true, subtree: true });
     };
@@ -1928,8 +1952,7 @@
     if (typeof window.octo.onUiCustom === 'function') {
       window.octo.onUiCustom((nextMap) => {
         latestMap = nextMap && typeof nextMap === 'object' ? nextMap : {};
-        applyAll(latestMap);
-        observer?.takeRecords();
+        runApply();
       });
     }
   }
