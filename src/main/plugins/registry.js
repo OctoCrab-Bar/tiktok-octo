@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const { session } = require('electron');
 const state = require('./state');
-const { compareVersions, isSemver } = require('./manifest');
+const { compareVersions, isSemver, isAllowedNetworkHost } = require('./manifest');
 const { normalizePermissions } = require('./permissions');
 const { verifySignature } = require('./signature');
 const { LIMITS } = require('./constants');
@@ -16,8 +16,6 @@ const { LIMITS } = require('./constants');
  * каталога не даёт доступа к сессии TikTok: отдельная сессия без cookies.
  */
 
-const HOST_RE =
-  /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
 const ID_RE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 
 let netSession = null;
@@ -60,8 +58,8 @@ function normalizeAuthor(raw) {
 function normalizeHosts(list) {
   if (!Array.isArray(list)) return [];
   return list
-    .filter((host) => typeof host === 'string' && HOST_RE.test(host.toLowerCase()))
-    .map((host) => host.toLowerCase())
+    .filter((host) => isAllowedNetworkHost(host, { allowDevHosts: false }))
+    .map((host) => host.trim().toLowerCase())
     .slice(0, 30);
 }
 
@@ -218,9 +216,20 @@ function loadCache() {
     try {
       const plugins = normalizeRegistry(saved).plugins;
       const sources = [];
+      const byCatalog = {};
+      if (saved.byCatalog && typeof saved.byCatalog === 'object') {
+        for (const [url, list] of Object.entries(saved.byCatalog)) {
+          if (!Array.isArray(list)) continue;
+          byCatalog[url] = normalizeRegistry({ schema: 1, plugins: list }).plugins.map(
+            (plugin) => ({ ...plugin, registryUrl: plugin.registryUrl || url }),
+          );
+        }
+      }
       for (const plugin of plugins) {
         const url = plugin.registryUrl || '';
         const label = plugin.registryLabel || 'официальный';
+        if (!byCatalog[url]) byCatalog[url] = [];
+        if (!byCatalog[url].some((item) => item.id === plugin.id)) byCatalog[url].push(plugin);
         if (sources.some((source) => source.url === url)) continue;
         sources.push({ url, label, count: 0 });
       }
@@ -232,6 +241,7 @@ function loadCache() {
         warnings: [],
         sources,
         plugins,
+        byCatalog,
       };
     } catch {
       cache = null;
@@ -267,6 +277,7 @@ async function load({ force = false, settings } = {}) {
       registryUrl: primaryUrl,
       registryLabel: 'официальный',
     }));
+    const byCatalog = { [primaryUrl]: plugins };
     const sources = [{ url: primaryUrl, label: 'официальный', count: plugins.length }];
     const warnings = [];
     const known = new Set(plugins.map((plugin) => plugin.id));
@@ -277,9 +288,13 @@ async function load({ force = false, settings } = {}) {
         const extraText = await fetchRegistryText(url);
         const extra = normalizeRegistry(JSON.parse(extraText));
         const label = hostLabel(url);
-        const added = extra.plugins
-          .filter((plugin) => !known.has(plugin.id))
-          .map((plugin) => ({ ...plugin, registryUrl: url, registryLabel: label }));
+        const allExtra = extra.plugins.map((plugin) => ({
+          ...plugin,
+          registryUrl: url,
+          registryLabel: label,
+        }));
+        byCatalog[url] = allExtra;
+        const added = allExtra.filter((plugin) => !known.has(plugin.id));
         for (const plugin of added) known.add(plugin.id);
         plugins = plugins.concat(added);
         sources.push({ url, label, count: added.length });
@@ -296,16 +311,18 @@ async function load({ force = false, settings } = {}) {
       warnings,
       sources,
       plugins,
+      byCatalog,
     };
+    const stripLatest = (list) =>
+      list.map((plugin) => ({ ...plugin, latest: undefined, releases: plugin.releases }));
     state.writeRegistryCache({
       schema: 1,
       updatedAt: parsed.updatedAt,
       fetchedAt,
-      plugins: plugins.map((plugin) => ({
-        ...plugin,
-        latest: undefined,
-        releases: plugin.releases,
-      })),
+      plugins: stripLatest(plugins),
+      byCatalog: Object.fromEntries(
+        Object.entries(byCatalog).map(([url, list]) => [url, stripLatest(list)]),
+      ),
     });
     return { ...cache, ok: true };
   } catch (err) {
@@ -331,9 +348,20 @@ async function load({ force = false, settings } = {}) {
   }
 }
 
-function find(id) {
+function find(id, registryUrl = '') {
   const current = getCache();
-  return current?.plugins.find((plugin) => plugin.id === id) || null;
+  if (!current) return null;
+  if (registryUrl) {
+    const bucket = current.byCatalog?.[registryUrl];
+    if (Array.isArray(bucket)) {
+      return bucket.find((plugin) => plugin.id === id) || null;
+    }
+    return (
+      current.plugins.find((plugin) => plugin.id === id && plugin.registryUrl === registryUrl) ||
+      null
+    );
+  }
+  return current.plugins.find((plugin) => plugin.id === id) || null;
 }
 
 function latestRelease(plugin) {

@@ -980,6 +980,11 @@
   letter-spacing: 0.02em;
 }
 
+.plugins-setting-row[hidden],
+.setting-row[hidden] {
+  display: none !important;
+}
+
 .plugins-setting-row {
   display: flex;
   align-items: center;

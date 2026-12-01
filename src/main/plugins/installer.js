@@ -19,7 +19,9 @@ const {
   sha256,
 } = require('./signature');
 const { LIMITS } = require('./constants');
+const { PUBLIC_KEYS } = require('./plugin-trust');
 const state = require('./state');
+const logger = require('../logger');
 const {
   signerFingerprint,
   publisherOf,
@@ -55,7 +57,12 @@ function getDownloadSession() {
   return downloadSession;
 }
 
+function isDevMode() {
+  return Boolean(process.env.OCTO_PLUGIN_DEV_DIR);
+}
+
 function dataUriFor(name, buffer) {
+  if (!name || !Buffer.isBuffer(buffer)) return '';
   const ext = path.posix.extname(name).toLowerCase();
   const mime = MIME[ext];
   if (!mime || buffer.length > LIMITS.iconBytes) return '';
@@ -104,9 +111,12 @@ function sameList(left, right) {
 /**
  * Разбирает пакет без записи на диск.
  * @param {Buffer} buffer
- * @param {{registryEntry?: object|null, expectedId?: string}} options
+ * @param {{registryEntry?: object|null, expectedId?: string, allowDevHosts?: boolean}} options
  */
-function inspectPackage(buffer, { registryEntry = null, expectedId = '', publicKeys } = {}) {
+function inspectPackage(
+  buffer,
+  { registryEntry = null, expectedId = '', publicKeys, allowDevHosts = false } = {},
+) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return { ok: false, error: 'Пустой файл плагина' };
   }
@@ -132,7 +142,7 @@ function inspectPackage(buffer, { registryEntry = null, expectedId = '', publicK
     return { ok: false, error: err.message };
   }
 
-  const validation = validateManifest(raw);
+  const validation = validateManifest(raw, { allowDevHosts });
   if (!validation.ok) {
     return { ok: false, error: validation.errors.join('\n'), errors: validation.errors };
   }
@@ -190,6 +200,23 @@ function inspectPackage(buffer, { registryEntry = null, expectedId = '', publicK
     }
     if (!sameList(manifest.networkHosts, registryEntry.networkHosts)) {
       return { ok: false, error: 'Список networkHosts не совпадает с каталогом' };
+    }
+    const expectedAuthor =
+      typeof registryEntry.author === 'string'
+        ? registryEntry.author.trim().toLowerCase()
+        : String(registryEntry.author?.name || '')
+            .trim()
+            .toLowerCase();
+    const actualAuthor = String(manifest.author?.name || '')
+      .trim()
+      .toLowerCase();
+    if (expectedAuthor && expectedAuthor !== 'неизвестен' && actualAuthor !== expectedAuthor) {
+      logger.warn('plugins', 'package author mismatch with registry', {
+        id: manifest.id,
+        expectedAuthor,
+        actualAuthor,
+      });
+      return { ok: false, error: 'Автор в манифесте не совпадает с каталогом' };
     }
 
     const regSignature = verifySignature(
@@ -277,7 +304,7 @@ function readDirectoryFiles(
  * Подписи и хеша пакета здесь нет: это локальный код, но манифест и
  * статический аудит проверяются так же строго.
  */
-function inspectDirectory(dir) {
+function inspectDirectory(dir, { allowDevHosts = isDevMode() } = {}) {
   let files;
   try {
     files = readDirectoryFiles(dir);
@@ -287,12 +314,18 @@ function inspectDirectory(dir) {
 
   let raw;
   try {
-    raw = JSON.parse(fs.readFileSync(path.join(dir, 'plugin.json'), 'utf8'));
-  } catch {
-    return { ok: false, error: 'В папке нет корректного plugin.json' };
+    raw = findManifest(files);
+  } catch (err) {
+    return {
+      ok: false,
+      error:
+        err.message === 'plugin.json слишком большой'
+          ? err.message
+          : 'В папке нет корректного plugin.json',
+    };
   }
 
-  const validation = validateManifest(raw);
+  const validation = validateManifest(raw, { allowDevHosts });
   if (!validation.ok) {
     return { ok: false, error: validation.errors.join('\n'), errors: validation.errors };
   }
@@ -302,6 +335,12 @@ function inspectDirectory(dir) {
   }
   if (files.get(manifest.main).length > LIMITS.entryBytes) {
     return { ok: false, error: 'Точка входа больше 2 МБ' };
+  }
+  if (manifest.icon && !files.has(manifest.icon)) {
+    return { ok: false, error: `В папке нет иконки «${manifest.icon}»` };
+  }
+  for (const shot of manifest.screenshots || []) {
+    if (!files.has(shot)) return { ok: false, error: `В папке нет скриншота «${shot}»` };
   }
 
   const report = scanFiles(files, manifest);
@@ -483,6 +522,12 @@ function installRecord(inspection, { source, registryUrl = '', previous = null, 
 function historyEntry(record) {
   return {
     version: record.version,
+    name: record.name,
+    author: record.author,
+    description: record.description,
+    license: record.license,
+    homepage: record.homepage,
+    sourceCode: record.sourceCode,
     installedAt: record.installedAt,
     updatedAt: record.updatedAt,
     sha256: record.sha256,
@@ -603,7 +648,25 @@ function install(inspection, options = {}) {
   }
 }
 
-function rollback(id, version) {
+function currentSettings(override) {
+  const base =
+    override && typeof override === 'object'
+      ? override
+      : (() => {
+          try {
+            return state.getSettings();
+          } catch {
+            return { ...state.DEFAULT_SETTINGS };
+          }
+        })();
+  return {
+    ...state.DEFAULT_SETTINGS,
+    ...base,
+    requireSignatures: PUBLIC_KEYS.length > 0 && base.requireSignatures === true,
+  };
+}
+
+function rollback(id, version, options = {}) {
   const record = state.get(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
   if (record.dev) return { ok: false, error: 'Для dev-плагина откат не нужен' };
@@ -612,6 +675,26 @@ function rollback(id, version) {
   const history = Array.isArray(record.history) ? record.history : [];
   const entry = history.find((item) => item.version === version);
   if (!entry) return { ok: false, error: 'Такая версия не найдена в истории' };
+  if (!entry.manifest) return { ok: false, error: 'В истории нет манифеста версии' };
+
+  const report = entry.scan || { verdict: 'review' };
+  const signature = entry.signature || 'unsigned';
+  const decision = installDecision({
+    report,
+    signature,
+    settings: currentSettings(options.settings),
+    update: true,
+  });
+  if (!decision.ok) {
+    logger.warn('plugins', 'rollback blocked by security or signature policy', {
+      id,
+      version,
+      reason: decision.reason,
+      verdict: report.verdict,
+      signature,
+    });
+    return { ok: false, error: decision.message };
+  }
 
   const target = state.pluginDir(id);
   const backupDir = path.join(state.versionsDir(id), version);
@@ -637,22 +720,34 @@ function rollback(id, version) {
     if (fs.existsSync(tempOld)) fs.rmSync(tempOld, { recursive: true, force: true });
     fs.rmSync(backupDir, { recursive: true, force: true });
 
+    const manifest = entry.manifest;
     const restored = {
       ...record,
       version: entry.version,
+      name: entry.name || manifest?.name || record.name,
+      author: entry.author || manifest?.author || record.author,
+      description:
+        entry.description !== undefined
+          ? entry.description
+          : (manifest?.description ?? record.description),
+      license: entry.license || manifest?.license || record.license,
+      homepage:
+        entry.homepage !== undefined ? entry.homepage : (manifest?.homepage ?? record.homepage),
+      sourceCode:
+        entry.sourceCode !== undefined ? entry.sourceCode : (manifest?.source ?? record.sourceCode),
       installedAt: entry.installedAt || record.installedAt,
       updatedAt: new Date().toISOString(),
       sha256: entry.sha256,
       signature: entry.signature,
-      manifest: entry.manifest,
+      manifest,
       permissions: entry.permissions,
       networkHosts: entry.networkHosts,
       files: entry.files,
       scan: entry.scan,
       source: entry.source,
       registryUrl: entry.registryUrl,
-      icon: entry.icon || record.icon,
-      screenshots: entry.screenshots || record.screenshots,
+      icon: entry.icon !== undefined ? entry.icon : record.icon,
+      screenshots: entry.screenshots !== undefined ? entry.screenshots : record.screenshots,
       pendingUpdate: null,
       lastError: '',
       crashCount: 0,
@@ -731,7 +826,7 @@ function manifestFor(record) {
     const raw = JSON.parse(
       fs.readFileSync(path.join(state.pluginDir(record.id), 'plugin.json'), 'utf8'),
     );
-    const validation = validateManifest(raw);
+    const validation = validateManifest(raw, { allowDevHosts: Boolean(record.dev) });
     return validation.ok ? validation.manifest : null;
   } catch {
     return null;

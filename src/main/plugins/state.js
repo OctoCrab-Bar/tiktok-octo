@@ -4,6 +4,7 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DEFAULT_REGISTRY_URL, LIMITS } = require('./constants');
+const { PUBLIC_KEYS } = require('./plugin-trust');
 
 /**
  * Состояние плагинов.
@@ -110,7 +111,7 @@ function normalizeState(raw) {
 
   settings.autoUpdate = settings.autoUpdate === true;
   settings.allowUnsigned = settings.allowUnsigned !== false;
-  settings.requireSignatures = settings.requireSignatures === true;
+  settings.requireSignatures = PUBLIC_KEYS.length > 0 && settings.requireSignatures === true;
   const interval = Number(settings.updateIntervalHours);
   settings.updateIntervalHours = [0, 1, 6, 24].includes(interval)
     ? interval
@@ -162,6 +163,7 @@ function getSettings() {
 function saveSettings(patch) {
   const state = read();
   state.settings = { ...state.settings, ...patch };
+  if (PUBLIC_KEYS.length === 0) state.settings.requireSignatures = false;
   write(state);
   return getSettings();
 }

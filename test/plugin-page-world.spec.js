@@ -110,6 +110,12 @@ test('page.run: CSP мира и замки останавливают обход
     jsonOverride: `JSON.stringify = () => '[]'; return 'x'.repeat(300000);`,
     html: `${U} const k = 'inner' + 'HTML'; document.body[k] = '<iframe src="' + U + '/html"></iframe>'; return 'set';`,
     open: `${U} const w = window; w['op' + 'en'](U + '/open'); return 'set';`,
+    styleImport: `${U} const s = document['create' + 'Element']('style'); s['text' + 'Content'] = '@im' + 'port url("' + U + '/import.css");'; document.head.append(s); return 'set';`,
+    styleAppend: `${U} const s = document['create' + 'Element']('style'); s.append('body{background:ur' + 'l("' + U + '/append.png")}'); document.head.append(s); return 'set';`,
+    styleAttr: `${U} document.body.setAttribute('style', 'background:ur' + 'l("' + U + '/attr.png")'); return 'set';`,
+    cssStyleDecl: `${U} document.body.style['background' + 'Image'] = 'ur' + 'l("' + U + '/decl.png")'; return 'set';`,
+    cssStyleSheet: `${U} const sh = new CSSStyleSheet(); sh.replaceSync('body{background:ur' + 'l("' + U + '/sheet.png")}'); return 'set';`,
+    linkEl: `${U} const l = document['create' + 'Element']('li' + 'nk'); l.rel = 'stylesheet'; l.href = U + '/link.css'; document.head.append(l); return 'set';`,
   };
   for (const [name, code] of Object.entries(bypasses)) {
     expect(scanPageScript(code).ok, `${name} должен проходить сканер`).toBe(true);
@@ -162,11 +168,11 @@ test('page.run: CSP мира и замки останавливают обход
       return Buffer.from(encoded, 'base64').toString('utf8');
     };
 
-    // Обычный скрипт работает как раньше: читает и меняет DOM.
+    // Обычный скрипт работает как раньше: читает/меняет DOM и ставит безопасный <style>.
     expect(
       await probe(
         'normal',
-        `document.documentElement.setAttribute('data-octo-world', '1'); return document.title;`,
+        `const st = document.createElement('style'); st.textContent = '.octo-safe{color:red}'; document.head.append(st); document.documentElement.setAttribute('data-octo-world', '1'); return document.title;`,
       ),
     ).toBe('ok:"Изоляция — octo"');
     await expect
@@ -191,6 +197,12 @@ test('page.run: CSP мира и замки останавливают обход
     expect(await probe('trailingComment', 'return 40 + 2; // comment without newline')).toBe(
       'ok:42',
     );
+    expect(results.styleImport).toMatch(/^err:.*стилях/);
+    expect(results.styleAppend).toMatch(/^err:.*стилях/);
+    expect(results.styleAttr).toMatch(/^err:.*стилях/);
+    expect(results.cssStyleDecl).toMatch(/^err:.*стилях/);
+    expect(results.cssStyleSheet).toMatch(/^err:.*стилях/);
+    expect(results.linkEl).toMatch(/^err:.*link/);
 
     // Сайт своего не теряет: cookie и fetch главного мира на месте.
     expect(await sitePage.evaluate(() => document.cookie)).toContain('octo_test=secret');
