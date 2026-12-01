@@ -53,7 +53,12 @@ const signalToken = crypto.randomBytes(8).toString('hex');
 const PANEL_CSS = `
   [class*="DivSideNavContainer"],
   [class*="DivHeaderContainer"],
-  [data-e2e="tiktok-logo"] {
+  [data-e2e="tiktok-logo"],
+  body footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
+  #app footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
+  #root footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
+  [class*="DivFooter" i]:not([class*="Chat" i]):not([class*="Message" i]),
+  [class*="FooterContainer" i]:not([class*="Chat" i]):not([class*="Message" i]) {
     display: none !important;
   }
   [class*="DivBodyContainer"] {
@@ -830,7 +835,7 @@ function ensureView() {
 
   ctx.chatView = view;
   ctx.win.contentView.addChildView(view);
-  view.setBackgroundColor('#000000');
+  view.setBackgroundColor(cosmetics.pageBackgroundColor());
 
   const wc = view.webContents;
   // Ленивый require: menu.js тянет commands.js -> chat.js, поэтому на этапе

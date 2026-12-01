@@ -1231,6 +1231,7 @@
               </svg>
             </button>
             <div class="panel-cat-body" id="catPage" role="group" aria-labelledby="catPageHead">
+              <h3 class="panel-subhead">Навигация и поиск</h3>
               <button type="button" class="panel-row" data-cmd="palette">
                 <span class="panel-row-label">Палитра команд</span>
                 <kbd>Ctrl K</kbd>
@@ -1245,6 +1246,7 @@
                 <span class="panel-row-label">Поиск по странице</span>
                 <kbd>Ctrl F</kbd>
               </button>
+              <h3 class="panel-subhead">Чат и окно</h3>
               <button type="button" class="panel-row" data-cmd="chat">
                 <span class="panel-row-label">Чат сбоку</span>
                 <kbd>Ctrl Shift C</kbd>
@@ -1260,24 +1262,6 @@
                 <span class="panel-row-label">Чат поджимает ленту</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
-              <button type="button" class="panel-row" data-cmd="screenshot">
-                <span class="panel-row-label">Снимок кадра</span>
-                <kbd>Ctrl Shift S</kbd>
-              </button>
-              <button type="button" class="panel-row" data-cmd="screenshotAnnotate">
-                <span class="panel-row-label">Снимок с аннотацией</span>
-              </button>
-              <button type="button" class="panel-row" data-cmd="openInBrowser">
-                <span class="panel-row-label">Открыть в браузере</span>
-                <kbd>Ctrl Shift U</kbd>
-              </button>
-              <button type="button" class="panel-row" data-cmd="qrVideo">
-                <span class="panel-row-label">QR-код видео</span>
-              </button>
-              <div class="qr-card" id="qrCard" hidden>
-                <canvas id="qrCanvas" width="240" height="240" class="qr-canvas"></canvas>
-                <p class="panel-note qr-url" id="qrUrl" data-i18n-skip></p>
-              </div>
               <button type="button" class="panel-row" data-cmd="barOnly">
                 <span class="panel-row-label">Режим «только полоса»</span>
               </button>
@@ -1307,6 +1291,25 @@
                     +
                   </button>
                 </span>
+              </div>
+              <h3 class="panel-subhead">Снимки и ссылки</h3>
+              <button type="button" class="panel-row" data-cmd="screenshot">
+                <span class="panel-row-label">Снимок кадра</span>
+                <kbd>Ctrl Shift S</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="screenshotAnnotate">
+                <span class="panel-row-label">Снимок с аннотацией</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="openInBrowser">
+                <span class="panel-row-label">Открыть в браузере</span>
+                <kbd>Ctrl Shift U</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="qrVideo">
+                <span class="panel-row-label">QR-код видео</span>
+              </button>
+              <div class="qr-card" id="qrCard" hidden>
+                <canvas id="qrCanvas" width="240" height="240" class="qr-canvas"></canvas>
+                <p class="panel-note qr-url" id="qrUrl" data-i18n-skip></p>
               </div>
             </div>
           </section>
@@ -1354,6 +1357,7 @@
               aria-labelledby="catPlaybackHead"
               hidden
             >
+              <h3 class="panel-subhead">Звук</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -1407,6 +1411,7 @@
               <button type="button" class="panel-row" data-cmd="audioDevices">
                 <span class="panel-row-label">Обновить список выходов</span>
               </button>
+              <h3 class="panel-subhead">Картинка в картинке</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -1451,6 +1456,7 @@
                 <span class="panel-row-label">Поверх всех окон</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
+              <h3 class="panel-subhead">Таймер сна</h3>
               <button type="button" class="panel-row" data-cmd="togglePlayback">
                 <span class="panel-row-label">Играть / пауза</span>
                 <kbd>Media</kbd>
@@ -1578,6 +1584,7 @@
               aria-labelledby="catPlayerHead"
               hidden
             >
+              <h3 class="panel-subhead">Воспроизведение</h3>
               <div class="panel-row panel-row--static">
                 <span class="panel-row-label">Скорость</span>
                 <span class="speed-group" role="group" aria-label="Скорость воспроизведения">
@@ -1668,6 +1675,7 @@
                 <span class="panel-row-label">Не спать, пока играет</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
+              <h3 class="panel-subhead">Видео и декодирование</h3>
               <div class="panel-row panel-row--static">
                 <span class="panel-row-label">Дата публикации</span>
                 <span class="panel-value" id="videoDateValue">—</span>
@@ -1743,6 +1751,7 @@
               aria-labelledby="catKeysHead"
               hidden
             >
+              <h3 class="panel-subhead">Сочетания клавиш</h3>
               <div class="panel-row panel-row--static">
                 <label class="panel-row-label" for="keymapProfile">Профиль сочетаний</label>
                 <select
@@ -1755,6 +1764,7 @@
               <button type="button" class="panel-row" data-cmd="keymapReset">
                 <span class="panel-row-label">Сбросить сочетания</span>
               </button>
+              <h3 class="panel-subhead">Лента</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -1822,6 +1832,7 @@
               aria-labelledby="catPictureHead"
               hidden
             >
+              <h3 class="panel-subhead">Изображение</h3>
               <div class="panel-row panel-row--static">
                 <label class="panel-row-label" for="brightnessRange">Яркость</label>
                 <span class="volume-group">
@@ -1906,6 +1917,7 @@
               <button type="button" class="panel-row" data-cmd="pictureReset">
                 <span class="panel-row-label">Сбросить картинку</span>
               </button>
+              <h3 class="panel-subhead">Субтитры</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -2007,6 +2019,7 @@
               aria-labelledby="catNotifyHead"
               hidden
             >
+              <h3 class="panel-subhead">Оповещения</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -2029,6 +2042,7 @@
                 <span class="panel-row-label">Не уведомлять в активном окне</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
+              <h3 class="panel-subhead">Не беспокоить по расписанию</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -2175,6 +2189,7 @@
               aria-labelledby="catLibraryHead"
               hidden
             >
+              <h3 class="panel-subhead">Закладки и очередь</h3>
               <div class="panel-field-actions panel-field-actions--row">
                 <button type="button" class="panel-mini" data-cmd="libraryAdd">
                   Сохранить ролик
@@ -2227,6 +2242,7 @@
                   Экспорт JSON
                 </button>
               </div>
+              <h3 class="panel-subhead">История просмотров</h3>
               <div class="panel-field">
                 <label class="panel-field-label" for="historySearch">История просмотров</label>
                 <input
@@ -2242,6 +2258,7 @@
               <button type="button" class="panel-row" data-cmd="historyClear">
                 <span class="panel-row-label">Очистить историю просмотров</span>
               </button>
+              <h3 class="panel-subhead">Заметки к авторам</h3>
               <div class="panel-field">
                 <label class="panel-field-label" for="creatorAuthor">Заметки к авторам</label>
                 <input
@@ -2468,8 +2485,10 @@
               aria-labelledby="catDownloadsHead"
               hidden
             >
+              <h3 class="panel-subhead">Список загрузок</h3>
               <div class="download-list" id="panelDownloads"></div>
               <p class="panel-empty" id="downloadsEmpty">Пока ничего не скачано</p>
+              <h3 class="panel-subhead">Сохранение файлов</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -2517,6 +2536,7 @@
                 Подстановки: <code>{author}</code>, <code>{date}</code>, <code>{title}</code>; имя
                 файла транслитерируется, лишние символы убираются.
               </p>
+              <h3 class="panel-subhead">Управление</h3>
               <button type="button" class="panel-row" data-cmd="downloadManager">
                 <span class="panel-row-label">Менеджер загрузок</span>
               </button>
@@ -2572,6 +2592,7 @@
               aria-labelledby="catCosmeticsHead"
               hidden
             >
+              <h3 class="panel-subhead">Тема и цвета</h3>
               <div class="panel-row panel-row--static">
                 <label class="panel-row-label" for="themeModeSelect">Тема</label>
                 <select id="themeModeSelect" class="panel-select" aria-label="Тема оформления">
@@ -2890,6 +2911,7 @@
                   </div>
                 </div>
               </div>
+              <h3 class="panel-subhead">Элементы сайта</h3>
               <button type="button" class="panel-row" id="btnOpenComponentsCat">
                 <span class="panel-row-label">Редактор компонентов интерфейса</span>
                 <span class="panel-row-hint">Названия, иконки, цвета, шрифты</span>
@@ -3900,6 +3922,7 @@
               aria-labelledby="catRegionHead"
               hidden
             >
+              <h3 class="panel-subhead">Страна и прокси</h3>
               <div class="panel-row panel-row--static">
                 <label class="panel-row-label" for="regionSelect">Страна</label>
                 <select id="regionSelect" class="panel-select" aria-label="Страна региона"></select>
@@ -3946,6 +3969,7 @@
                 третьи руки. Помогает при блокировке по имени сайта; если TikTok недоступен по IP,
                 не сработает.
               </p>
+              <h3 class="panel-subhead">Диагностика и сброс</h3>
               <button type="button" class="panel-row" data-cmd="regionCheckIp">
                 <span class="panel-row-label">Внешний IP</span>
                 <span class="panel-value" id="regionIpValue">Проверить</span>
@@ -4091,6 +4115,7 @@
               aria-labelledby="catPluginsHead"
               hidden
             >
+              <h3 class="panel-subhead">Управление</h3>
               <button type="button" class="panel-row" data-cmd="plugins">
                 <span class="panel-row-label">Менеджер плагинов</span>
                 <kbd>Ctrl Shift E</kbd>
@@ -4105,6 +4130,7 @@
                 Плагины запускаются в песочнице и получают только разрешения из манифеста. Перед
                 установкой приложение показывает отчёт проверки.
               </p>
+              <h3 class="panel-subhead">Справка</h3>
               <button type="button" class="panel-row" data-cmd="pluginDocs">
                 <span class="panel-row-label">Документация для разработчиков</span>
               </button>
@@ -4155,6 +4181,7 @@
               aria-labelledby="catDataHead"
               hidden
             >
+              <h3 class="panel-subhead">Настройки</h3>
               <button type="button" class="panel-row" data-cmd="settingsExport">
                 <span class="panel-row-label">Экспорт настроек…</span>
                 <span class="panel-value">JSON</span>
@@ -4162,6 +4189,7 @@
               <button type="button" class="panel-row" data-cmd="settingsImport">
                 <span class="panel-row-label">Импорт настроек…</span>
               </button>
+              <h3 class="panel-subhead">Резервные копии</h3>
               <button type="button" class="panel-row" data-cmd="backupNow">
                 <span class="panel-row-label">Создать резервную копию</span>
               </button>
@@ -4228,11 +4256,13 @@
               aria-labelledby="catPrivacyHead"
               hidden
             >
+              <h3 class="panel-subhead">Локальные данные</h3>
               <div class="panel-list" id="privacyList"></div>
               <p class="panel-note">
                 Что видит TikTok: обычные запросы браузера — cookies, IP, язык и регион, которые вы
                 выбрали. Библиотека, статистика и файлы остаются на устройстве.
               </p>
+              <h3 class="panel-subhead">Диагностика и логи</h3>
               <button type="button" class="panel-row" data-cmd="diagnosticsCopy">
                 <span class="panel-row-label">Скопировать диагностику</span>
               </button>
@@ -4245,6 +4275,7 @@
               <button type="button" class="panel-row" data-cmd="logsClear">
                 <span class="panel-row-label">Очистить логи</span>
               </button>
+              <h3 class="panel-subhead">О проекте</h3>
               <button type="button" class="panel-row" data-cmd="showLicenses">
                 <span class="panel-row-label">Лицензии</span>
               </button>
@@ -4311,6 +4342,7 @@
               <p class="panel-note" id="safeModeNote" hidden>
                 Плагины и свой код отключены после двух падений подряд.
               </p>
+              <h3 class="panel-subhead">Профиль аккаунта</h3>
               <div class="panel-row panel-row--static">
                 <label class="panel-row-label" for="profileSelect">Профиль аккаунта</label>
                 <select
@@ -4334,6 +4366,7 @@
                   <button type="button" class="panel-mini" id="btnProfileDelete">Удалить</button>
                 </div>
               </div>
+              <h3 class="panel-subhead">Интерфейс и ресурсы</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -4407,6 +4440,7 @@
                 Шрифт полосы, настроек и диалогов. На сайте TikTok используются его собственные
                 шрифты.
               </p>
+              <h3 class="panel-subhead">Система и запуск</h3>
               <button
                 type="button"
                 class="panel-row"
@@ -4465,6 +4499,7 @@
                 <span class="panel-row-label">Закрывать в трей</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
+              <h3 class="panel-subhead">Приложение</h3>
               <button type="button" class="panel-row" data-cmd="devtools">
                 <span class="panel-row-label">Инструменты разработчика</span>
                 <kbd>Ctrl Shift I</kbd>
@@ -4889,6 +4924,10 @@
             id="paletteInput"
             class="palette-input"
             type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls="paletteList"
+            aria-expanded="false"
             placeholder="Команда или действие…"
             spellcheck="false"
             autocomplete="off"

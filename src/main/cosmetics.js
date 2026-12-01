@@ -32,6 +32,7 @@ const {
   getIridescentCssTokens,
   listPalettes,
   RAINBOW_PRESETS,
+  normalizeHex,
   normalizePaletteId,
   normalizeCustomTheme,
   normalizeRainbowConfig,
@@ -624,6 +625,7 @@ const NATIVE_NAV_FLUSH_MARK = 'data-octo-native-nav-flush';
 const NATIVE_NAV_WIDE_MARK = 'data-octo-native-nav-wide';
 const NATIVE_NAV_POS_MARK = 'data-octo-native-nav-pos';
 const NATIVE_NAV_GRID_MARK = 'data-octo-native-nav-grid';
+const ORPHAN_TIP_MARK = 'data-octo-orphaned-tip';
 
 // Нативное левое меню TikTok скрываем полностью — его заменяет собственное
 // боковое меню приложения. DOM-элементы остаются в странице, чтобы SPA-переходы
@@ -689,6 +691,11 @@ const NATIVE_NAV_HIDE_CSS = `
   }
   [${NATIVE_NAV_GRID_MARK}="child"] {
     grid-column: 1 / -1 !important;
+  }
+  [${ORPHAN_TIP_MARK}="1"] {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
   }
 `;
 
@@ -783,6 +790,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const WIDE = '${NATIVE_NAV_WIDE_MARK}';
   const POS = '${NATIVE_NAV_POS_MARK}';
   const GRID = '${NATIVE_NAV_GRID_MARK}';
+  const ORPHAN_TIP = '${ORPHAN_TIP_MARK}';
   // Сам чат: список переписок, поле ввода, обёртки IM. Внутри них пункты ленты
   // не ищем — это ссылки в сообщениях, а не меню.
   const CHAT_CONTENT_GUARD =
@@ -1270,6 +1278,54 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       document.querySelectorAll('[' + GRID + ']').forEach((node) => {
         if (!activeGrid.has(node)) delAttr(node, GRID);
       });
+
+      // Портальные тултипы/поповеры TikTok («Предложения Киберпонедельника…»),
+      // привязанные к скрытому левому сайдбару (rect = 0,0), улетают в левый верхний
+      // угол поверх страницы. Прячем их через visibility/opacity, сохраняя координаты
+      // для повторной проверки, если поповер позже переедет к видимому элементу.
+      const hasHiddenNav = Boolean(
+        document.querySelector(
+          '[' + MARK + '="1"], [data-octo-md3-surface="sidenav"], [class*="DivSideNavContainer"]',
+        ),
+      );
+      const tips = document.querySelectorAll(
+        '[role="tooltip"], [class*="TUXTooltip-tooltip"], [class*="TUXTooltip-content"], [class*="TUXPopover-content"], [data-floating-ui-portal] > *',
+      );
+      for (const tip of tips) {
+        if (
+          tip.id?.startsWith('octo-') ||
+          tip.closest('[id^="octo-"], [role="dialog"], [aria-modal="true"]')
+        ) {
+          continue;
+        }
+        const tr = tip.getBoundingClientRect();
+        let linkedToHidden = false;
+        if (tip.id) {
+          const safeId =
+            typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+              ? CSS.escape(tip.id)
+              : tip.id.replace(/[^a-zA-Z0-9_-]/g, '');
+          const ref = safeId ? document.querySelector('[aria-describedby~="' + safeId + '"]') : null;
+          if (ref) {
+            const rr = ref.getBoundingClientRect();
+            if (
+              ref.closest('[' + MARK + '="1"], [data-octo-md3-surface="sidenav"], [class*="DivSideNavContainer"]') ||
+              (rr.width === 0 && rr.height === 0)
+            ) {
+              linkedToHidden = true;
+            }
+          }
+        }
+        const pinnedCorner =
+          hasHiddenNav &&
+          tr.width > 0 &&
+          tr.height > 0 &&
+          tr.width < vw * 0.65 &&
+          startEdge(tr) <= 24 &&
+          tr.top <= 24;
+        if (linkedToHidden || pinnedCorner) setAttr(tip, ORPHAN_TIP, '1');
+        else delAttr(tip, ORPHAN_TIP);
+      }
     } finally {
       scanning = false;
     }
@@ -1853,11 +1909,37 @@ function getThemePayload() {
   };
 }
 
+function pageBackgroundColor(payload = getThemePayload()) {
+  if (isEnabled('md3-design')) {
+    return normalizeHex(payload?.tokens?.surface, payload?.dark ? '#181424' : '#f6f1f8');
+  }
+  return payload?.dark ? '#000000' : '#ffffff';
+}
+
 function syncThemeContext() {
   const payload = getThemePayload();
   ctx.themeDark = payload.dark;
   ctx.themeTokens = payload.tokens;
   ctx.themeRainbowTokens = payload.rainbowTokens;
+  const bg = pageBackgroundColor(payload);
+  try {
+    if (
+      ctx.view &&
+      typeof ctx.view.setBackgroundColor === 'function' &&
+      !ctx.view.webContents?.isDestroyed()
+    ) {
+      ctx.view.setBackgroundColor(bg);
+    }
+    if (
+      ctx.chatView &&
+      typeof ctx.chatView.setBackgroundColor === 'function' &&
+      !ctx.chatView.webContents?.isDestroyed()
+    ) {
+      ctx.chatView.setBackgroundColor(bg);
+    }
+  } catch {
+    /* тестовая среда */
+  }
   return payload;
 }
 
@@ -2237,6 +2319,7 @@ module.exports = {
   getThemeCustom,
   getThemeRainbow,
   getThemePayload,
+  pageBackgroundColor,
   pickRandomPaletteId,
   initThemeListener,
   toggle,

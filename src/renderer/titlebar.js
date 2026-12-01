@@ -1253,9 +1253,13 @@ el.btnProfileDelete.addEventListener('click', () => {
 // Ширина чата: тянем полоску между чатом и лентой, двойной клик — сброс.
 let chatDrag = null;
 
+function isSideNavCompact() {
+  return Boolean(state.sideNavCollapsed) || (window.innerWidth || 1280) < 1100;
+}
+
 function sideNavLeftOffset() {
   if (!el.sideNav || el.sideNav.hidden) return 0;
-  return state.sideNavCollapsed
+  return isSideNavCompact()
     ? Number(state.sideNavCollapsedWidth) || 72
     : Number(state.sideNavWidth) || 240;
 }
@@ -1309,9 +1313,13 @@ if (el.btnSideNavSearchClear) {
 
 if (el.btnSideNavSearch) {
   el.btnSideNavSearch.addEventListener('click', () => {
-    if (state.sideNavCollapsed) {
-      pendingSideNavSearchFocus = true;
-      api.cmd('sideNavToggle');
+    if (isSideNavCompact()) {
+      if (state.sideNavCollapsed) {
+        pendingSideNavSearchFocus = true;
+        api.cmd('sideNavToggle');
+      } else {
+        api.cmd('palette');
+      }
       return;
     }
     const query = el.sideNavSearch?.value.trim() || '';
@@ -1841,6 +1849,7 @@ function renderPlugins(summary) {
 
     el.panelPluginActions.append(row);
   }
+  decorateActionRows(el.panelPluginActions);
 }
 
 let stickersSignature = '';
@@ -2168,6 +2177,22 @@ function buildPanelNav() {
   }
 }
 
+function decorateActionRows(root) {
+  if (!root) return;
+  for (const row of root.querySelectorAll(
+    'button.panel-row:not([role="switch"]):not(.panel-row--static)',
+  )) {
+    row.classList.add('panel-row--action');
+    if (row.querySelector('.panel-row-action')) continue;
+    const arrow = document.createElement('span');
+    arrow.className = 'panel-row-action';
+    arrow.setAttribute('aria-hidden', 'true');
+    arrow.innerHTML =
+      '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 5 5 5-5 5"/></svg>';
+    row.append(arrow);
+  }
+}
+
 /**
  * Двухколоночная раскладка настроек: слева — список разделов, справа — тело
  * выбранного раздела (или все подходящие при поиске).
@@ -2209,12 +2234,14 @@ function buildSettingsLayout() {
     body.dataset.settingsTitle = title;
     body.hidden = true;
     settingsBodies.set(cat.dataset.cat, body);
+    decorateActionRows(body);
     content.append(body);
   }
 
   settingsContent = content;
   panelCategory = nav.querySelector('.panel-cat')?.dataset.cat || 'page';
   window.addEventListener('resize', () => {
+    renderSideNav();
     syncSettingsNavIndicator();
     syncSideNavIndicator();
   });
@@ -2337,7 +2364,7 @@ function renderSideNav() {
   );
   el.sideNav.hidden = hidden;
 
-  const collapsed = Boolean(state.sideNavCollapsed);
+  const collapsed = isSideNavCompact();
   el.sideNav.classList.toggle('is-collapsed', collapsed);
   if (el.btnSideNavToggle) {
     el.btnSideNavToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -2435,6 +2462,32 @@ function applyPanelFilter() {
       for (const hint of body.querySelectorAll('.panel-note, .panel-empty')) {
         hint.classList.toggle('is-filtered', Boolean(query) && !titleMatch && !noteMatch);
         if (!query) hint.classList.remove('is-filtered');
+      }
+
+      const subheads = [...body.querySelectorAll('.panel-subhead')];
+      for (const sub of subheads) {
+        if (!query) {
+          sub.classList.remove('is-filtered');
+          continue;
+        }
+        let hasVisibleAfter = false;
+        let sibling = sub.nextElementSibling;
+        while (sibling && !sibling.classList.contains('panel-subhead')) {
+          if (
+            !sibling.hidden &&
+            !sibling.classList.contains('is-filtered') &&
+            (sibling.classList.contains('panel-row') ||
+              sibling.classList.contains('panel-field') ||
+              sibling.classList.contains('panel-list') ||
+              sibling.classList.contains('download-list') ||
+              sibling.classList.contains('keymap-list'))
+          ) {
+            hasVisibleAfter = true;
+            break;
+          }
+          sibling = sibling.nextElementSibling;
+        }
+        sub.classList.toggle('is-filtered', !hasVisibleAfter);
       }
     }
 
@@ -2798,8 +2851,11 @@ function renderPaletteList() {
   });
 
   const active = el.paletteList.children[paletteIndex];
-  if (active && active.id) el.paletteInput.setAttribute('aria-activedescendant', active.id);
-  else el.paletteInput.removeAttribute('aria-activedescendant');
+  if (active && active.id) {
+    el.paletteInput.setAttribute('aria-activedescendant', active.id);
+  } else {
+    el.paletteInput.removeAttribute('aria-activedescendant');
+  }
   if (active && active.scrollIntoView) active.scrollIntoView({ block: 'nearest' });
 }
 
@@ -2835,6 +2891,7 @@ function activatePalette(index) {
 
 function renderPalette() {
   el.palette.hidden = !state.palette;
+  el.paletteInput.setAttribute('aria-expanded', String(Boolean(state.palette)));
 
   if (state.palette && !paletteWasOpen) {
     el.paletteInput.value = '';
