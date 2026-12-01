@@ -644,6 +644,18 @@ octo.onDeactivate(async () => {
       (candidate) => candidate.url().endsWith('/index.html'),
       'полоса заголовка',
     );
+    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank', 'страница сайта');
+    await page.waitForLoadState('load');
+    await expect(page.locator('#titlebar')).toBeVisible();
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(
+            (w) => w.webContents.getURL().endsWith('/index.html') && w.isVisible(),
+          ),
+        ),
+      )
+      .toBe(true);
     await app.evaluate(({ dialog }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
     }, pluginFile);

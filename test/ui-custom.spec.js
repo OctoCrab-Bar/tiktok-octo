@@ -11,6 +11,10 @@ async function waitForFileWindow(app) {
     await new Promise((resolve) => setTimeout(resolve, 100));
     page = app.windows().find((candidate) => candidate.url().startsWith('file://'));
   }
+  if (page) {
+    await page.waitForLoadState('load');
+    await page.waitForFunction(() => Boolean(document.querySelector('#panel')?.dataset?.view));
+  }
   return page;
 }
 
