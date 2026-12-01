@@ -140,6 +140,12 @@ function pageScript(config) {
       haltedUntil: 0,
       videosLeft: next.sleepVideosLeft,
       ticker: null,
+      // Скорость, выбранная в собственном меню скорости TikTok. Пока приложение
+      // само не меняло скорость, она важнее сохранённой по умолчанию.
+      userSpeed: null,
+      configSpeed: next.speed,
+      pickedRate: null,
+      pickedAt: 0,
     };
 
     const isMedia = (node) => node instanceof HTMLMediaElement;
@@ -877,15 +883,53 @@ function pageScript(config) {
       apply(media);
     };
 
+    /**
+     * Клик пользователя по пункту меню скорости на сайте («0.75x», «1.25x»…).
+     * Только по реальному (isTrusted) клику: сброс скорости самим сайтом при
+     * смене ролика не должен приниматься за выбор пользователя.
+     */
+    const RATE_LABEL = /^(\\d+(?:[.,]\\d+)?)\\s*[x×]$/i;
+    const handlePick = (event) => {
+      if (!event.isTrusted || !(event.target instanceof Element)) return;
+      let node = event.target;
+      for (let depth = 0; node && depth < 3; depth += 1) {
+        const match = RATE_LABEL.exec((node.textContent || '').trim());
+        if (match) {
+          const rate = Number(match[1].replace(',', '.'));
+          if (rate > 0) {
+            state.pickedRate = rate;
+            state.pickedAt = Date.now();
+          }
+          return;
+        }
+        node = node.parentElement;
+      }
+    };
+
     const handleRate = (event) => {
       if (handledEvents.has(event)) return;
       handledEvents.add(event);
-      const targetSpeed = Number(current.speed) || 1;
-      if (!current.stickySpeed || Math.abs(targetSpeed - 1) <= 0.001) return;
       const media = event.target;
       if (!isMedia(media)) return;
       const own = appliedRate.get(media);
       if (own !== undefined && Math.abs(media.playbackRate - own) <= 0.001) return;
+      // Пользователь выбрал скорость в меню сайта: принимаем её, а не возвращаем
+      // сохранённую. Раньше «липкая скорость» сразу перезаписывала выбор, и
+      // выбрать 0.75x/1.25x/1.5x в меню TikTok было невозможно.
+      if (
+        isVideo(media) &&
+        state.pickedRate !== null &&
+        Date.now() - state.pickedAt < 3000 &&
+        Math.abs(media.playbackRate - state.pickedRate) <= 0.01
+      ) {
+        state.userSpeed = media.playbackRate;
+        current = { ...current, speed: media.playbackRate };
+        appliedRate.set(media, media.playbackRate);
+        state.pickedRate = null;
+        return;
+      }
+      const targetSpeed = Number(current.speed) || 1;
+      if (!current.stickySpeed || Math.abs(targetSpeed - 1) <= 0.001) return;
       if (Math.abs(media.playbackRate - targetSpeed) > 0.001) apply(media);
     };
 
@@ -968,6 +1012,8 @@ function pageScript(config) {
     document.addEventListener('canplay', reapplyMedia, true);
     document.addEventListener('volumechange', handleVolume, true);
     document.addEventListener('ratechange', handleRate, true);
+    document.addEventListener('pointerdown', handlePick, true);
+    document.addEventListener('click', handlePick, true);
     document.addEventListener('timeupdate', onTimeUpdate, true);
     document.addEventListener('ended', onEnded, true);
     document.addEventListener('pointerdown', resumeAudio, true);
@@ -976,15 +1022,27 @@ function pageScript(config) {
     window.__octoPlayer = {
       update(configuration) {
         const prevSpeed = Number(current.speed) || 1;
-        const nextSpeed =
-          configuration.speed === undefined ? prevSpeed : Number(configuration.speed) || 1;
-        const forceSpeed =
-          Boolean(configuration.forceSpeed) || Math.abs(nextSpeed - prevSpeed) > 0.001;
         const beforeEnds = Number(current.sleepEndsAt) || 0;
         const beforeLeft = current.sleepVideosLeft;
         const beforeStop = Boolean(current.sleepStopAtEnd);
         current = { ...current, ...configuration };
         delete current.forceSpeed;
+        // Любое обновление настроек (громкость, эквалайзер…) присылает и скорость.
+        // Выбор из меню сайта сохраняем, пока приложение не задало новую скорость.
+        if (
+          configuration.speed !== undefined &&
+          Math.abs(Number(configuration.speed) - Number(state.configSpeed)) > 0.001
+        ) {
+          state.userSpeed = null;
+        } else if (state.userSpeed !== null) {
+          current.speed = state.userSpeed;
+        }
+        if (configuration.speed !== undefined) {
+          state.configSpeed = configuration.speed;
+        }
+        const nextSpeed = Number(current.speed) || 1;
+        const forceSpeed =
+          Boolean(configuration.forceSpeed) || Math.abs(nextSpeed - prevSpeed) > 0.001;
 
         if (
           !configuration.preserveHalt &&
@@ -1024,6 +1082,8 @@ function pageScript(config) {
         document.removeEventListener('canplay', reapplyMedia, true);
         document.removeEventListener('volumechange', handleVolume, true);
         document.removeEventListener('ratechange', handleRate, true);
+        document.removeEventListener('pointerdown', handlePick, true);
+        document.removeEventListener('click', handlePick, true);
         document.removeEventListener('timeupdate', onTimeUpdate, true);
         document.removeEventListener('ended', onEnded, true);
         document.removeEventListener('pointerdown', resumeAudio, true);

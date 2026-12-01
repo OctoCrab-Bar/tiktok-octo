@@ -783,8 +783,17 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const WIDE = '${NATIVE_NAV_WIDE_MARK}';
   const POS = '${NATIVE_NAV_POS_MARK}';
   const GRID = '${NATIVE_NAV_GRID_MARK}';
+  // Сам чат: список переписок, поле ввода, обёртки IM. Внутри них пункты ленты
+  // не ищем — это ссылки в сообщениях, а не меню.
+  const CHAT_CONTENT_GUARD =
+    '[data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivInboxList" i], [class*="ChatSideNavContainer" i], [class*="InboxSideNavContainer" i], [class*="MessageSideNavContainer" i], [class*="IMSideNavContainer" i]';
+  // Колонки, размеченные MD3 (sidebar/list/main/frame), — только раскладка: TikTok
+  // кладёт рельс меню в одну обёртку со списком переписок, и эта обёртка получает
+  // chat-layout="sidebar". Такие колонки не прячем целиком (CHAT_CONTAINER_GUARD),
+  // но рельс внутри них — прячем, поэтому для closest() их не учитываем.
   const CHAT_GUARD =
-    '[data-octo-md3-chat-layout="sidebar"], [data-octo-md3-chat-layout="list"], [data-octo-md3-chat-layout="main"], [data-octo-md3-chat-layout="frame"], [data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivInboxList" i], [class*="ChatSideNavContainer" i], [class*="InboxSideNavContainer" i], [class*="MessageSideNavContainer" i], [class*="IMSideNavContainer" i]';
+    '[data-octo-md3-chat-layout="sidebar"], [data-octo-md3-chat-layout="list"], [data-octo-md3-chat-layout="main"], [data-octo-md3-chat-layout="frame"], ' +
+    CHAT_CONTENT_GUARD;
   const CHAT_CONTAINER_GUARD =
     CHAT_GUARD +
     ', [class*="DivChatMain" i], [class*="DivChatBox" i], [class*="ChatArea" i], [class*="IMProvider" i]';
@@ -884,7 +893,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const GUARD_SELF_SELECTOR =
     '[role="dialog"], [aria-modal="true"], ' + CONTENT_GUARD + ', ' + CHAT_CONTAINER_GUARD;
   const GUARD_ANCESTOR_SELECTOR =
-    '[role="dialog"], [aria-modal="true"], header, [role="banner"], ' + CHAT_GUARD;
+    '[role="dialog"], [aria-modal="true"], header, [role="banner"], ' + CHAT_CONTENT_GUARD;
   const GUARD_INNER_SELECTOR =
     GUARD_SELF_SELECTOR + ', iframe[src*="business"], iframe[src*="messages"]';
 
@@ -900,7 +909,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     Array.from(container.querySelectorAll(selector)).filter(
       (el, _idx, all) =>
         !all.some((other) => other !== el && other.contains(el)) &&
-        !el.closest('[role="dialog"], [aria-modal="true"], header, [role="banner"], ' + CHAT_GUARD),
+        !el.closest('[role="dialog"], [aria-modal="true"], header, [role="banner"], ' + CHAT_CONTENT_GUARD),
     ).length;
 
   const hasNonNavContent = (wrapper, innerNavs) => {
@@ -944,7 +953,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       const minAnchors = chatRoute ? 3 : 2;
       const anchors = Array.from(document.querySelectorAll(anchorSelector)).filter((el, _idx, all) => {
         if (all.some((other) => other !== el && other.contains(el))) return false;
-        if (el.closest(CHAT_GUARD)) return false;
+        if (el.closest(CHAT_CONTENT_GUARD)) return false;
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && startEdge(r) <= 320;
       });

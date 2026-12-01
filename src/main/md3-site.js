@@ -5041,6 +5041,22 @@ function syncScript(dark = true, amoled = false) {
       if (!(el instanceof Element) || el.id?.startsWith('octo-')) return;
       const existing = el.getAttribute(ACCENT);
 
+      // Собственный текст элемента (без потомков). Трек переключателя текста не
+      // содержит, а пункты меню скорости («0.75x», «1.25x»…) — содержат.
+      let ownText = '';
+      for (const child of el.childNodes) {
+        if (child.nodeType === 3) ownText += child.textContent;
+      }
+      ownText = ownText.trim();
+      // Пункты и кнопка скорости TikTok красятся сайтом на :hover и у выбранного
+      // значения. Акцент для них «залипал»: пометка switch/badge ставилась по
+      // красному фону под курсором и больше не снималась, и в меню подсвечивалось
+      // сразу несколько скоростей. Подсветку выбранной скорости оставляем сайту.
+      if (/^\\d+(?:[.,]\\d+)?\\s*[x×]$/i.test(ownText)) {
+        if (existing) accentWrites.del.add(el);
+        return;
+      }
+
       if (existing === 'badge' || existing === 'progress') return;
       if (existing === 'primary') {
         if (
@@ -5070,8 +5086,13 @@ function syncScript(dark = true, amoled = false) {
         const elRect = el.getBoundingClientRect();
         const isPillSize =
           elRect.width >= 24 && elRect.width <= 64 && elRect.height >= 12 && elRect.height <= 32;
-        const isSwitchControl = isSwitchMatch || (inAutoScroll && isPillSize);
-        const isPillInPlayer = !isSwitchControl && inPlayerCtrl && isPillSize;
+        const isSwitchControl = isSwitchMatch || (inAutoScroll && isPillSize && !ownText);
+        const isPillInPlayer = !isSwitchControl && inPlayerCtrl && isPillSize && !ownText;
+        if (!isSwitchControl && !isPillInPlayer && (existing === 'switch' || existing === 'switch-off')) {
+          // Устаревшая пометка с текстового пункта (см. выше) — снимаем.
+          accentWrites.del.add(el);
+          return;
+        }
 
         if (isSwitchControl || isPillInPlayer) {
           const checkedHost = el.closest('[aria-checked], [data-checked]');
