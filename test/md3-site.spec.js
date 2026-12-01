@@ -2596,10 +2596,17 @@ test('MD3 аудит: палитра, подгруппы, узкий рельс 
     await page.evaluate(() => window.octo.cmd('chat'));
 
     // 4. Палитра команд: hover != active, нет прямоугольного outline, aria-activedescendant, светлая тема.
-    await page.evaluate(() => window.octo.cmd('themeMode', 'light'));
-    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.evaluate(() => window.octo.cmd('palette'));
     await expect(page.locator('#palette')).toBeVisible();
+    await page.evaluate(() => {
+      const palette =
+        window.octo.themePalettes.find((item) => item.id === 'octo-lavender') ||
+        window.octo.themePalettes[0];
+      if (palette?.light) {
+        window.octoTheme.apply({ dark: false, palette: palette.id, tokens: palette.light });
+      }
+    });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await page.locator('#paletteInput').focus();
     const hoveredItem = page.locator('#paletteList .palette-item').nth(6);
     const box = await hoveredItem.boundingBox();
