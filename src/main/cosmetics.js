@@ -1518,7 +1518,6 @@ async function syncThemeCookies(ses, enabled) {
  */
 async function prepareTheme(ses) {
   const dark = isEnabled('dark-theme');
-  lastAppliedDark = dark;
   await syncThemeCookies(ses, dark);
 }
 
@@ -1837,7 +1836,6 @@ let timer = null;
 let scriptTimer = null;
 let onChange = null;
 let eco = false;
-let lastAppliedDark = null;
 
 function settings() {
   const value = readState().cosmetics;
@@ -2109,28 +2107,21 @@ function schedule(delay = 300) {
   }, delay);
 }
 
-function applyThemeMode(mode, { reload = true } = {}) {
+function applyThemeMode(mode) {
   const nextMode = normalizeThemeMode(mode);
-  const prevDark = lastAppliedDark === null ? isEnabled('dark-theme') : lastAppliedDark;
   try {
     nativeTheme.themeSource = nextMode;
   } catch {
     /* в раннем тесте nativeTheme может быть недоступен */
   }
-  const nextDark =
-    nextMode === 'system' ? Boolean(nativeTheme.shouldUseDarkColors) : nextMode === 'dark';
-  lastAppliedDark = nextDark;
-
-  logger.info('cosmetics', 'applyThemeMode', {
-    mode: nextMode,
-    prevDark,
-    nextDark,
-    reload: Boolean(reload && nextDark !== prevDark),
-  });
 
   ctx.themeMode = nextMode;
   writeState({ themeMode: nextMode });
   broadcastTheme();
+  logger.info('cosmetics', 'applyThemeMode', {
+    mode: nextMode,
+    dark: Boolean(ctx.themeDark),
+  });
   pushState();
   if (onChange) onChange();
   return nextMode;
@@ -2213,7 +2204,6 @@ function applyThemeRainbow(patch) {
 function initThemeListener() {
   try {
     nativeTheme.themeSource = getThemeMode();
-    lastAppliedDark = isEnabled('dark-theme');
     setCosmeticsState(effectiveSettings());
     syncThemeContext();
     nativeTheme.on('updated', () => {
@@ -2299,7 +2289,6 @@ if (ctx.themeRandomOnStart) {
 }
 ctx.themeCustom = getThemeCustom();
 ctx.themeRainbow = getThemeRainbow();
-lastAppliedDark = isEnabled('dark-theme');
 setCosmeticsState(effectiveSettings());
 autoTheme.setMd3Enabled(isEnabled('md3-design'));
 syncThemeContext();

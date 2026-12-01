@@ -119,7 +119,8 @@ test('тёмная тема: cookie для всех поддоменов и auto
       .toBe(true);
     await expect.poll(async () => brightness(await sample())).toBeLessThan(80);
 
-    // Системная тема: смена системного флага (updated) обновляет cookie и auto-dark с перезагрузкой.
+    // Системная тема оболочки: смена системного флага (updated) переключает тему оболочки,
+    // не затрагивая настройку и cookie сайта («Тёмная тема везде» независима).
     await app.evaluate(({ nativeTheme, app: electronApp }) => {
       const cosmetics = process.mainModule.require(
         `${electronApp.getAppPath()}/src/main/cosmetics.js`,
@@ -145,16 +146,41 @@ test('тёмная тема: cookie для всех поддоменов и auto
 
     await app.evaluate(() => globalThis.__setOsDark(false));
     await expect
-      .poll(() => app.evaluate(() => globalThis.__themeReloads))
-      .toBeGreaterThanOrEqual(1);
-    await expect.poll(async () => (await cookies()).length).toBe(0);
-    await expect.poll(async () => brightness(await sample())).toBeGreaterThan(220);
+      .poll(() =>
+        app.evaluate(({ app: electronApp }) => {
+          const cosmetics = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/cosmetics.js`,
+          );
+          const { ctx } = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/app-context.js`,
+          );
+          return { dark: ctx.themeDark, isDark: cosmetics.getThemePayload().dark };
+        }),
+      )
+      .toEqual({ dark: false, isDark: false });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe('light');
+    expect(await app.evaluate(() => globalThis.__themeReloads)).toBe(0);
+    expect((await cookies()).some((cookie) => cookie.value === 'dark')).toBe(true);
 
     await app.evaluate(() => globalThis.__setOsDark(true));
     await expect
-      .poll(async () => (await cookies()).some((cookie) => cookie.value === 'dark'))
-      .toBe(true);
-    await expect.poll(async () => brightness(await sample())).toBeLessThan(80);
+      .poll(() =>
+        app.evaluate(({ app: electronApp }) => {
+          const cosmetics = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/cosmetics.js`,
+          );
+          const { ctx } = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/app-context.js`,
+          );
+          return { dark: ctx.themeDark, isDark: cosmetics.getThemePayload().dark };
+        }),
+      )
+      .toEqual({ dark: true, isDark: true });
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.dataset.theme))
+      .toBe('dark');
   } finally {
     if (app) await app.close();
     await new Promise((resolve) => server.close(resolve));

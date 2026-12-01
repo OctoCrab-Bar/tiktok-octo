@@ -1920,7 +1920,6 @@
     let latestMap = window.octo.uiCustom || {};
     let observer = null;
     let rafId = 0;
-    let observer = null;
     let applying = false;
     const runApply = () => {
       if (applying) return;

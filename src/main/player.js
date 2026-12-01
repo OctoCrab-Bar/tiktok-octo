@@ -1614,17 +1614,7 @@ function halt() {
   const wc = contents();
   if (!wc) return;
   evalInPage(wc, [
-    `(window.__octoPlayer && window.__octoPlayer.halt()) || document.querySelectorAll('video, audio').forEach((media) => media.pause())`,
-  ]);
-}
-
-/** Пауза при потере фокуса/сворачивании — только если включено. */
-/** Принудительно остановить видео (например, при срабатывании таймера сна). */
-function halt() {
-  const wc = contents();
-  if (!wc) return;
-  evalInPage(wc, [
-    `if (window.__octoPlayer && window.__octoPlayer.halt) { window.__octoPlayer.halt(); } else { window.__octoSleepHaltedUntil = Date.now() + 12000; document.querySelectorAll('video').forEach((v) => { try { v.pause(); } catch {} }); }`,
+    `if (window.__octoPlayer && window.__octoPlayer.halt) { window.__octoPlayer.halt(); } else { window.__octoSleepHaltedUntil = Date.now() + 12000; document.querySelectorAll('video, audio').forEach((media) => { try { media.pause(); } catch {} }); }`,
   ]);
 }
 
@@ -1636,6 +1626,7 @@ function unhalt() {
   ]);
 }
 
+/** Пауза при потере фокуса/сворачивании — только если включено. */
 function pauseForBackground() {
   if (!ctx.player.pauseOnBlur) return;
   const wc = contents();
