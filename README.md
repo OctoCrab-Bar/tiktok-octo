@@ -5,7 +5,7 @@
 <div align="center">
   <a href="https://github.com/octomood/tiktok-octo/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/octomood/tiktok-octo/ci.yml?style=flat&labelColor=211d30&label=ci" /></a>
   <a href="https://github.com/octomood/tiktok-octo/releases"><img alt="Release" src="https://img.shields.io/github/v/release/octomood/tiktok-octo?style=flat&color=d0bcff&labelColor=211d30&label=release" /></a>
-  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-8c84a9?style=flat&labelColor=211d30" /></a>
+  <a href="LICENSE"><img alt="License: GPL-3.0-only" src="https://img.shields.io/badge/license-GPL--3.0--only-8c84a9?style=flat&labelColor=211d30" /></a>
   <img alt="Design: MD3 Expressive" src="https://img.shields.io/badge/design-MD3%20Expressive-c5bddb?style=flat&labelColor=211d30" />
   <img alt="Electron" src="https://img.shields.io/badge/electron-45-564e70?style=flat&labelColor=211d30" />
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-linux%20%7C%20windows%20%7C%20macos-ddd2e0?style=flat&labelColor=211d30" />
@@ -604,7 +604,7 @@ Small things that took actual work:
 
 ## Legal
 
-The app's code is MIT-licensed. TikTok, its logos and its content belong to
+The app's code is licensed under GPL-3.0-only. TikTok, its logos and its content belong to
 TikTok Ltd. This project is not affiliated with TikTok, does not parse private
 endpoints, spoof signatures or bypass technical protections. Region presets only
 align browser locale, timezone and geolocation; the optional proxy routes traffic

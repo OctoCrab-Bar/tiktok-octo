@@ -9,7 +9,7 @@
     "name": "octo",
     "url": "https://github.com/octomood"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/shelf",
   "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/shelf",
   "main": "index.js",

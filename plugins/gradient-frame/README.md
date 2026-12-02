@@ -83,4 +83,4 @@ OCTO_PLUGIN_DEV_DIR=$PWD/plugins npm start
 
 ## Лицензия
 
-MIT.
+GPL-3.0-only.

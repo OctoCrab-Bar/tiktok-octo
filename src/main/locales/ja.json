@@ -1612,7 +1612,7 @@
   "TikTok не загрузился. Проверьте интернет или прокси и попробуйте снова.": "TikTok を読み込めませんでした。インターネットまたはプロキシを確認して、もう一度お試しください。",
   "TikTok Octo — независимый клиент, сделанный пользователями. Он не связан с TikTok Ltd., ByteDance и их продуктами, не одобрен ими и не использует приватные API, обход подписей или scraping cookies.": "TikTok Octo はユーザーによって作られた独立系クライアントです。TikTok Ltd.、ByteDance およびその製品とは提携・承認・関係がなく、非公開 API、署名の回避、Cookie のスクレイピングを使用しません。",
   "TikTok Octo — неофициальный клиент": "TikTok Octo は非公式クライアントです",
-  "TikTok Octo — MIT": "TikTok Octo - MIT",
+  "TikTok Octo — GPL-3.0-only": "TikTok Octo - GPL-3.0-only",
   "ui.contextMenu.add: некорректный id": "ui.contextMenu.add: IDが不正です",
   "ui.contextMenu.add: нужен объект": "ui.contextMenu.add: オブジェクトが必要です",
   "ui.contextMenu.add: нужен run()": "ui.contextMenu.add: run()が必要です",

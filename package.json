@@ -9,7 +9,7 @@
     "name": "octo",
     "email": "octo@users.noreply.github.com"
   },
-  "license": "MIT",
+  "license": "GPL-3.0-only",
   "private": true,
   "repository": {
     "type": "git",

@@ -1612,7 +1612,7 @@
   "TikTok не загрузился. Проверьте интернет или прокси и попробуйте снова.": "TikTok을 불러오지 못했습니다. 인터넷이나 프록시를 확인한 뒤 다시 시도하세요.",
   "TikTok Octo — независимый клиент, сделанный пользователями. Он не связан с TikTok Ltd., ByteDance и их продуктами, не одобрен ими и не использует приватные API, обход подписей или scraping cookies.": "TikTok Octo는 사용자가 만든 독립 클라이언트입니다. TikTok Ltd., ByteDance 및 그 제품과 제휴, 보증, 연결되어 있지 않으며 비공개 API, 서명 우회, 쿠키 스크래핑을 사용하지 않습니다.",
   "TikTok Octo — неофициальный клиент": "TikTok Octo는 비공식 클라이언트입니다",
-  "TikTok Octo — MIT": "TikTok Octo - MIT",
+  "TikTok Octo — GPL-3.0-only": "TikTok Octo - GPL-3.0-only",
   "ui.contextMenu.add: некорректный id": "ui.contextMenu.add: 잘못된 ID",
   "ui.contextMenu.add: нужен объект": "ui.contextMenu.add: 객체가 필요합니다",
   "ui.contextMenu.add: нужен run()": "ui.contextMenu.add: run()이 필요합니다",

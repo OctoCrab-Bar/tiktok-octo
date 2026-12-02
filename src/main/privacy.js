@@ -395,7 +395,7 @@ function licensesText() {
   }
 
   const lines = [
-    'TikTok Octo — MIT',
+    'TikTok Octo — GPL-3.0-only',
     'Electron — MIT',
     'Chromium — BSD-3-Clause и другие открытые лицензии',
     '',

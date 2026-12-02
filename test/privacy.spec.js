@@ -173,7 +173,7 @@ test('приватность: локальные данные, удаление,
       'файл лицензий',
     );
     const licenses = fs.readFileSync(licensesFile, 'utf8');
-    expect(licenses).toContain('TikTok Octo — MIT');
+    expect(licenses).toContain('TikTok Octo — GPL-3.0-only');
     expect(licenses).toContain('acorn');
     expect(licenses).toContain('MIT');
 

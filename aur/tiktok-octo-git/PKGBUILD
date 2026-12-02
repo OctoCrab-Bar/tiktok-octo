@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc='Неофициальный десктоп-клиент TikTok: официальный сайт в нативной оболочке Electron'
 arch=('x86_64')
 url='https://github.com/octomood/tiktok-octo'
-license=('MIT')
+license=('GPL-3.0-only')
 depends=(
   'alsa-lib'
   'gtk3'

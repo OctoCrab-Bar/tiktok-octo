@@ -413,7 +413,7 @@ function layout({ title, description, body, headings, active, output }) {
         </article>
         <footer class="page-foot">
           <span>TikTok Octo · ${isRules ? 'правила каталога' : 'руководство разработчика'}</span>
-          <span><a href="https://github.com/octomood/tiktok-octo">Исходный код</a> · MIT</span>
+          <span><a href="https://github.com/octomood/tiktok-octo">Исходный код</a> · GPL-3.0-only</span>
         </footer>
       </main>
     </div>
