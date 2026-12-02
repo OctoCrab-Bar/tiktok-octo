@@ -55,6 +55,7 @@ const PAGE_WORLD_CSP = [
 const READY_FLAG = '__octoPageWorldReady';
 const PAGE_RUN_RESULT_BYTES = 256 * 1024;
 const ACK_TIMEOUT_MS = 3000;
+const STARTUP_ACK_TIMEOUT_MS = 8000;
 
 /**
  * Замки внутри мира плагина. Функция сериализуется в мир, поэтому не должна
@@ -654,9 +655,22 @@ function listen() {
     const waiter = pending.get(token);
     if (!waiter || waiter.sender !== event.sender) return;
     pending.delete(token);
-    clearTimeout(waiter.timer);
+    waiter.cleanup();
     if (ok === true) markConfigured(event.processId, [waiter.worldId]);
     waiter.resolve(ok === true);
+  });
+  ipcMain.on('octo:plugin-worlds-ready', (event, worldIds) => {
+    if (!Array.isArray(worldIds)) return;
+    const ready = new Set(worldIds.filter((id) => Number.isInteger(id)));
+    if (!ready.size) return;
+    markConfigured(event.processId, [...ready]);
+    for (const [token, waiter] of pending.entries()) {
+      if (waiter.sender === event.sender && ready.has(waiter.worldId)) {
+        pending.delete(token);
+        waiter.cleanup();
+        waiter.resolve(true);
+      }
+    }
   });
 }
 
@@ -676,17 +690,45 @@ function registerWorld(worldId, pluginId) {
 function requestWorldPolicy(wc, worldId) {
   listen();
   return new Promise((resolve) => {
+    let initializing = false;
+    try {
+      initializing = !wc.getURL() || wc.isLoading();
+    } catch {
+      initializing = false;
+    }
+    const timeoutMs = initializing ? STARTUP_ACK_TIMEOUT_MS : ACK_TIMEOUT_MS;
     const token = crypto.randomUUID();
+    let onDomReady = null;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (onDomReady && wc && !wc.isDestroyed()) {
+        wc.removeListener('dom-ready', onDomReady);
+      }
+      onDomReady = null;
+    };
     const timer = setTimeout(() => {
       pending.delete(token);
+      cleanup();
       resolve(false);
-    }, ACK_TIMEOUT_MS);
-    pending.set(token, { sender: wc, worldId, resolve, timer });
+    }, timeoutMs);
+    pending.set(token, { sender: wc, worldId, resolve, cleanup });
+    if (initializing && wc && !wc.isDestroyed()) {
+      onDomReady = () => {
+        onDomReady = null;
+        if (!pending.has(token) || wc.isDestroyed()) return;
+        try {
+          wc.send('octo:plugin-world', { token, ...worldInfo(worldId) });
+        } catch {
+          /* страница уже закрывается */
+        }
+      };
+      wc.once('dom-ready', onDomReady);
+    }
     try {
       wc.send('octo:plugin-world', { token, ...worldInfo(worldId) });
     } catch {
       pending.delete(token);
-      clearTimeout(timer);
+      cleanup();
       resolve(false);
     }
   });

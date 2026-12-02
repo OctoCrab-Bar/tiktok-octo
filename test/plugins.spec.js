@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
@@ -360,6 +361,233 @@ test('обновление файлом показывает смену изда
     expect(await installPending).toMatchObject({ cancelled: true });
   } finally {
     if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('установленные плагины сохраняют кнопки и стили после перезапуска при медленной загрузке страницы', async () => {
+  test.setTimeout(120_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-plugin-restart-'));
+
+  const makeZipFile = (filename, manifest, code) => {
+    const file = path.join(userData, filename);
+    fs.writeFileSync(
+      file,
+      createZip(
+        new Map([
+          ['plugin.json', JSON.stringify(manifest)],
+          ['index.js', code],
+        ]),
+      ),
+    );
+    return file;
+  };
+
+  const alphaZip = makeZipFile(
+    'alpha.octoplugin',
+    {
+      id: 'app.octo.alpha',
+      name: 'Alpha plugin',
+      version: '0.1.0',
+      apiVersion: 1,
+      minAppVersion: '0.5.0',
+      description: 'Плагин с CSS, watch и page.run в onActivate',
+      author: { name: 'octo' },
+      license: 'MIT',
+      main: 'index.js',
+      permissions: ['page:css', 'page:script'],
+    },
+    `'use strict';
+octo.onActivate(async () => {
+  await octo.page.setCSS('alpha-named', 'body { border-top: 3px solid rgb(12, 34, 56); }');
+  await octo.page.injectCSS('body { border-bottom: 4px solid rgb(65, 43, 21); }');
+  await octo.page.watch('alpha-watch', '#watch-target', () => {});
+  const title = await octo.page.run('return document.title;');
+  await octo.ui.panelRow({
+    id: 'alpha-row',
+    label: 'Кнопка Alpha',
+    run: () => octo.notify('alpha:' + title),
+  });
+  await octo.commands.add({
+    id: 'alpha-cmd',
+    title: 'Команда Alpha',
+    run: () => octo.notify('cmd-alpha'),
+  });
+});
+`,
+  );
+
+  const betaZip = makeZipFile(
+    'beta.octoplugin',
+    {
+      id: 'app.octo.beta',
+      name: 'Beta plugin',
+      version: '0.1.0',
+      apiVersion: 1,
+      minAppVersion: '0.5.0',
+      description: 'Плагин с однократной регистрацией в onPageReady',
+      author: { name: 'octo' },
+      license: 'MIT',
+      main: 'index.js',
+      permissions: ['page:script'],
+    },
+    `'use strict';
+let readyOnce = false;
+const seenUrls = [];
+octo.onPageReady(async ({ url }) => {
+  seenUrls.push(url);
+  await octo.storage.set('seenUrls', seenUrls);
+  if (readyOnce) return;
+  readyOnce = true;
+  await octo.ui.panelRow({
+    id: 'beta-row',
+    label: 'Кнопка Beta',
+    run: () => octo.notify('beta-ok'),
+  });
+});
+`,
+  );
+
+  let delayMs = 0;
+  const server = http.createServer((_request, response) => {
+    const send = () => {
+      response.writeHead(200, {
+        'content-type': 'text/html; charset=utf-8',
+        connection: 'close',
+      });
+      response.end(
+        '<!doctype html><html><head><title>Delayed Page</title></head><body><div id="watch-target">ok</div></body></html>',
+      );
+    };
+    if (delayMs > 0) setTimeout(send, delayMs);
+    else send();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const homeUrl = `http://127.0.0.1:${server.address().port}/@octo/video/1`;
+
+  const launchApp = async () => {
+    const instance = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: homeUrl,
+      },
+    });
+    await instance.firstWindow();
+    const page = await waitForWindow(
+      instance,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'полоса заголовка',
+    );
+    await page.waitForLoadState('load');
+    await expect(page.locator('#titlebar')).toBeVisible();
+    await expect
+      .poll(() =>
+        instance.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(
+            (w) => w.webContents.getURL().endsWith('/index.html') && w.isVisible(),
+          ),
+        ),
+      )
+      .toBe(true);
+    return { instance, page };
+  };
+
+  let app;
+  try {
+    // 1. Установка обоих плагинов в первом запуске.
+    const first = await launchApp();
+    app = first.instance;
+
+    for (const file of [alphaZip, betaZip]) {
+      await app.evaluate(({ dialog }, picked) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [picked] });
+      }, file);
+      const pending = first.page.evaluate(() => window.octoPlugins.action('installFile'));
+      await expect(first.page.locator('#appDialog')).toBeVisible();
+      await first.page.locator('#appDialogActions button', { hasText: 'Установить' }).click();
+      await expect(first.page.locator('#appDialog')).toBeHidden();
+      expect(await pending).toMatchObject({ ok: true });
+    }
+
+    await first.page.click('#btnPluginsActive');
+    await expect(first.page.locator('#pluginsPopover')).toBeVisible();
+    await expect(first.page.locator('#pluginsPopoverList')).toContainText('Кнопка Alpha');
+    await expect(first.page.locator('#pluginsPopoverList')).toContainText('Кнопка Beta');
+    await expect(first.page.locator('#pluginsPopoverList')).not.toContainText('Нет действий');
+
+    await app.close();
+    app = null;
+
+    // 2. Перезапуск с задержкой ответа страницы: плагины стартуют раньше коммита view.
+    delayMs = 600;
+    const second = await launchApp();
+    app = second.instance;
+
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === homeUrl,
+      'страница сайта',
+    );
+    await expect.poll(() => site.evaluate(() => document.title)).toBe('Delayed Page');
+
+    await second.page.click('#btnPluginsActive');
+    await expect(second.page.locator('#pluginsPopover')).toBeVisible();
+    const list = second.page.locator('#pluginsPopoverList');
+    await expect(list).toContainText('Alpha plugin');
+    await expect(list).toContainText('Beta plugin');
+    await expect(list).toContainText('Кнопка Alpha');
+    await expect(list).toContainText('Команда Alpha');
+    await expect(list).toContainText('Кнопка Beta');
+    await expect(list).not.toContainText('Нет действий');
+    await expect(list.locator('.is-error')).toHaveCount(0);
+
+    await list.locator('.active-plugin-action', { hasText: 'Кнопка Alpha' }).click();
+    await expect(second.page.locator('#pageTitle')).toContainText('alpha:Delayed Page');
+
+    await list.locator('.active-plugin-action', { hasText: 'Кнопка Beta' }).click();
+    await expect(second.page.locator('#pageTitle')).toContainText('beta-ok');
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const style = getComputedStyle(document.body);
+          return `${style.borderTopColor}|${style.borderBottomColor}`;
+        }),
+      )
+      .toBe('rgb(12, 34, 56)|rgb(65, 43, 21)');
+
+    await app.close();
+    app = null;
+
+    const savedState = JSON.parse(
+      fs.readFileSync(path.join(userData, 'plugins-state.json'), 'utf8'),
+    );
+    const seenUrls = savedState.plugins?.['app.octo.beta']?.storage?.seenUrls || [];
+    expect(seenUrls.length).toBeGreaterThanOrEqual(1);
+    expect(seenUrls.every((value) => typeof value === 'string' && value.length > 0)).toBe(true);
+
+    // 3. В безопасном режиме меню активных плагинов показывает причину вместо «Нет действий».
+    delayMs = 0;
+    fs.writeFileSync(
+      path.join(userData, 'resilience.json'),
+      JSON.stringify({ running: true, failures: 1, safeMode: false }),
+    );
+    const third = await launchApp();
+    app = third.instance;
+
+    await third.page.click('#btnPluginsActive');
+    await expect(third.page.locator('#pluginsPopover')).toBeVisible();
+    await expect(third.page.locator('#pluginsPopoverList')).toContainText(
+      'Безопасный режим: плагины и свой код отключены',
+    );
+    await expect(third.page.locator('#pluginsPopoverList')).not.toContainText('Нет действий');
+  } finally {
+    if (app) await app.close();
+    server.closeAllConnections?.();
+    server.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });

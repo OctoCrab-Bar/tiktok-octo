@@ -98,7 +98,7 @@ function init() {
 
   startMemoryGuard();
 
-  if (safeMode) {
+  if (safeMode && ctx.win && !ctx.win.isDestroyed()) {
     toast('Безопасный режим: плагины и свой код отключены');
   }
 }

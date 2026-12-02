@@ -110,6 +110,7 @@ function applyStartupActions(argv = process.argv, delayMs = 1200) {
 }
 
 let mediaKeysFailed = false;
+let safeModeNoticePending = false;
 
 function registerMediaKeys() {
   if (process.env.OCTO_E2E) return;
@@ -194,6 +195,7 @@ if (!gotLock) {
     }
 
     resilience.init();
+    safeModeNoticePending = resilience.isSafeMode();
     cosmetics.initThemeListener();
     app.setAppUserModelId('app.octo.tiktok');
     ctx.appimageInstalled = appimage.isInstalled();
@@ -306,6 +308,10 @@ if (!gotLock) {
       if (mediaKeysFailed) {
         mediaKeysFailed = false;
         toast('Медиа-клавиши недоступны в этой среде');
+      }
+      if (safeModeNoticePending) {
+        safeModeNoticePending = false;
+        toast('Безопасный режим: плагины и свой код отключены');
       }
     });
     ipcMain.on('octo:chrome-height', (event, height) => {

@@ -712,12 +712,16 @@ function applyPluginWorld(info) {
 
 try {
   const pluginWorlds = ipcRenderer.sendSync('octo:plugin-worlds');
+  const appliedWorlds = [];
   for (const info of Array.isArray(pluginWorlds) ? pluginWorlds : []) {
     try {
-      applyPluginWorld(info);
+      if (applyPluginWorld(info)) appliedWorlds.push(Number(info.worldId));
     } catch {
       /* main проверит мир перед запуском и попросит ещё раз */
     }
+  }
+  if (appliedWorlds.length > 0) {
+    ipcRenderer.send('octo:plugin-worlds-ready', appliedWorlds);
   }
 } catch {
   /* плагины ещё не запущены */

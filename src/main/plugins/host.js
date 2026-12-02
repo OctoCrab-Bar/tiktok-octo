@@ -355,9 +355,40 @@ async function removeCss(entry) {
   await Promise.all(keys.map((key) => wc.removeInsertedCSS(key).catch(() => {})));
 }
 
+function hasCommittedPage(wc) {
+  if (!wc || wc.isDestroyed()) return false;
+  try {
+    return Boolean(wc.getURL());
+  } catch {
+    return false;
+  }
+}
+
+function waitForCommittedPage(wc, timeoutMs = 8000) {
+  if (hasCommittedPage(wc)) return Promise.resolve(true);
+  if (!wc || wc.isDestroyed()) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!wc.isDestroyed()) {
+        wc.removeListener('dom-ready', done);
+        wc.removeListener('destroyed', done);
+      }
+      resolve(hasCommittedPage(wc));
+    };
+    const timer = setTimeout(done, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    wc.once('dom-ready', done);
+    wc.once('destroyed', done);
+  });
+}
+
 async function applyCss(entry, css) {
   const wc = ctx.view?.webContents;
-  if (!wc || wc.isDestroyed()) return false;
+  if (!hasCommittedPage(wc)) return false;
   try {
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
     entry.cssKeys.push(key);
@@ -369,19 +400,28 @@ async function applyCss(entry, css) {
 
 async function applyNamedCss(entry, id, css) {
   const wc = ctx.view?.webContents;
-  if (!wc || wc.isDestroyed()) return false;
   const existing = entry.namedCss.get(id);
-  if (existing && existing.keys.length) {
+  if (existing && existing.keys.length && wc && !wc.isDestroyed()) {
     await Promise.all(
       existing.keys.splice(0).map((key) => wc.removeInsertedCSS(key).catch(() => {})),
     );
   }
+  entry.namedCss.set(id, { css, keys: [] });
+  if (!hasCommittedPage(wc)) {
+    logger.debug('plugin', 'named CSS queued until page ready', { id: entry.id, cssId: id });
+    return true;
+  }
   try {
     const key = await wc.insertCSS(css, { cssOrigin: 'user' });
-    entry.namedCss.set(id, { css, keys: [key] });
+    const current = entry.namedCss.get(id);
+    if (current && current.css === css && !entry.deactivating) {
+      current.keys = [key];
+    } else {
+      wc.removeInsertedCSS(key).catch(() => {});
+    }
     return true;
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -404,15 +444,20 @@ function totalCssBytes(entry) {
 
 async function reapplyCss(entry) {
   await removeCss(entry);
+  const wc = ctx.view?.webContents;
+  if (!hasCommittedPage(wc)) return;
   for (const css of entry.cssBlocks) {
     await applyCss(entry, css);
   }
   for (const [id, item] of entry.namedCss.entries()) {
-    const wc = ctx.view?.webContents;
-    if (!wc || wc.isDestroyed()) break;
+    if (!hasCommittedPage(wc)) break;
     try {
       const key = await wc.insertCSS(item.css, { cssOrigin: 'user' });
-      item.keys = [key];
+      if (entry.namedCss.get(id)?.css === item.css && !entry.deactivating) {
+        item.keys = [key];
+      } else {
+        wc.removeInsertedCSS(key).catch(() => {});
+      }
     } catch {
       /* страница ушла */
     }
@@ -486,6 +531,8 @@ async function load(record) {
     dirtySecrets: new Map(),
     lastErrorDirty: false,
     unloading: null,
+    cancelPendingPageReady: null,
+    readyFallbackTimer: null,
   };
   registerWorld(entry.worldId, record.id);
 
@@ -577,6 +624,22 @@ async function load(record) {
     return false;
   }
 
+  if (!entry.ready && !entry.error && !entry.deactivating) {
+    entry.readyFallbackTimer = setTimeout(() => {
+      entry.readyFallbackTimer = null;
+      if (
+        hostWindows.get(record.id) === entry &&
+        !entry.ready &&
+        !entry.error &&
+        !entry.deactivating
+      ) {
+        logger.warn('plugin', 'ready fallback triggered', { id: record.id });
+        markReady(entry);
+      }
+    }, 2000);
+    if (typeof entry.readyFallbackTimer.unref === 'function') entry.readyFallbackTimer.unref();
+  }
+
   return true;
 }
 
@@ -591,6 +654,15 @@ async function performUnload(id) {
   const task = (async () => {
     entry.active = false;
     entry.deactivating = true;
+    if (entry.readyFallbackTimer) {
+      clearTimeout(entry.readyFallbackTimer);
+      entry.readyFallbackTimer = null;
+    }
+    if (entry.cancelPendingPageReady) {
+      const cancel = entry.cancelPendingPageReady;
+      entry.cancelPendingPageReady = null;
+      cancel();
+    }
     entry.watchers.clear();
     syncWatchTimer();
     try {
@@ -668,7 +740,7 @@ function syncWatchTimer() {
 async function pollWatchersFor(entry) {
   if (!entry || !entry.active || !entry.watchers.size) return;
   const wc = ctx.view?.webContents;
-  if (!wc || wc.isDestroyed()) return;
+  if (!hasCommittedPage(wc)) return;
   const specs = [...entry.watchers.entries()].map(([id, item]) => ({
     id,
     selector: item.selector,
@@ -779,17 +851,32 @@ function openPluginDialog(entry, kind, spec) {
 }
 
 function markReady(entry) {
-  if (entry.ready || entry.error) return;
+  if (entry.ready || entry.error || entry.deactivating) return;
+  if (entry.readyFallbackTimer) {
+    clearTimeout(entry.readyFallbackTimer);
+    entry.readyFallbackTimer = null;
+  }
   entry.ready = true;
   entry.active = true;
+  logger.info('plugin', 'host ready', {
+    id: entry.id,
+    commands: entry.commands.size,
+    rows: entry.panelRows.size,
+  });
   send(entry, 'activate');
   notifyChange();
 
   const wc = ctx.view?.webContents;
-  if (!wc || wc.isDestroyed()) return;
+  if (!hasCommittedPage(wc)) return;
 
   const announce = () => {
-    if (entry.error || !entry.active || wc.isDestroyed()) return;
+    if (entry.cancelPendingPageReady) {
+      const cancel = entry.cancelPendingPageReady;
+      entry.cancelPendingPageReady = null;
+      cancel();
+    }
+    if (entry.error || !entry.active || !hasCommittedPage(wc)) return;
+    reapplyCss(entry);
     send(entry, 'page-ready', { url: wc.getURL(), title: wc.getTitle() });
   };
 
@@ -801,7 +888,11 @@ function markReady(entry) {
   // Плагин мог загрузиться уже после dom-ready, когда страница ещё
   // догружается. Ждём did-stop-loading: иначе onPageReady терялся и,
   // например, hello-плагин не ставил свой маркер.
-  wc.once('did-stop-loading', announce);
+  const onStop = () => announce();
+  entry.cancelPendingPageReady = () => {
+    if (!wc.isDestroyed()) wc.removeListener('did-stop-loading', onStop);
+  };
+  wc.once('did-stop-loading', onStop);
 }
 
 function rateLimited(entry, bucket, limit, windowMs) {
@@ -1064,7 +1155,9 @@ async function handleApi(entry, method, payload) {
       const id = typeof payload?.id === 'string' ? payload.id : '';
       const title = typeof payload?.title === 'string' ? payload.title.trim().slice(0, 80) : '';
       if (!LOCAL_ID_RE.test(id) || !title) return hostForbidden('Некорректная команда');
-      if (entry.commands.size >= LIMITS.maxCommands) return hostForbidden('Слишком много команд');
+      if (!entry.commands.has(id) && entry.commands.size >= LIMITS.maxCommands) {
+        return hostForbidden('Слишком много команд');
+      }
       entry.commands.set(id, {
         id,
         title,
@@ -1434,7 +1527,8 @@ async function handleApi(entry, method, payload) {
       if (rateLimited(entry, 'cssCalls', 30, 60_000)) {
         return hostForbidden('Слишком много изменений CSS');
       }
-      if (!(await pageContents(entry))) return hostForbidden('Страница ещё не готова');
+      const wc = await pageContents(entry);
+      if (!wc) return hostForbidden('Страница ещё не готова');
       const css = typeof payload?.css === 'string' ? payload.css : '';
       const validation = validateCss(css);
       if (!validation.ok) return hostForbidden(validation.error);
@@ -1443,8 +1537,11 @@ async function handleApi(entry, method, payload) {
       }
       entry.cssBlocks.push(css);
       if (entry.cssBlocks.length > 32) entry.cssBlocks.shift();
-      const applied = await applyCss(entry, css);
-      if (!applied) return hostForbidden('Не удалось применить CSS');
+      if (hasCommittedPage(wc)) {
+        await applyCss(entry, css);
+      } else {
+        logger.debug('plugin', 'CSS queued until page ready', { id: entry.id });
+      }
       return { ok: true };
     }
 
@@ -1468,8 +1565,7 @@ async function handleApi(entry, method, payload) {
       if (totalCssBytes(entry) - prevLen + css.length > LIMITS.cssBytes * 2) {
         return hostForbidden('Слишком много CSS для одного плагина');
       }
-      const applied = await applyNamedCss(entry, id, css);
-      if (!applied) return hostForbidden('Не удалось применить CSS');
+      await applyNamedCss(entry, id, css);
       return { ok: true };
     }
 
@@ -1492,6 +1588,9 @@ async function handleApi(entry, method, payload) {
       }
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
+      if (!hasCommittedPage(wc) && !(await waitForCommittedPage(wc))) {
+        return hostForbidden('Страница ещё не готова');
+      }
       if (!(await prepareWorld(wc, entry.worldId))) {
         return hostForbidden('Не удалось включить защиту изолированного мира страницы');
       }
@@ -1569,15 +1668,28 @@ async function handleApi(entry, method, payload) {
       }
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
-      if (!(await prepareWorld(wc, entry.worldId))) {
-        return hostForbidden('Не удалось включить защиту изолированного мира страницы');
-      }
-      try {
-        await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
-          { code: `document.querySelector(${JSON.stringify(selector)}); true;` },
-        ]);
-      } catch {
-        return hostForbidden('Некорректный CSS-селектор');
+      if (hasCommittedPage(wc)) {
+        if (!(await prepareWorld(wc, entry.worldId))) {
+          return hostForbidden('Не удалось включить защиту изолированного мира страницы');
+        }
+        try {
+          await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
+            { code: `document.querySelector(${JSON.stringify(selector)}); true;` },
+          ]);
+        } catch {
+          return hostForbidden('Некорректный CSS-селектор');
+        }
+      } else {
+        if (!entry.wc || entry.wc.isDestroyed()) {
+          return hostForbidden('Некорректный CSS-селектор');
+        }
+        try {
+          await entry.wc.executeJavaScript(
+            `document.querySelector(${JSON.stringify(selector)}); true;`,
+          );
+        } catch {
+          return hostForbidden('Некорректный CSS-селектор');
+        }
       }
       entry.watchers.set(id, { selector, lastHash: '' });
       syncWatchTimer();
@@ -1603,6 +1715,9 @@ async function handleApi(entry, method, payload) {
       }
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
+      if (!hasCommittedPage(wc) && !(await waitForCommittedPage(wc))) {
+        return hostForbidden('Страница ещё не готова');
+      }
       const code = typeof payload?.code === 'string' ? payload.code : '';
       if (!code.trim()) return hostForbidden('Пустой скрипт');
       const scan = scanPageScript(code);
@@ -1971,6 +2086,11 @@ function onPlaybackChange() {
 function onPageReady(info) {
   for (const entry of hostWindows.values()) {
     if (!entry.active) continue;
+    if (entry.cancelPendingPageReady) {
+      const cancel = entry.cancelPendingPageReady;
+      entry.cancelPendingPageReady = null;
+      cancel();
+    }
     reapplyCss(entry);
     send(entry, 'page-ready', info);
     if (entry.watchers.size > 0) pollWatchersFor(entry).catch(() => {});

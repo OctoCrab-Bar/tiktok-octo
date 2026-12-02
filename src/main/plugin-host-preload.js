@@ -32,6 +32,7 @@ if (!init || !init.ok) {
 }
 
 let settings = { ...(init.settings || {}) };
+let activated = false;
 const activateHandlers = [];
 const deactivateHandlers = [];
 const pageReadyHandlers = [];
@@ -190,6 +191,7 @@ ipcRenderer.on('octo:plugin-event', (_event, message) => {
   if (!message || typeof message !== 'object') return;
   switch (message.type) {
     case 'activate':
+      activated = true;
       runAll(activateHandlers);
       break;
     case 'deactivate':
@@ -265,9 +267,13 @@ ipcRenderer.on('octo:plugin-event', (_event, message) => {
   }
 });
 
-window.addEventListener('load', () => {
-  ipcRenderer.invoke('octo:plugin-api', 'ready').catch(reportError);
-});
+window.addEventListener(
+  'load',
+  () => {
+    ipcRenderer.invoke('octo:plugin-api', 'ready').catch(reportError);
+  },
+  { once: true },
+);
 
 window.addEventListener('error', (event) => {
   reportError(event.error || event.message || 'Неизвестная ошибка плагина', { fatal: true });
@@ -288,7 +294,9 @@ const api = {
   }),
   app: Object.freeze({ ...init.app }),
   onActivate(callback) {
-    return register(activateHandlers, callback);
+    const off = register(activateHandlers, callback);
+    if (activated && typeof callback === 'function') runHandler(callback);
+    return off;
   },
   onDeactivate(callback) {
     return register(deactivateHandlers, callback);

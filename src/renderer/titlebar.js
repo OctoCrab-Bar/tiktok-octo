@@ -1912,6 +1912,7 @@ let activePluginsSignature = '';
  */
 function renderActivePlugins(summary) {
   const plugins = summary || state.plugins || {};
+  const safeMode = state.safeMode === true;
   const items = (Array.isArray(plugins.items) ? plugins.items : []).filter((item) => item.enabled);
   const rows = Array.isArray(plugins.rows) ? plugins.rows : [];
   const commands = Array.isArray(plugins.commands) ? plugins.commands : [];
@@ -1919,7 +1920,7 @@ function renderActivePlugins(summary) {
   el.pluginsPopoverCount.textContent = items.length ? String(items.length) : '';
   el.pluginsPopoverEmpty.hidden = items.length > 0;
 
-  const signature = `${items
+  const signature = `${safeMode ? 'safe' : 'ok'}#${items
     .map((item) => `${item.id}:${item.version}:${item.error}`)
     .join('|')}#${rows.map((row) => `${row.id}:${row.label}:${row.pluginId}`).join('|')}#${commands
     .map((command) => `${command.id}:${command.title}:${command.pluginId}`)
@@ -1970,7 +1971,9 @@ function renderActivePlugins(summary) {
     if (!actions.length) {
       const empty = document.createElement('p');
       empty.className = 'active-plugin-empty';
-      empty.textContent = 'Нет действий';
+      empty.textContent = safeMode
+        ? 'Безопасный режим: плагины и свой код отключены'
+        : 'Нет действий';
       card.append(empty);
     }
 

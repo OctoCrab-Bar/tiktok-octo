@@ -704,9 +704,12 @@ async function loadRecord(record, { silent = false } = {}) {
   if (!loaded) {
     record.lastError = record.lastError || 'Не удалось запустить плагин';
     if (!record.dev) state.patch(record.id, { lastError: record.lastError });
-  } else if (!host.getHost(record.id)?.error) {
-    record.lastError = '';
-    if (!record.dev) state.patch(record.id, { lastError: '' });
+  } else {
+    const running = host.getHost(record.id);
+    if (running && !running.error) {
+      record.lastError = '';
+      if (!record.dev) state.patch(record.id, { lastError: '' });
+    }
   }
   return loaded;
 }
@@ -1159,32 +1162,39 @@ async function refreshCatalog({ silent = false, force = true } = {}) {
 
 async function loadInstalled() {
   for (const record of state.list()) {
-    if (record.dev || record.source === 'dev') {
-      state.remove(record.id);
-      continue;
+    try {
+      if (record.dev || record.source === 'dev') {
+        state.remove(record.id);
+        continue;
+      }
+      const integrity = installer.verifyInstalled(record);
+      if (!integrity.ok) {
+        record.tampered = integrity.reason === 'tampered';
+        record.lastError = integrity.error;
+        record.enabled = false;
+        state.set(record);
+        continue;
+      }
+      const manifest = installer.manifestFor(record);
+      if (!manifest) {
+        record.lastError = 'Манифест плагина не читается';
+        record.enabled = false;
+        state.set(record);
+        continue;
+      }
+      record.manifest = manifest;
+      if (!isCompatible(manifest, app.getVersion())) {
+        record.lastError = `Нужен TikTok Octo ${manifest.minAppVersion} или новее`;
+        state.set(record);
+        continue;
+      }
+      if (record.enabled === true) await loadRecord(record, { silent: true });
+    } catch (err) {
+      logger.error('plugins', 'loadInstalled record failed', {
+        id: record?.id,
+        err: err?.message,
+      });
     }
-    const integrity = installer.verifyInstalled(record);
-    if (!integrity.ok) {
-      record.tampered = integrity.reason === 'tampered';
-      record.lastError = integrity.error;
-      record.enabled = false;
-      state.set(record);
-      continue;
-    }
-    const manifest = installer.manifestFor(record);
-    if (!manifest) {
-      record.lastError = 'Манифест плагина не читается';
-      record.enabled = false;
-      state.set(record);
-      continue;
-    }
-    record.manifest = manifest;
-    if (!isCompatible(manifest, app.getVersion())) {
-      record.lastError = `Нужен TikTok Octo ${manifest.minAppVersion} или новее`;
-      state.set(record);
-      continue;
-    }
-    if (record.enabled === true) await loadRecord(record, { silent: true });
   }
 }
 
