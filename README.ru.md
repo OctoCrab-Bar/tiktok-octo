@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/banner.png?v=2" width="880" alt="TikTok Octo — неофициальный десктоп-клиент TikTok в стиле Material Design 3 Expressive" />
+  <img src="docs/banner.png?v=3" width="880" alt="TikTok Octo — неофициальный десктоп-клиент TikTok в стиле Material Design 3 Expressive" />
 </div>
 
 <div align="center">

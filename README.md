@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/banner.png?v=2" width="880" alt="TikTok Octo — Material Design 3 Expressive desktop shell for tiktok.com" />
+  <img src="docs/banner.png?v=3" width="880" alt="TikTok Octo — Material Design 3 Expressive desktop shell for tiktok.com" />
 </div>
 
 <div align="center">
