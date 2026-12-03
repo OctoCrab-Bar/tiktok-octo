@@ -66,8 +66,8 @@ const CHROME_UA = buildUserAgent();
  */
 const AUTH_RULES = [
   {
-    host: 'accounts.google.com',
-    path: /^\/(?:o\/oauth2|oauth2|signin|v3\/signin|ServiceLogin|gsi|AccountChooser|InteractiveLogin|CheckCookie|AddSession|RotateCookies|Logout|ListAccounts)/i,
+    host: /^accounts\.google\.(?:[a-z]{2,3}|com\.[a-z]{2}|co\.[a-z]{2})$/,
+    path: /^\/(?:o\/oauth2|oauth2|signin|v3\/signin|ServiceLogin|gsi|AccountChooser|InteractiveLogin|CheckCookie|AddSession|RotateCookies|Logout|ListAccounts|accounts\/SetSID)/i,
   },
   { host: 'appleid.apple.com', path: /^\/(?:auth|appleid|signin|account)/i },
   { host: 'idmsa.apple.com', path: /^\// },
@@ -83,7 +83,11 @@ const AUTH_RULES = [
     host: /^(?:www\.|api\.)?x\.com$/,
     path: /^\/(?:i\/(?:oauth|flow\/(?:login|signup))|oauth|account)/i,
   },
-  { host: /^(?:id|oauth)\.vk\.com$/, path: /^\// },
+  { host: /^(?:id|oauth|login)\.vk\.(?:com|ru)$/, path: /^\// },
+  {
+    host: /^(?:www\.|m\.)?vk\.(?:com|ru)$/,
+    path: /^\/(?:login|auth|authorize|oauth|join|restore)/i,
+  },
   { host: /^(?:kauth|accounts)\.kakao\.com$/, path: /^\// },
   { host: 'access.line.me', path: /^\// },
 ];
@@ -95,6 +99,10 @@ const OAUTH_POPUP_HELPER_HOSTS = new Set([
   'consent.google.com',
   'gds.google.com',
   'myaccount.google.com',
+  'ogs.google.com',
+  'apis.google.com',
+  'gsa.apple.com',
+  'iforgot.apple.com',
 ]);
 
 /** @returns {URL | null} */
@@ -145,7 +153,7 @@ function isTikTokAuthUrl(rawUrl) {
   const url = parseUrl(rawUrl);
   if (!url || url.protocol !== 'https:') return false;
   if (!isTikTokUrl(rawUrl)) return false;
-  if (/^passport/i.test(url.hostname)) return true;
+  if (/^(?:passport|login(?:-[a-z0-9]+)?\.)/i.test(url.hostname)) return true;
   return /^\/(?:login|signup|register|passport|auth|verify)(?:\/|$)/i.test(url.pathname);
 }
 

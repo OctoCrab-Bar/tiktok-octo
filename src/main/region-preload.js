@@ -678,7 +678,73 @@ try {
   /* DOM ещё не готов — перетаскивание не нужно */
 }
 
-if (config && config.locale && isTikTok) {
+function installUserAgentData() {
+  try {
+    const orig = window.navigator.userAgentData;
+    if (!orig || !Array.isArray(orig.brands)) return;
+    if (orig.brands.some((b) => b && b.brand === 'Google Chrome')) return;
+    const match = /Chrome\/((\d+)\.\d+\.\d+\.\d+)/.exec(window.navigator.userAgent || '');
+    if (!match) return;
+    const full = match[1];
+    const major = match[2];
+    const patchedBrands = [...orig.brands, { brand: 'Google Chrome', version: major }];
+    const withChrome = (list) => {
+      if (!Array.isArray(list)) return list;
+      if (list.some((b) => b && b.brand === 'Google Chrome')) return list.map((b) => ({ ...b }));
+      return [...list.map((b) => ({ ...b })), { brand: 'Google Chrome', version: full }];
+    };
+    const wrapper = {
+      get brands() {
+        return patchedBrands.map((b) => ({ ...b }));
+      },
+      get mobile() {
+        return orig.mobile;
+      },
+      get platform() {
+        return orig.platform;
+      },
+      toJSON() {
+        return {
+          brands: patchedBrands.map((b) => ({ ...b })),
+          mobile: orig.mobile,
+          platform: orig.platform,
+        };
+      },
+      async getHighEntropyValues(hints) {
+        const res = await orig.getHighEntropyValues(hints);
+        if (!res || typeof res !== 'object') return res;
+        return {
+          ...res,
+          ...(Array.isArray(res.brands) ? { brands: patchedBrands.map((b) => ({ ...b })) } : {}),
+          ...(Array.isArray(res.fullVersionList)
+            ? { fullVersionList: withChrome(res.fullVersionList) }
+            : {}),
+        };
+      },
+    };
+    Object.defineProperty(window.Navigator.prototype, 'userAgentData', {
+      configurable: true,
+      get: () => wrapper,
+    });
+  } catch {
+    /* navigator.userAgentData уже зафиксирован */
+  }
+}
+
+const isAuthPage =
+  /^passport/i.test(host) ||
+  /^login(?:-[a-z0-9]+)?\./i.test(host) ||
+  /^\/(?:login|signup|register|passport|auth|verify)(?:\/|$)/i.test(
+    window.location?.pathname || '',
+  );
+
+if (isTikTok) {
+  webFrame.executeJavaScript(`(${installUserAgentData.toString()})()`).catch(() => {
+    /* страница уже ушла — Client Hints не нужны */
+  });
+}
+
+if (config && config.locale && isTikTok && !isAuthPage) {
   const script = `(${installRegion.toString()})(${JSON.stringify(config)})`;
   webFrame.executeJavaScript(script).catch(() => {
     /* страница уже ушла — патчи не нужны */

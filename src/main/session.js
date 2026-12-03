@@ -122,7 +122,7 @@ function isTikTokInfraUrl(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (!/^(?:https?|wss?):$/i.test(parsed.protocol)) return false;
-    return /(?:^|\.)(?:(?:tiktok|tiktokv|byteoversea|ttwstatic|tiktokcdn(?:-us)?)\.com|tiktokw\.us)$/i.test(
+    return /(?:^|\.)(?:(?:tiktok|tiktokv|byteoversea|ttwstatic|tiktokcdn(?:-us|-eu)?|bytedapm|ibytedtos)\.com|tiktok(?:w|v)\.(?:us|eu)|tiktok\.in)$/i.test(
       parsed.hostname,
     );
   } catch {
@@ -133,7 +133,11 @@ function isTikTokInfraUrl(rawUrl) {
 function permissionAllowed(permission, origin) {
   if (!ALLOWED_PERMISSIONS.has(permission)) return false;
   if (isTrustedOrigin(origin)) return true;
-  return INFRA_STORAGE_PERMISSIONS.has(permission) && isTikTokInfraUrl(origin);
+  return (
+    INFRA_STORAGE_PERMISSIONS.has(permission) &&
+    /^https:/i.test(origin || '') &&
+    (isTikTokInfraUrl(origin) || isOAuthPopupUrl(origin))
+  );
 }
 
 function isDiagnosticEndpoint(rawUrl) {
@@ -154,6 +158,11 @@ function isDiagnosticEndpoint(rawUrl) {
   );
 }
 
+function hasHeaderInsensitive(headers, targetLower) {
+  if (!headers) return false;
+  return Object.keys(headers).some((key) => key.toLowerCase() === targetLower);
+}
+
 function deleteHeaderInsensitive(headers, targetLower) {
   for (const key of Object.keys(headers)) {
     if (key.toLowerCase() === targetLower) delete headers[key];
@@ -166,7 +175,8 @@ function setHeader(headers, name, value) {
 }
 
 function clientHintValues() {
-  const major = String(process.versions.chrome || '128.0.0.0').split('.')[0] || '128';
+  const full = String(process.versions.chrome || '128.0.0.0');
+  const major = full.split('.')[0] || '128';
   const platform =
     process.platform === 'darwin'
       ? '"macOS"'
@@ -175,6 +185,7 @@ function clientHintValues() {
         : '"Linux"';
   return {
     ua: `"Chromium";v="${major}", "Not:A-Brand";v="8", "Google Chrome";v="${major}"`,
+    fullVersionList: `"Chromium";v="${full}", "Not:A-Brand";v="8.0.0.0", "Google Chrome";v="${full}"`,
     mobile: '?0',
     platform,
   };
@@ -224,6 +235,18 @@ function isFreshProfileRequest(details) {
   return details.resourceType === 'mainFrame' && profileRoute.isProfilePageUrl(url);
 }
 
+function isPassportAuthMutationUrl(rawUrl) {
+  if (!isTikTokUrl(rawUrl)) return false;
+  try {
+    const pathname = new URL(rawUrl).pathname;
+    return /^\/passport\/web\/(?:user\/login|sms\/login|email\/(?:code_login|login|register_verify_login)|auth\/(?:login_only|bind_login)|mobile\/(?:sms_login|register)|username\/register|session_delegation\/login|auth_broadcast|check_qrconnect|account\/info)(?:\/|$)/i.test(
+      pathname,
+    );
+  } catch {
+    return false;
+  }
+}
+
 function installSessionHeaders(ses) {
   const hints = clientHintValues();
   // Локальные адреса нужны только тестам и dev-плагинам: для них переводим маркер Referer.
@@ -237,14 +260,22 @@ function installSessionHeaders(ses) {
     }
     const isTikTok = isTikTokUrl(url);
     const isOAuth = !isTikTok && isOAuthPopupUrl(url);
+    const isInfra = !isTikTok && !isOAuth && isTikTokInfraUrl(url);
     if (isTikTok) {
       region.applyRequestHeaders(details);
     }
-    if ((isTikTok || isOAuth) && details.requestHeaders) {
+    if ((isTikTok || isOAuth || isInfra) && details.requestHeaders) {
       setHeader(details.requestHeaders, 'Sec-CH-UA', hints.ua);
       setHeader(details.requestHeaders, 'Sec-CH-UA-Mobile', hints.mobile);
       setHeader(details.requestHeaders, 'Sec-CH-UA-Platform', hints.platform);
-      if (isFreshProfileRequest(details)) {
+      if (hasHeaderInsensitive(details.requestHeaders, 'sec-ch-ua-full-version-list')) {
+        setHeader(details.requestHeaders, 'Sec-CH-UA-Full-Version-List', hints.fullVersionList);
+      }
+      if (
+        isFreshProfileRequest(details) &&
+        details.method !== 'OPTIONS' &&
+        !hasHeaderInsensitive(details.requestHeaders, 'x-tt-passport-force-refresh-cookie')
+      ) {
         setHeader(details.requestHeaders, 'Cache-Control', 'no-cache');
         setHeader(details.requestHeaders, 'Pragma', 'no-cache');
       }
@@ -253,12 +284,20 @@ function installSessionHeaders(ses) {
   });
 
   ses.webRequest.onHeadersReceived({ urls: ['https://*/*'] }, (details, callback) => {
-    if (details.responseHeaders && isFreshProfileRequest(details)) {
+    const code = Number(details.statusCode) || 0;
+    if (
+      details.responseHeaders &&
+      details.method !== 'OPTIONS' &&
+      !(code >= 300 && code < 400) &&
+      isFreshProfileRequest(details)
+    ) {
       deleteHeaderInsensitive(details.responseHeaders, 'expires');
       setHeader(details.responseHeaders, 'Cache-Control', ['no-store, no-cache, must-revalidate']);
       setHeader(details.responseHeaders, 'Pragma', ['no-cache']);
+      callback({ responseHeaders: details.responseHeaders });
+      return;
     }
-    callback({ responseHeaders: details.responseHeaders });
+    callback({});
   });
 }
 
@@ -299,6 +338,33 @@ function installNetworkDiagnostics(ses) {
   ses.webRequest.onCompleted(filter, (details) => {
     pageNetwork.recordCompleted(ses, details);
     const code = Number(details.statusCode) || 0;
+    const setCookieCount = headerValuesCount(details.responseHeaders, 'set-cookie');
+    if (code >= 200 && code < 300 && setCookieCount > 0 && isPassportAuthMutationUrl(details.url)) {
+      ses.cookies?.flushStore?.().catch(() => {});
+      ses.cookies
+        ?.get?.({ domain: 'tiktok.com' })
+        .then((cookies) => {
+          const names = new Set((cookies || []).map((c) => c.name));
+          logger.throttled(
+            'auth-cookies-after-passport',
+            500,
+            'INFO',
+            'auth:cookies',
+            `after:${logger.sanitizeUrl(details.url)}`,
+            {
+              count: cookies.length,
+              sessionid: names.has('sessionid') || names.has('sessionid_ss'),
+              sid_tt: names.has('sid_tt'),
+              uid_tt: names.has('uid_tt'),
+              passport_csrf: names.has('passport_csrf_token'),
+              ttwid: names.has('ttwid'),
+              store_country: names.has('store-country-code'),
+              store_country_sign: names.has('store-country-sign'),
+            },
+          );
+        })
+        .catch(() => {});
+    }
     if (
       details.method === 'POST' &&
       code >= 200 &&
@@ -463,4 +529,6 @@ module.exports = {
   storedMediaPermission,
   resetMediaPermission,
   ALLOWED_PERMISSIONS,
+  isTikTokInfraUrl,
+  permissionAllowed,
 };

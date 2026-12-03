@@ -3,7 +3,7 @@
 const { app, ipcMain, session, safeStorage } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
-const { HOME_URL, PARTITION } = require('./shared');
+const { HOME_URL, PARTITION, isTikTokAuthUrl } = require('./shared');
 const {
   POPULAR_REGION_IDS,
   REGION_CONTINENTS,
@@ -80,7 +80,7 @@ function listForUi() {
   return listRegions(appLocale());
 }
 
-async function removeTikTokCookies(ses, name) {
+async function removeTikTokCookies(ses, name, { keepHttpOnly = false, hostOnlyOnly = false } = {}) {
   if (!ses || !name) return false;
   let cookies = [];
   try {
@@ -88,14 +88,55 @@ async function removeTikTokCookies(ses, name) {
   } catch {
     return false;
   }
+  const toRemove = cookies.filter((cookie) => {
+    if (keepHttpOnly && cookie.httpOnly) return false;
+    const rawDomain = String(cookie.domain || '');
+    if (hostOnlyOnly && rawDomain.startsWith('.')) return false;
+    return true;
+  });
+  if (toRemove.length === 0) return false;
+
+  const preserved = cookies.filter((cookie) => !toRemove.includes(cookie));
   let removed = false;
-  for (const cookie of cookies) {
-    const host = String(cookie.domain || 'www.tiktok.com').replace(/^\./, '');
+  for (const cookie of toRemove) {
+    const rawDomain = String(cookie.domain || '');
+    const host = (rawDomain || 'www.tiktok.com').replace(/^\./, '');
     try {
       await ses.cookies.remove(`https://${host}${cookie.path || '/'}`, cookie.name);
       removed = true;
     } catch {
       /* cookie уже удалена */
+    }
+  }
+  // Electron cookies.remove(url, name) удаляет все cookie с тем же именем, подходящие
+  // под url (включая доменную .tiktok.com), поэтому восстанавливаем сохранённые.
+  if (removed && preserved.length > 0) {
+    const remaining = await ses.cookies.get({ name }).catch(() => []);
+    for (const cookie of preserved) {
+      const stillThere = remaining.some(
+        (item) =>
+          item.name === cookie.name &&
+          item.domain === cookie.domain &&
+          (item.path || '/') === (cookie.path || '/'),
+      );
+      if (stillThere) continue;
+      const rawDomain = String(cookie.domain || '');
+      const host = (rawDomain || 'www.tiktok.com').replace(/^\./, '');
+      await ses.cookies
+        .set({
+          url: `https://${host}${cookie.path || '/'}`,
+          name: cookie.name,
+          value: cookie.value,
+          path: cookie.path || '/',
+          secure: Boolean(cookie.secure),
+          httpOnly: Boolean(cookie.httpOnly),
+          ...(rawDomain.startsWith('.') ? { domain: rawDomain } : {}),
+          ...(cookie.sameSite ? { sameSite: cookie.sameSite } : {}),
+          ...(typeof cookie.expirationDate === 'number'
+            ? { expirationDate: cookie.expirationDate }
+            : {}),
+        })
+        .catch(() => {});
     }
   }
   return removed;
@@ -149,11 +190,32 @@ async function applyRegionCookies(ses, { clear = false } = {}) {
   if (!ses) return;
   const preset = activePreset();
   if (preset.id === 'off') {
-    if (clear) await removeTikTokCookies(ses, 'store-country-code');
+    if (clear) await removeTikTokCookies(ses, 'store-country-code', { keepHttpOnly: true });
     return;
   }
 
-  await setTikTokCookie(ses, 'store-country-code', preset.id);
+  // Host-only cookies мешают доменной HttpOnly cookie паспорта TikTok
+  // перезаписать store-country-code на входе, поэтому держим только доменную.
+  await removeTikTokCookies(ses, 'store-country-code', { keepHttpOnly: true, hostOnlyOnly: true });
+  const existing = await ses.cookies.get({ name: 'store-country-code' }).catch(() => []);
+  if (!existing.some((cookie) => cookie.httpOnly)) {
+    const expirationDate = Math.floor(Date.now() / 1000) + 365 * 24 * 60 * 60;
+    try {
+      await ses.cookies.set({
+        url: 'https://www.tiktok.com/',
+        domain: '.tiktok.com',
+        name: 'store-country-code',
+        value: preset.id,
+        path: '/',
+        secure: true,
+        expirationDate,
+      });
+    } catch (err) {
+      if (process.env.OCTO_DEBUG) {
+        console.warn('[octo] store-country-code cookie failed:', err.message);
+      }
+    }
+  }
   if (ctx.siteLanguage === 'auto') {
     await removeTikTokCookies(ses, 'default_lang');
   }
@@ -519,10 +581,14 @@ function applySavedProxy(ignoreCache = false) {
 function applyRequestHeaders(details) {
   const preset = activePreset();
   const site = activeSiteLanguage();
+  // На экранах входа и паспорта TikTok не подменяем Accept-Language регионом,
+  // чтобы не конфликтовать с определением региона паспорта.
+  const isAuth = Boolean(details?.url && isTikTokAuthUrl(details.url));
   // Когда выбран регион, его Accept-Language приоритетнее языка интерфейса сайта:
   // сам интерфейс TikTok удерживается cookie default_lang, а заголовок помогает
   // рекомендациям и выдаче подстраиваться под выбранную страну.
-  const acceptLanguage = preset.id !== 'off' ? preset.acceptLanguage : site?.acceptLanguage || '';
+  const acceptLanguage =
+    !isAuth && preset.id !== 'off' ? preset.acceptLanguage : site?.acceptLanguage || '';
   if (!acceptLanguage || !details?.requestHeaders) return;
   for (const key of Object.keys(details.requestHeaders)) {
     if (key.toLowerCase() === 'accept-language') delete details.requestHeaders[key];

@@ -21,6 +21,12 @@ test('предикаты OAuth и страниц входа/регистраци
   expect(isAuthUrl('https://x.com/i/flow/login')).toBe(true);
   expect(isAuthUrl('https://api.x.com/oauth/authenticate')).toBe(true);
   expect(isAuthUrl('https://id.vk.com/auth')).toBe(true);
+  expect(isAuthUrl('https://id.vk.ru/auth')).toBe(true);
+  expect(isAuthUrl('https://login.vk.com/')).toBe(true);
+  expect(isAuthUrl('https://vk.ru/login?act=mobile')).toBe(true);
+  expect(isAuthUrl('https://vk.ru/feed')).toBe(false);
+  expect(isAuthUrl('https://accounts.google.ru/accounts/SetSID?continue=1')).toBe(true);
+  expect(isAuthUrl('https://accounts.google.evil.com/signin')).toBe(false);
   expect(isAuthUrl('https://www.tiktok.com/login')).toBe(false);
   expect(isAuthHost('https://evil.example/oauth')).toBe(false);
 
@@ -28,12 +34,15 @@ test('предикаты OAuth и страниц входа/регистраци
   expect(isOAuthPopupUrl('https://accounts.youtube.com/accounts/SetSID')).toBe(true);
   expect(isOAuthPopupUrl('https://consent.google.com/m')).toBe(true);
   expect(isOAuthPopupUrl('https://gds.google.com/web/landing')).toBe(true);
+  expect(isOAuthPopupUrl('https://ogs.google.com/widget/account')).toBe(true);
   expect(isOAuthPopupUrl('https://www.tiktok.com/login')).toBe(true);
   expect(isOAuthPopupUrl('https://www.youtube.com/watch?v=1')).toBe(false);
 
   expect(isTikTokAuthUrl('https://www.tiktok.com/login/phone-or-email/email')).toBe(true);
   expect(isTikTokAuthUrl('https://www.tiktok.com/signup')).toBe(true);
   expect(isTikTokAuthUrl('https://www-useast1a.tiktok.com/passport/web/user/login/')).toBe(true);
+  expect(isTikTokAuthUrl('https://login-us.www.tiktok.com/passport/web/web_login/')).toBe(true);
+  expect(isTikTokAuthUrl('https://login-eu.www.tiktok.com/passport/web/user/login/')).toBe(true);
   expect(isTikTokAuthUrl('https://www.tiktok.com/foryou')).toBe(false);
   expect(isTikTokAuthUrl('https://www.tiktok.com/business-suite')).toBe(false);
 });
@@ -57,7 +66,7 @@ test('заголовки входа, отсутствие CDP-отладчика
     '-subj',
     '/CN=*.tiktok.com',
     '-addext',
-    'subjectAltName=DNS:*.tiktok.com,DNS:*.google.com,DNS:*.youtube.com',
+    'subjectAltName=DNS:*.tiktok.com,DNS:*.www.tiktok.com,DNS:*.google.com,DNS:*.google.ru,DNS:*.youtube.com,DNS:*.vk.ru',
   ]);
 
   const seen = [];
@@ -69,9 +78,24 @@ test('заголовки входа, отсутствие CDP-отладчика
       if (req.url === '/login') {
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(`<!doctype html><html><body>
+          <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${JSON.stringify({
+            __DEFAULT_SCOPE__: {
+              'webapp.app-context': {
+                region: 'RU',
+                priorityRegion: 'RU',
+              },
+            },
+          })}</script>
           <script>
+            window.__rehydrationRegion = (() => {
+              const raw = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__').textContent;
+              return JSON.parse(raw).__DEFAULT_SCOPE__['webapp.app-context'].region;
+            })();
             window.testLoginXhr = () => fetch('/passport/web/user/login/', { method: 'POST', credentials: 'include' }).then(r => r.json());
+            window.testEuLogin = () => fetch('https://login-eu.www.tiktok.com:${port}/passport/web/user/login/', { method: 'POST', credentials: 'include' }).then(r => r.json());
+            window.testRefreshSession = () => fetch('https://www.tiktok.com:${port}/passport/web/account/info/', { method: 'GET', credentials: 'include', headers: { 'x-tt-passport-force-refresh-cookie': '1' } }).then(r => r.json());
             window.openOAuth = () => window.open('https://accounts.google.com:${port}/v3/signin/identifier', 'oauth', 'width=500,height=700');
+            window.openTikTokAuthPopup = () => window.open('https://login-us.www.tiktok.com:${port}/passport/web/web_login/', 'oauth_tw', 'width=500,height=700');
             window.openBlankOAuth = () => {
               const w = window.open('about:blank', 'oauth2', 'width=500,height=700');
               if (w) w.location = 'https://accounts.youtube.com:${port}/accounts/SetSID';
@@ -79,6 +103,11 @@ test('заголовки входа, отсутствие CDP-отладчика
             };
           </script>
         </body></html>`);
+        return;
+      }
+      if (req.url === '/foryou') {
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        res.end('<!doctype html><html><body>foryou-ok</body></html>');
         return;
       }
       if (
@@ -107,6 +136,29 @@ test('заголовки входа, отсутствие CDP-отладчика
         res.end(JSON.stringify({ message: 'success' }));
         return;
       }
+      if (
+        req.url === '/passport/web/user/login/' &&
+        req.headers.host.startsWith('login-eu.www.tiktok.com')
+      ) {
+        res.writeHead(200, {
+          'Content-Type': 'application/json',
+          'Access-Control-Allow-Origin': `https://www.tiktok.com:${port}`,
+          'Access-Control-Allow-Credentials': 'true',
+          'Access-Control-Allow-Headers': 'x-tt-passport-force-refresh-cookie',
+          'Set-Cookie': [
+            'sessionid=eu_session; Domain=.tiktok.com; Path=/; HttpOnly; Secure; SameSite=None',
+            'sid_tt=eu_sid; Domain=.tiktok.com; Path=/; HttpOnly; Secure; SameSite=None',
+            'store-country-code=ru; Domain=.tiktok.com; Path=/; HttpOnly; Secure',
+          ],
+        });
+        res.end(JSON.stringify({ message: 'success' }));
+        return;
+      }
+      if (req.url === '/passport/web/account/info/') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ data: { uid: '1' } }));
+        return;
+      }
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end('<!doctype html><html><body>oauth-ok</body></html>');
     },
@@ -121,7 +173,7 @@ test('заголовки входа, отсутствие CDP-отладчика
       args: [
         path.join(__dirname, '..'),
         '--no-sandbox',
-        '--host-resolver-rules=MAP *.tiktok.com 127.0.0.1,MAP *.google.com 127.0.0.1,MAP *.youtube.com 127.0.0.1',
+        '--host-resolver-rules=MAP *.tiktok.com 127.0.0.1,MAP *.google.com 127.0.0.1,MAP *.google.ru 127.0.0.1,MAP *.youtube.com 127.0.0.1,MAP *.vk.ru 127.0.0.1',
       ],
       env: {
         ...process.env,
@@ -157,7 +209,12 @@ test('заголовки входа, отсутствие CDP-отладчика
         await wc.loadURL(`https://www.tiktok.com:${serverPort}/login`);
 
         const debuggerOnLogin = wc.debugger.isAttached();
+        const uaDataBrands = await wc.executeJavaScript(
+          'navigator.userAgentData ? navigator.userAgentData.brands.map((b) => b.brand) : []',
+        );
         const xhrRes = await wc.executeJavaScript('window.testLoginXhr()');
+        const euRes = await wc.executeJavaScript('window.testEuLogin()');
+        const refreshRes = await wc.executeJavaScript('window.testRefreshSession()');
         const ses = session.fromPartition('persist:octo-tiktok');
         const cookies = await ses.cookies.get({ domain: 'tiktok.com', name: 'sessionid' });
 
@@ -166,6 +223,13 @@ test('заголовки входа, отсутствие CDP-отладчика
         const popupsAfterGoogle = BrowserWindow.getAllWindows()
           .filter((w) => w !== win)
           .map((w) => w.webContents.getURL());
+
+        await wc.executeJavaScript('Boolean(window.openTikTokAuthPopup())');
+        await new Promise((r) => setTimeout(r, 400));
+        const popupsAfterTikTokAuth = BrowserWindow.getAllWindows()
+          .filter((w) => w !== win)
+          .map((w) => w.webContents.getURL());
+        const mainUrlAfterTikTokPopup = wc.getURL();
 
         const blankPopupCreated = await wc.executeJavaScript('window.openBlankOAuth()');
         await new Promise((r) => setTimeout(r, 400));
@@ -177,24 +241,129 @@ test('заголовки входа, отсутствие CDP-отладчика
           if (w !== win && !w.isDestroyed()) w.close();
         }
 
+        await wc.loadURL(`https://www.tiktok.com:${serverPort}/foryou`);
+
+        const mod = process
+          .getBuiltinModule('module')
+          .createRequire(`${process.cwd()}/package.json`);
+        const sessionMod = mod('./src/main/session');
+        const regionMod = mod('./src/main/region');
+        const infraAndPermChecks = {
+          euInfra: sessionMod.isTikTokInfraUrl('https://mcs-ie.tiktokw.eu/'),
+          euStorage: sessionMod.permissionAllowed('storage-access', 'https://mcs-ie.tiktokw.eu/'),
+          googleStorage: sessionMod.permissionAllowed(
+            'storage-access',
+            'https://accounts.google.com/',
+          ),
+          evilStorage: sessionMod.permissionAllowed('storage-access', 'https://evil.example/'),
+        };
+
+        // Не-HttpOnly подменная cookie удаляется при выключенном регионе,
+        // а HttpOnly cookie от паспорта TikTok (store-country-code=ru) сохраняется.
+        await ses.cookies.set({
+          url: `https://www.tiktok.com:${serverPort}/`,
+          name: 'store-country-code',
+          value: 'jp',
+          path: '/',
+          secure: true,
+        });
+        await regionMod.applyRegionCookies(ses, { clear: true });
+        const countryAfterClear = await ses.cookies.get({ name: 'store-country-code' });
+
+        // При включённом регионе на /login не подменяется контекст/часовой пояс и не пишется host-only cookie.
+        const presetReloaded = new Promise((resolve) => {
+          const timer = setTimeout(resolve, 600);
+          wc.once('did-finish-load', () => {
+            clearTimeout(timer);
+            resolve();
+          });
+        });
+        regionMod.setPreset('jp');
+        await presetReloaded;
+        await regionMod.applyRegionCookies(ses, { clear: true });
+        const countryOnPreset = await ses.cookies.get({ name: 'store-country-code' });
+        await wc.loadURL(`https://www.tiktok.com:${serverPort}/login`);
+        const loginRegionState = await wc.executeJavaScript(
+          '({ region: window.__rehydrationRegion, tz: Intl.DateTimeFormat().resolvedOptions().timeZone })',
+        );
+
+        await ses.cookies.remove(`https://www.tiktok.com:${serverPort}/`, 'store-country-code');
+        await regionMod.applyRegionCookies(ses, { clear: false });
+        const countryOnCleanPreset = await ses.cookies.get({ name: 'store-country-code' });
+
         return {
           debuggerOnLogin,
+          uaDataBrands,
           xhrRes,
-          hasSessionCookie: cookies.some((c) => c.value === 'test_session'),
+          euRes,
+          refreshRes,
+          hasSessionCookie: cookies.some((c) => c.value === 'eu_session'),
           popupsAfterGoogle,
+          popupsAfterTikTokAuth,
+          mainUrlAfterTikTokPopup,
           blankPopupCreated,
           popupsAfterYoutube,
+          infraAndPermChecks,
+          countryAfterClear: countryAfterClear.map((c) => ({
+            value: c.value,
+            httpOnly: c.httpOnly,
+            domain: c.domain,
+          })),
+          countryOnPreset: countryOnPreset.map((c) => ({
+            value: c.value,
+            httpOnly: c.httpOnly,
+            domain: c.domain,
+          })),
+          countryOnCleanPreset: countryOnCleanPreset.map((c) => ({
+            value: c.value,
+            httpOnly: c.httpOnly,
+            domain: c.domain,
+          })),
+          loginRegionState,
         };
       },
       port,
     );
 
     expect(result.debuggerOnLogin).toBe(false);
+    expect(result.uaDataBrands).toContain('Google Chrome');
     expect(result.xhrRes).toEqual({ message: 'success' });
+    expect(result.euRes).toEqual({ message: 'success' });
+    expect(result.refreshRes).toEqual({ data: { uid: '1' } });
     expect(result.hasSessionCookie).toBe(true);
     expect(result.popupsAfterGoogle.some((u) => u.includes('accounts.google.com'))).toBe(true);
+    expect(result.popupsAfterTikTokAuth.some((u) => u.includes('login-us.www.tiktok.com'))).toBe(
+      true,
+    );
+    expect(result.mainUrlAfterTikTokPopup).toContain('/login');
     expect(result.blankPopupCreated).toBe(true);
     expect(result.popupsAfterYoutube.some((u) => u.includes('accounts.youtube.com'))).toBe(true);
+    expect(result.infraAndPermChecks).toEqual({
+      euInfra: true,
+      euStorage: true,
+      googleStorage: true,
+      evilStorage: false,
+    });
+    expect(result.countryAfterClear.some((c) => c.value === 'ru' && c.httpOnly === true)).toBe(
+      true,
+    );
+    expect(result.countryAfterClear.some((c) => c.value === 'jp' && c.httpOnly === false)).toBe(
+      false,
+    );
+    expect(result.countryOnPreset.some((c) => c.domain === 'www.tiktok.com')).toBe(false);
+    expect(
+      result.countryOnPreset.some(
+        (c) => c.value === 'ru' && c.httpOnly === true && c.domain === '.tiktok.com',
+      ),
+    ).toBe(true);
+    expect(result.countryOnCleanPreset.some((c) => c.domain === 'www.tiktok.com')).toBe(false);
+    expect(
+      result.countryOnCleanPreset.some(
+        (c) => c.value === 'jp' && c.httpOnly === false && c.domain === '.tiktok.com',
+      ),
+    ).toBe(true);
+    expect(result.loginRegionState.region).toBe('RU');
+    expect(result.loginRegionState.tz).not.toBe('Asia/Tokyo');
 
     const loginNav = seen.find((s) => s.url === '/login');
     expect(loginNav).toBeTruthy();
@@ -208,6 +377,16 @@ test('заголовки входа, отсутствие CDP-отладчика
     expect(redirectXhr).toBeTruthy();
     expect(redirectXhr.headers['accept-language']).toBe('ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7');
     expect(redirectXhr.headers['sec-ch-ua']).toContain('"Google Chrome"');
+
+    const accountInfoReq = seen.find((s) => s.url === '/passport/web/account/info/');
+    expect(accountInfoReq).toBeTruthy();
+    expect(accountInfoReq.headers['cache-control']).toBeUndefined();
+    expect(accountInfoReq.headers['pragma']).toBeUndefined();
+
+    const foryouReq = seen.find((s) => s.url === '/foryou');
+    expect(foryouReq).toBeTruthy();
+    expect(foryouReq.headers.cookie).toContain('sessionid=eu_session');
+    expect(foryouReq.headers.cookie).toContain('sid_tt=eu_sid');
   } finally {
     if (app) await app.close();
     server.close();

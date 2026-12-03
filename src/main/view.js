@@ -8,6 +8,7 @@ const {
   isTikTokUrl,
   isTikTokAuthUrl,
   isAuthUrl,
+  isOAuthPopupUrl,
   isInternalUrl,
   parseUnreadCount,
 } = require('./shared');
@@ -66,6 +67,8 @@ async function logAuthCookieSummary(ses, reason) {
       uid_tt: names.has('uid_tt'),
       passport_csrf: names.has('passport_csrf_token'),
       ttwid: names.has('ttwid'),
+      store_country: names.has('store-country-code'),
+      store_country_sign: names.has('store-country-sign'),
     });
   } catch (err) {
     logger.warn('auth:cookies', 'failed to inspect cookie summary', err?.message);
@@ -414,7 +417,10 @@ function createView(urlOverride) {
 
   wc.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
     if (!isMainFrame) return;
-    if (isInternalUrl(url)) {
+    const current = wc.getURL();
+    const inAuthFlow =
+      isTikTokAuthUrl(current) || (!isTikTokUrl(current) && isOAuthPopupUrl(current));
+    if (isInternalUrl(url) || (inAuthFlow && isOAuthPopupUrl(url))) {
       logger.info('view', 'will-redirect internal', { url: logger.sanitizeUrl(url) });
       return;
     }
@@ -425,6 +431,16 @@ function createView(urlOverride) {
 
   wc.setWindowOpenHandler(({ url, frameName, disposition }) => {
     documentPip.clearPending(wc);
+    // TikTok-страницы входа/паспорта, открытые как popup (например Twitter OAuth),
+    // должны сохранять window.opener, поэтому оставляем их в popup-окне.
+    if (isTikTokAuthUrl(url) && disposition === 'new-window') {
+      logger.info('oauth', 'windowOpen allow tiktok auth popup', {
+        url: logger.sanitizeUrl(url),
+        frameName,
+        disposition,
+      });
+      return { action: 'allow', overrideBrowserWindowOptions: authWindowOptions() };
+    }
     // Внутренние ссылки TikTok с target=_blank открываем в том же окне.
     if (isTikTokUrl(url)) {
       logger.info('view', 'windowOpen same-view TikTok', {
@@ -445,7 +461,11 @@ function createView(urlOverride) {
     // Окна OAuth (Google/Apple/Facebook/X) — безрамочные popup'ы поверх приложения.
     // Часть SDK открывает окно на about:blank и тут же перенаправляет его на провайдера;
     // дальнейшую навигацию в таком popup'е контролирует hardening.js.
-    if (isAuthUrl(url) || (disposition === 'new-window' && (!url || /^about:blank$/i.test(url)))) {
+    const allowBlankPopup =
+      (!url || /^about:blank$/i.test(url)) &&
+      (disposition === 'new-window' ||
+        (disposition === 'foreground-tab' && isTikTokAuthUrl(wc.getURL())));
+    if (isAuthUrl(url) || allowBlankPopup) {
       logger.info('oauth', 'windowOpen allow popup', {
         url: logger.sanitizeUrl(url),
         frameName,
@@ -810,7 +830,7 @@ function createView(urlOverride) {
     cosmetics.scheduleScripts();
     player.apply();
     plugins.onPageNavigate({ url: wc.getURL(), title: wc.getTitle() });
-    syncOwnProfile(wc, ses).catch(() => {});
+    syncOwnProfile(wc, ses, partition, isCurrent).catch(() => {});
   });
   wc.on('did-stop-loading', () => {
     if (!isCurrent()) return;
