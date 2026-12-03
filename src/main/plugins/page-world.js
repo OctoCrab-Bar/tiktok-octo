@@ -47,11 +47,12 @@ const STARTUP_ACK_TIMEOUT_MS = 8000;
  * ссылаться ни на что снаружи. Каждый замок в своём try: если Chromium
  * переименует свойство, остальные всё равно встанут.
  */
-function hardenPageWorld() {
+function hardenPageWorld(bridgeToken, worldId) {
   const { Document, Element, Attr } = window;
   const apply = Reflect.apply;
   const define = Object.defineProperty;
   const describe = Object.getOwnPropertyDescriptor;
+  const stringify = JSON.stringify;
   const lower = (value) => String(value).toLowerCase();
   const fail = (what) => {
     throw new Error(`${what} недоступно скриптам плагинов`);
@@ -199,6 +200,63 @@ function hardenPageWorld() {
       },
     });
   }
+
+  // Двусторонний мост «страница ↔ плагин» с проверкой секретного токена в preload.
+  if (typeof bridgeToken === 'string' && bridgeToken && Number.isInteger(worldId)) {
+    const CustomEv = window.CustomEvent;
+    const dispatch = window.dispatchEvent.bind(window);
+    const listeners = new Map();
+    const bridge = Object.freeze({
+      emit(channel, data) {
+        const ch = String(channel || '').slice(0, 64);
+        if (!ch) return false;
+        let json = 'null';
+        try {
+          json = stringify(data === undefined ? null : data);
+        } catch {
+          throw new Error('octoBridge: данные не сериализуются в JSON');
+        }
+        if (json && json.length > 262144) {
+          throw new Error('octoBridge: сообщение больше 256 КБ');
+        }
+        dispatch(
+          new CustomEv('__octo_pb', {
+            detail: { octoPb: true, worldId, token: bridgeToken, channel: ch, json },
+          }),
+        );
+        return true;
+      },
+      postMessage(channel, data) {
+        return bridge.emit(channel, data);
+      },
+      on(channel, handler) {
+        const ch = String(channel || '').slice(0, 64);
+        if (!ch || typeof handler !== 'function') return () => {};
+        let set = listeners.get(ch);
+        if (!set) {
+          set = new Set();
+          listeners.set(ch, set);
+        }
+        set.add(handler);
+        return () => set.delete(handler);
+      },
+    });
+    lock(globalThis, 'octoBridge', { value: bridge, writable: false });
+    lock(globalThis, '__octoDeliverBridge', {
+      writable: false,
+      value(channel, data) {
+        const set = listeners.get(String(channel || ''));
+        if (!set) return;
+        for (const fn of [...set]) {
+          try {
+            fn(data);
+          } catch {
+            /* ошибка обработчика в странице */
+          }
+        }
+      },
+    });
+  }
 }
 
 /**
@@ -206,8 +264,9 @@ function hardenPageWorld() {
  * Проба — fetch('data:'): сети не трогает, а connect-src 'none' её запрещает.
  * eval для пробы не годится: V8 решает о нём при создании контекста мира.
  */
-function ensureScript() {
+function ensureScript(worldId) {
   const flag = JSON.stringify(READY_FLAG);
+  const bridgeToken = worldTokens.get(worldId) || '';
   return `(async () => {
     if (globalThis[${flag}] === true) return 'ready';
     try {
@@ -223,7 +282,7 @@ function ensureScript() {
       /* script-src 'none': eval тоже заблокирован */
     }
     if (globalThis[${flag}] === true) return 'ready';
-    (${hardenPageWorld.toString()})();
+    (${hardenPageWorld.toString()})(${JSON.stringify(bridgeToken)}, ${Number(worldId) || 0});
     Object.defineProperty(globalThis, ${flag}, {
       value: true,
       configurable: false,
@@ -240,7 +299,18 @@ function ensureScript() {
  * мира на общее «Script failed to execute», а токен не даёт коду плагина
  * подделать ответ. Без готового мира код плагина не выполняется вовсе.
  */
-function wrapPageRun(code) {
+function wrapPageRun(code, args) {
+  let argsJson = 'undefined';
+  if (args !== undefined) {
+    try {
+      argsJson = JSON.stringify(args);
+    } catch {
+      throw new Error('Аргументы page.run не сериализуются в JSON');
+    }
+    if (argsJson && argsJson.length > PAGE_RUN_RESULT_BYTES) {
+      throw new Error('Аргументы page.run больше 256 КБ');
+    }
+  }
   const token = crypto.randomUUID();
   const key = JSON.stringify(token);
   const source = `(async () => {
@@ -249,11 +319,12 @@ function wrapPageRun(code) {
     const toStr = String;
     const reply = (fields) => assign({ octoPageRun: ${key} }, fields);
     if (globalThis[${JSON.stringify(READY_FLAG)}] !== true) return reply({ notReady: true });
+    const __octoArgs = ${argsJson};
     let result;
     try {
-      result = await (() => {
+      result = await (async (args) => {
         ${code}
-      })();
+      })(__octoArgs);
     } catch (error) {
       return reply({ error: toStr((error && error.message) || error) });
     }
@@ -289,6 +360,8 @@ function worldOrigin(pluginId) {
 // worldId → id плагина. id миров не переиспользуются (host.js worldIdFor),
 // поэтому записи не удаляются: политика для старого id никому не мешает.
 const worlds = new Map();
+// worldId → секретный токен двустороннего моста (виден только preload и main).
+const worldTokens = new Map();
 // processId рендерера → id миров, которым там уже выдана CSP. Политика живёт
 // в процессе, а не в документе, поэтому навигация её не сбрасывает.
 const configured = new Map();
@@ -302,6 +375,7 @@ function worldInfo(worldId) {
     origin: worldOrigin(pluginId),
     name: `octo-plugin ${pluginId}`,
     csp: PAGE_WORLD_CSP,
+    bridgeToken: worldTokens.get(worldId) || '',
   };
 }
 
@@ -358,6 +432,18 @@ if (ipcMain) listen();
 function registerWorld(worldId, pluginId) {
   listen();
   worlds.set(worldId, pluginId);
+  if (!worldTokens.has(worldId)) {
+    worldTokens.set(worldId, crypto.randomUUID());
+  }
+}
+
+function verifyBridgeToken(worldId, token) {
+  const expected = worldTokens.get(Number(worldId));
+  return Boolean(expected && typeof token === 'string' && token === expected);
+}
+
+function pluginIdForWorld(worldId) {
+  return worlds.get(Number(worldId)) || '';
 }
 
 /** Просит preload страницы выдать миру CSP и ждёт ответа. */
@@ -431,7 +517,7 @@ async function prepareWorld(wc, worldId) {
  * замки стоят; false — выполнять код плагина нельзя.
  */
 async function ensurePageWorld(wc, worldId) {
-  const run = () => wc.executeJavaScriptInIsolatedWorld(worldId, [{ code: ensureScript() }]);
+  const run = () => wc.executeJavaScriptInIsolatedWorld(worldId, [{ code: ensureScript(worldId) }]);
   try {
     if (!(await prepareWorld(wc, worldId))) return false;
     const status = await run();
@@ -450,6 +536,8 @@ module.exports = {
   PAGE_WORLD_CSP,
   READY_FLAG,
   registerWorld,
+  verifyBridgeToken,
+  pluginIdForWorld,
   prepareWorld,
   ensurePageWorld,
   wrapPageRun,

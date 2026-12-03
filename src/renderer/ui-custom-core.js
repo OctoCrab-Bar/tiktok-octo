@@ -1861,7 +1861,13 @@
   }
 
   function syncTopbarGroupVisibility() {
-    for (const sel of ['#navGroup', '#actionsGroup', '#toolsGroup', '#customToolsGroup']) {
+    for (const sel of [
+      '#navGroup',
+      '#actionsGroup',
+      '#toolsGroup',
+      '#pluginToolsGroup',
+      '#customToolsGroup',
+    ]) {
       const group = document.querySelector(sel);
       if (!group) continue;
       const buttons = Array.from(group.children).filter((child) => child.tagName === 'BUTTON');

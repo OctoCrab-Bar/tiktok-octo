@@ -48,7 +48,11 @@ test('язык интерфейса и сайта переключается и 
     expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
-    await page.click('#btnPanel');
+    await expect(page.locator('#panelVersion')).toContainText('v');
+    if (await page.locator('#panel').evaluate((node) => node.hidden)) {
+      await page.click('#btnPanel');
+    }
+    await expect(page.locator('#panel')).not.toHaveAttribute('hidden', '');
     await page.click('[data-cat-head="language"]');
     await expect(page.locator('#catLanguage')).toBeVisible();
     await expect(page.locator('#appLanguageSelect')).toHaveValue('ru');

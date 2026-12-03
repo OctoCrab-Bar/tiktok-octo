@@ -296,6 +296,7 @@ const ctx = {
     items: [],
     rows: [],
     commands: [],
+    toolbarButtons: [],
     docsUrl: '',
     rulesUrl: '',
   },

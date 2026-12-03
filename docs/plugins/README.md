@@ -101,30 +101,38 @@ node scripts/pack-plugin.js plugins/examples/hello-octo \
 
 ## Что умеет плагин
 
-| Возможность                   | API                                                | Разрешение    |
-| :---------------------------- | :------------------------------------------------- | :------------ |
-| Команда в палитре             | `octo.commands.add()`                              | базовое       |
-| Строка в панели функций       | `octo.ui.panelRow()` / `updatePanelRow()`          | базовое       |
-| Диалоги в интерфейсе          | `octo.ui.confirm()` / `prompt()` / `pick()`        | базовое       |
-| Пункт контекстного меню       | `octo.ui.contextMenu.add()`                        | базовое       |
-| Горячая клавиша               | `octo.shortcuts.add()`                             | `shortcuts`   |
-| Свои настройки                | `manifest.settings` + `octo.settings`              | базовое       |
-| Своё хранилище                | `octo.storage` (`keys`, `usage`)                   | базовое       |
-| Шифрованные секреты           | `octo.secrets`                                     | базовое       |
-| Тема и палитра приложения     | `octo.theme.get()` + `octo.onThemeChange()`        | базовое       |
-| Всплывающее сообщение         | `octo.notify()`                                    | базовое       |
-| CSS на странице               | `octo.page.injectCSS()` / `setCSS()` / `removeCSS` | `page:css`    |
-| Скрипт и наблюдатель страницы | `octo.page.run()` / `getMediaInfo()` / `watch()`   | `page:script` |
-| Запросы к своим серверам      | `octo.net.fetch()`                                 | `network`     |
-| Переход по страницам TikTok   | `octo.navigate()`                                  | `navigation`  |
-| Открыть ссылку в браузере     | `octo.openExternal()`                              | `links`       |
-| Управление и события плеера   | `octo.playback` + `onChange()`                     | `playback`    |
-| Лента вперёд и назад          | `octo.feed`                                        | `feed`        |
-| Загрузка файла TikTok         | `octo.downloads.add()`                             | `downloads`   |
-| Плашка на странице            | `octo.ui.overlay`                                  | `overlay`     |
-| Язык интерфейса               | `octo.i18n.get()`                                  | `i18n`        |
-| Текст в буфер обмена          | `octo.clipboard.write()`                           | `clipboard`   |
-| Системное уведомление         | `octo.os.notify()`                                 | `os:notify`   |
+| Возможность                       | API                                                   | Разрешение       |
+| :-------------------------------- | :---------------------------------------------------- | :--------------- |
+| Команда в палитре                 | `octo.commands.add()`                                 | базовое          |
+| Строка в панели функций           | `octo.ui.panelRow()` / `updatePanelRow()`             | базовое          |
+| Диалоги в интерфейсе              | `octo.ui.confirm()` / `prompt()` / `pick()`           | базовое          |
+| Пункт контекстного меню           | `octo.ui.contextMenu.add()`                           | базовое          |
+| Свои настройки                    | `manifest.settings` + `octo.settings` (`get`/`set`)   | базовое          |
+| Своё хранилище                    | `octo.storage` (до 8 МБ, `getAll`/`setMany`)          | базовое          |
+| Шифрованные секреты               | `octo.secrets`                                        | базовое          |
+| Ресурсы внутри пакета             | `octo.assets` (`read`, `list`, `url`)                 | базовое          |
+| Тема и состояние приложения       | `octo.theme.get()` + `octo.app.getState()`            | базовое          |
+| Всплывающее сообщение             | `octo.notify()`                                       | базовое          |
+| Горячая клавиша                   | `octo.shortcuts.add()`                                | `shortcuts`      |
+| CSS на странице                   | `octo.page.injectCSS()` / `setCSS()` / `removeCSS()`  | `page:css`       |
+| Скрипт, мост и наблюдатели        | `octo.page.run()` / `postMessage()` / `waitFor()`     | `page:script`    |
+| Ресурсы и медиапотоки страницы    | `octo.page.getResources()` / `onResource()`           | `page:network`   |
+| Запросы с сессией TikTok          | `octo.session.fetch()`                                | `page:session`   |
+| Запросы в сеть (текст и бинарные) | `octo.net.fetch()`                                    | `network`        |
+| Переход по страницам TikTok       | `octo.navigate()`                                     | `navigation`     |
+| Открыть ссылку в браузере         | `octo.openExternal()`                                 | `links`          |
+| Плеер, фильтры, эквалайзер и A–B  | `octo.playback` + `onChange()`                        | `playback`       |
+| Лента вперёд и назад              | `octo.feed`                                           | `feed`           |
+| Потоковые загрузки и сохранение   | `octo.downloads` (`download`, `save`, `extractAudio`) | `downloads`      |
+| Свои HTML-окна и кнопки в шапке   | `octo.ui.window` + `octo.ui.toolbar`                  | `ui:window`      |
+| Плашка и прогресс поверх страницы | `octo.ui.overlay`                                     | `overlay`        |
+| Снимок кадра страницы             | `octo.capture.frame()`                                | `capture`        |
+| Библиотека, очередь и заметки     | `octo.library` + `octo.notes`                         | `library`        |
+| История просмотров                | `octo.history`                                        | `history`        |
+| Язык интерфейса                   | `octo.i18n.get()`                                     | `i18n`           |
+| Запись текста и картинок в буфер  | `octo.clipboard.write()` / `writeImage()`             | `clipboard`      |
+| Чтение текста из буфера обмена    | `octo.clipboard.readText()`                           | `clipboard:read` |
+| Системное уведомление             | `octo.os.notify()`                                    | `os:notify`      |
 
 Базовые возможности не перечисляются в манифесте: они не трогают страницу и не
 ходят в сеть. Всё, что связано со страницей и сетью, пользователь видит в
@@ -153,11 +161,11 @@ my-plugin/
 - пакет — не больше **8 МБ**, распакованный — не больше **24 МБ**;
 - не больше **200 файлов**, отдельный файл — до **6 МБ**;
 - точка входа — до **2 МБ**;
-- только текст и картинки: `.js`, `.json`, `.css`, `.md`, `.txt`, `.png`,
+- только текст, веб-ассеты и песочные HTML-панели: `.js`, `.json`, `.css`, `.html`, `.md`, `.txt`, `.png`,
   `.jpg`, `.jpeg`, `.webp`, `.svg`, `.woff`, `.woff2`, `.ttf`, `.otf`, `.ico`,
   а также `LICENSE`, `COPYING` и `NOTICE` без расширения;
-- **запрещены** `.html`, `.wasm`, `.node`, `.so`, `.dll`, `.exe`, `.sh`,
-  `.py`, `.jar` и любые другие исполняемые форматы;
+- **запрещены** `.wasm`, `.node`, `.so`, `.dll`, `.exe`, `.sh`,
+  `.py`, `.jar` и любые другие нативные или исполняемые форматы;
 - символические ссылки, абсолютные пути, `..` и шифрование ZIP запрещены.
 
 Приложение проверяет CRC, имена файлов и размеры. Пакет с опасным путём или
@@ -201,28 +209,28 @@ zip-бомбой не будет даже распакован.
 
 ### Поля
 
-| Поле            | Обязательно    | Правила                                                                                               |
-| :-------------- | :------------- | :---------------------------------------------------------------------------------------------------- |
-| `id`            | да             | `app.author.plugin`, латиница, цифры, `.` и `-`, до 64 символов, начинается с буквы                   |
-| `name`          | да             | 1–80 символов                                                                                         |
-| `version`       | да             | SemVer: `1.2.3`, `1.2.3-beta.1`                                                                       |
-| `apiVersion`    | да             | сейчас только `1`                                                                                     |
-| `minAppVersion` | нет            | минимальная версия приложения, по умолчанию `0.0.0`                                                   |
-| `description`   | да             | 1–600 символов                                                                                        |
-| `author`        | да             | строка или `{ "name": "...", "url": "https://..." }`                                                  |
-| `license`       | рекомендуется  | SPDX-идентификатор, например `MIT`                                                                    |
-| `homepage`      | нет            | только `https://`                                                                                     |
-| `source`        | рекомендуется  | ссылка на исходники, только `https://`                                                                |
-| `main`          | нет            | относительный `.js`, по умолчанию `index.js`                                                          |
-| `icon`          | нет            | относительный `png/jpg/webp/svg` до 512 КБ                                                            |
-| `screenshots`   | нет            | до 4 относительных `png/jpg/webp/svg` для карточки                                                    |
-| `permissions`   | нет            | массив известных разрешений (до 20)                                                                   |
-| `networkHosts`  | при `network`  | до 30 https-хостов; можно `*.example.com`, но без `*.com`, IP и `localhost` (они только в dev-режиме) |
-| `settings`      | нет            | до 20 настроек                                                                                        |
-| `cosmetic`      | нет            | `true` — косметический пак: разрешён только `page:css`                                                |
-| `module`        | нет            | `true` — запускать точку входа как ES-модуль (разрешены только относительные `./`)                    |
-| `changelog`     | для обновлений | до 4000 символов                                                                                      |
-| `categories`    | нет            | до 5 коротких тегов                                                                                   |
+| Поле            | Обязательно    | Правила                                                                                           |
+| :-------------- | :------------- | :------------------------------------------------------------------------------------------------ |
+| `id`            | да             | `app.author.plugin`, латиница, цифры, `.` и `-`, до 64 символов, начинается с буквы               |
+| `name`          | да             | 1–80 символов                                                                                     |
+| `version`       | да             | SemVer: `1.2.3`, `1.2.3-beta.1`                                                                   |
+| `apiVersion`    | да             | сейчас только `1`                                                                                 |
+| `minAppVersion` | нет            | минимальная версия приложения, по умолчанию `0.0.0`                                               |
+| `description`   | да             | 1–600 символов                                                                                    |
+| `author`        | да             | строка или `{ "name": "...", "url": "https://..." }`                                              |
+| `license`       | рекомендуется  | SPDX-идентификатор, например `MIT`                                                                |
+| `homepage`      | нет            | только `https://`                                                                                 |
+| `source`        | рекомендуется  | ссылка на исходники, только `https://`                                                            |
+| `main`          | нет            | относительный `.js`, по умолчанию `index.js`                                                      |
+| `icon`          | нет            | относительный `png/jpg/webp/svg` до 512 КБ                                                        |
+| `screenshots`   | нет            | до 4 относительных `png/jpg/webp/svg` для карточки                                                |
+| `permissions`   | нет            | массив известных разрешений (до 30)                                                               |
+| `networkHosts`  | нет            | до 30 https-хостов (если пусто при `network` — любые публичные https-хосты); `localhost`/IP в dev |
+| `settings`      | нет            | до 20 настроек                                                                                    |
+| `cosmetic`      | нет            | `true` — косметический пак: разрешён только `page:css`                                            |
+| `module`        | нет            | `true` — запускать точку входа как ES-модуль (разрешены только относительные `./`)                |
+| `changelog`     | для обновлений | до 4000 символов                                                                                  |
+| `categories`    | нет            | до 5 коротких тегов                                                                               |
 
 Неизвестное разрешение — ошибка, а не тихое игнорирование. Если в манифесте
 нет `page:script`, плагин с вызовом `octo.page.run()` не пройдёт проверку при
@@ -269,11 +277,12 @@ zip-бомбой не будет даже распакован.
 
 ### Квоты и ресурсы
 
-- `octo.storage` — до 256 КБ JSON на плагин.
-- Команды — до 64, строки панели — до 64, сочетания клавиш — по правилам
-  `shortcuts`.
-- `octo.page.run` — изолированный мир, таймаут 10 секунд, результат до 256 КБ.
-- `octo.page.injectCSS` — до 256 КБ CSS.
+- `octo.storage` — до **8 МБ** JSON на плагин.
+- Команды — до 64, строки панели — до 64, окна плагина — до 4, кнопки в шапке — до 4.
+- `octo.page.run` — изолированный мир, таймаут 10 секунд, аргументы и результат до 256 КБ.
+- `octo.net.fetch` / `octo.session.fetch` — тело запроса до 10 МБ, ответ до **32 МБ**.
+- `octo.downloads.save` — до 128 МБ; `octo.downloads.download` — поток до 1 ГБ.
+- `octo.page.injectCSS` — до 256 КБ CSS на блок (512 КБ всего).
 - Пакет — до 8 МБ; точка входа — до 2 МБ; отдельный файл — до 6 МБ.
 
 Карточка плагина в менеджере показывает, сколько занято хранилище и сколько
@@ -350,24 +359,28 @@ octo.app; // { version, electron, platform }
 
 ## API
 
-### `octo.settings.get()`
+### `octo.settings.get()` / `octo.settings.set(key, value)`
 
-Возвращает текущие значения настроек синхронно:
+Возвращает текущие значения настроек синхронно и позволяет обновлять обычные
+настройки (`boolean`, `string`, `textarea`, `number`, `select`, `color`) из кода
+плагина с немедленной синхронизацией в менеджере:
 
 ```js
 const { greeting, accent } = octo.settings.get();
+await octo.settings.set('greeting', 'Новое приветствие');
 ```
 
-Изменять настройки из кода нельзя — это делает пользователь в менеджере.
-Слушайте `octo.onSettingsChange`.
+Поля типов `secret` и `action` через `settings.set()` не изменяются.
 
 ### `octo.storage`
 
-Асинхронное хранилище плагина, до 256 КБ на плагин. Значения должны
+Асинхронное хранилище плагина, до **8 МБ** на плагин. Значения должны
 сериализоваться в JSON.
 
 ```js
 await octo.storage.set('last-run', Date.now());
+await octo.storage.setMany({ count: 1, mode: 'fast' });
+const all = await octo.storage.getAll();
 const last = await octo.storage.get('last-run');
 const keys = await octo.storage.keys();
 const usage = await octo.storage.usage(); // { bytes, limit }
@@ -375,8 +388,23 @@ await octo.storage.remove('last-run');
 await octo.storage.clear();
 ```
 
-Ключ — `[a-zA-Z0-9._-]`, до 64 символов. Хранилище переживает обновления от
-того же издателя и удаляется вместе с плагином (см. «Обновления вручную»).
+Ключ — `[a-zA-Z0-9._-]`, до 64 символов. Хранилище переживает обновления и
+удаляется вместе с плагином.
+
+### `octo.assets` и `octo.app.getState()`
+
+Чтение файлов, упакованных внутрь самого плагина, и получение живого состояния
+окна приложения:
+
+```js
+const files = await octo.assets.list();
+const template = await octo.assets.read('panel.html', 'utf8');
+const rawBytes = await octo.assets.read('icon.png', 'bytes'); // Uint8Array
+const url = octo.assets.url('icon.png'); // octo-plugin://<id>/icon.png
+
+const appState = await octo.app.getState();
+// { version, electron, platform, locale, dir, focused, fullscreen, pip, chatOpen, playing, profile, pageUrl }
+```
 
 ### `octo.theme.get()`
 
@@ -504,14 +532,15 @@ await octo.page.setCSS('frame', 'body { outline: 2px solid #8c84a9; }');
 await octo.page.removeCSS('frame');
 ```
 
-### `octo.page.run(code)` / `getMediaInfo()` / `watch()` — `page:script`
+### `octo.page.run(code, args)` / `postMessage` / `waitFor` / `getMediaInfo` / `watch` — `page:script`
 
-Выполняет строку JavaScript в **изолированном мире** страницы TikTok:
+Выполняет строку JavaScript в **изолированном мире** страницы TikTok с передачей
+необязательного JSON-аргумента `args`:
 
 - DOM доступен (`document`, `querySelector`, события, атрибуты, стили);
 - внутренние объекты сайта и его JS-переменные — нет;
 - Node, `require`, `process` — нет;
-- результат должен сериализоваться в JSON (строка, число, массив, объект).
+- аргументы и результат сериализуются в JSON (до 256 КБ).
 
 Граница проводится в самом изолированном мире Chromium, где выполняется скрипт:
 
@@ -529,33 +558,82 @@ await octo.page.removeCSS('frame');
 - если защиту мира включить не удалось, скрипт не выполняется вовсе, а вызов
   отклоняется с ошибкой.
 
-Замки ставятся только в мире плагина: сайт и другие плагины их не видят.
+Замки ставятся только в мире плагина: сайт и другие плагины их не видят. Внутри
+изолированного мира также доступен замороженный мост `octoBridge` (`emit` /
+`on`) для двусторонней связи с кодом плагина без поллинга.
 
 ```js
-const title = await octo.page.run(`return document.title;`);
+// Аргументы доступны внутри скрипта как переменная args:
+const count = await octo.page.run(
+  `document.querySelectorAll(args.sel).forEach((el) => el.setAttribute('data-seen', '1'));
+   return document.querySelectorAll(args.sel).length;`,
+  { sel: 'video' },
+);
 
-const videos = await octo.page.run(`
-  return [...document.querySelectorAll('video')].map((video) => ({
-    width: video.getBoundingClientRect().width,
-    paused: video.paused,
-  }));
+// Двусторонний обмен «кнопка на странице ↔ плагин»:
+const offMsg = octo.page.onMessage('dl-click', async (payload) => {
+  await octo.page.postMessage('dl-ack', { ok: true, id: payload.id });
+});
+await octo.page.run(`
+  octoBridge.on('dl-ack', (res) => console.log('ack', res));
+  octoBridge.emit('dl-click', { id: '123' });
 `);
+
+// Ожидание появления элемента через MutationObserver:
+const hit = await octo.page.waitFor('[data-e2e="comment-item"]', { timeoutMs: 8000 });
 ```
 
-Код выполняется как тело функции, поэтому используйте `return`; можно вернуть
-Promise, результат дождётся его. Ошибка страницы вернётся как отклонённый
-Promise с её текстом. Не чаще 120 вызовов в минуту; результат — до 256 КБ JSON.
-
-Для типовых сценариев доступны безопасные хелперы без ручного парсинга DOM:
+Для типовых медиа-сценариев доступны структурированные хелперы:
 
 ```js
 const media = await octo.page.getMediaInfo();
-// { url, title, author, description, video: { playing, paused, time, duration, width, height } | null }
+// { url, title, author, authorName, description, videoId, videoUrl, hashtags, music, createTime, poster, sources, isBlob, video }
 
-const stop = await octo.page.watch('comments', '[data-e2e="comment-item"]', (event) => {
-  // event: { id, count, matched, texts }
+const offVideo = octo.page.onVideoChange((info) => {
+  octo.log('Новое видео:', info.videoId, info.author);
 });
-await stop(); // или octo.page.unwatch('comments')
+
+const stop = await octo.page.watch(
+  'comments',
+  '[data-e2e="comment-item"]',
+  (event) => {
+    // event: { id, count, matched, texts, items? }
+  },
+  { attributes: ['data-id'], limit: 20 },
+);
+```
+
+### `octo.page.getResources()` / `onResource()` — `page:network`
+
+Позволяет наблюдать за реальными URL, статусом, размером и MIME-типом
+медиапотоков и ресурсов, которые загружает страница TikTok (полезно, когда
+`<video src="blob:...">` воспроизводится через MSE). Cookies и заголовки
+авторизации сюда не передаются.
+
+```js
+const streams = await octo.page.getResources({ kind: 'video', limit: 20 });
+// [{ id, url, method, status, resourceType, kind, mimeType, contentLength, contentRange, pageUrl, timestamp }]
+
+const off = octo.page.onResource(
+  (item) => {
+    octo.log('Найден поток:', item.url, item.mimeType, item.contentLength);
+  },
+  { kind: 'media' },
+);
+```
+
+### `octo.session.fetch(url, options)` — `page:session`
+
+Выполняет запрос к `tiktok.com` и его медиа-CDN с активной сессией вкладки
+(cookies и `Referer: https://www.tiktok.com/`), возвращая текст, JSON или
+сырые байты (до 32 МБ). Заголовки `set-cookie` из ответа вырезаются, а чужие
+сайты за пределами TikTok и его CDN отклоняются.
+
+```js
+const res = await octo.session.fetch(videoStreamUrl, {
+  responseType: 'bytes', // 'text' | 'json' | 'bytes' | 'base64'
+});
+// res.bytes -> Uint8Array
 ```
 
 > **Риск.** `page:script` — самое сильное разрешение. Плагин видит содержимое
@@ -569,47 +647,103 @@ await stop(); // или octo.page.unwatch('comments')
 
 ### `octo.playback` — `playback`
 
-Управление текущим роликом.
+Управление текущим роликом, громкостью (до 200 %), эквалайзером, картинкой и PiP.
 
 ```js
 const status = await octo.playback.status();
-// { playing, muted, time, duration, volume, speed }
+// { playing, muted, time, duration, volume, speed, loop, equalizer, mono, fit, picture, abLoop, pip }
 
-await octo.playback.playPause();
+await octo.playback.play();
+await octo.playback.pause();
+await octo.playback.setMuted(true);
 await octo.playback.seek(12.5);
-await octo.playback.setVolume(0.4); // 0…1
+await octo.playback.setVolume(1.5); // 0…2 (до 200 %)
 await octo.playback.setSpeed(1.5); // 0.5…3
-const off = octo.playback.onChange((state) => {
-  // { playing, muted, volume, speed, url }
-});
+await octo.playback.setLoop(true);
+await octo.playback.setEqualizer('music'); // 'off' | 'speech' | 'music'
+await octo.playback.setPicture({ brightness: 105, contrast: 110, sharpness: 40 });
 ```
-
-Громкость и скорость сохраняются как обычные настройки приложения: плагин
-меняет их для пользователя, а не только для одного вызова.
 
 ### `octo.feed.next()` / `octo.feed.prev()` — `feed`
 
 Перелистывает ленту на следующее или предыдущее видео тем же путём, что и
 кнопки приложения. Работает и в PiP.
 
-### `octo.downloads.add(url)` — `downloads`
+### `octo.downloads` — `downloads`
 
-Запускает загрузку файла по ссылке TikTok или его CDN. Разрешены только
-`https://tiktok.com`, `https://*.tiktok.com` и `https://*.tiktokcdn*.com`;
-остальные адреса отклоняются. Имя файла и папка подчиняются настройкам
-«Загрузок» приложения.
+Потоковая загрузка медиафайлов с проверкой HTTP-статуса, MIME и magic bytes,
+поддержкой `Referer` и сессии TikTok, сохранением собственных буферов (`save`) и
+управлением очередью (`list`, `wait`, `pause`, `resume`, `cancel`, `extractAudio`).
+
+```js
+// Скачать видео с гарантированной проверкой ответа (403/HTML отклоняются до записи файла):
+const file = await octo.downloads.download(videoUrl, {
+  filename: 'clip.mp4',
+  expectedMime: 'video/',
+  referer: 'https://www.tiktok.com/',
+  saveAs: false,
+});
+// { id, url, filename, path, state: 'completed', status: 200, mimeType: 'video/mp4', totalBytes, receivedBytes }
+
+// Сохранить готовые байты/текст и извлечь аудио из скачанного видео:
+await octo.downloads.save({ filename: 'meta.json', data: JSON.stringify(meta) });
+await octo.downloads.extractAudio(file.id);
+const off = octo.downloads.onChange((entry) => octo.log(entry.id, entry.percent));
+```
+
+### `octo.ui.window` и `octo.ui.toolbar` — `ui:window`
+
+Позволяют открывать собственные песочные HTML-окна плагина (с темой MD3 и
+обменом `octoPanel.postMessage` / `octo.ui.window.postMessage`) и добавлять
+кнопки с бейджами в верхнюю полосу приложения:
+
+```js
+await octo.ui.toolbar.add({
+  id: 'dl-btn',
+  title: 'Загрузчик',
+  icon: 'download', // пресет, путь к картинке или символ
+  badge: '1',
+  run: () => octo.ui.window.open({ id: 'panel', file: 'panel.html', title: 'Загрузчик' }),
+});
+```
 
 ### `octo.ui.overlay.show(spec)` / `hide(id)` — `overlay`
 
-Короткая текстовая плашка поверх страницы.
+Текстовая плашка поверх страницы (поддерживает обновление по `id`, `subtext`,
+полосу прогресса `progress: 0..100`, `position` и `tone`).
 
 ```js
-const { id } = await octo.ui.overlay.show({ text: 'Готово', timeoutMs: 2500 });
-await octo.ui.overlay.hide(id);
+await octo.ui.overlay.show({
+  id: 'dl',
+  text: 'Скачивание ролика',
+  subtext: '45%',
+  progress: 45,
+  position: 'bottom-right',
+  timeoutMs: 0, // не скрывать автоматически
+});
+await octo.ui.overlay.hide('dl');
 ```
 
-HTML, картинки и чужие элементы не вставляются: только текст (до 200 символов),
-который исчезает сам через `timeoutMs` (500–15000).
+### `octo.library` и `octo.notes` — `library`
+
+Работа с локальными закладками библиотеки, очередью «Посмотреть позже» и
+заметками к авторам:
+
+```js
+await octo.library.addCurrent({ queue: true, note: 'Референс' });
+const { items, queue } = await octo.library.list();
+await octo.notes.set('@author', { note: 'Монтаж', tags: ['vfx', 'color'] });
+```
+
+### `octo.history` — `history`
+
+Доступ к локальной истории просмотров: `octo.history.list({ query, author, limit })`,
+`remove(id)`, `clear()`, `open(id)`.
+
+### `octo.capture.frame(options)` — `capture`
+
+Снимает кадр страницы (`png` / `jpeg`) в `dataUrl`, `base64` или `Uint8Array`
+(`bytes`), при `save: true` сохраняет файл на диск.
 
 ### `octo.i18n.get()` — `i18n`
 
@@ -617,43 +751,35 @@ HTML, картинки и чужие элементы не вставляютс�
 const { locale, dir } = await octo.i18n.get(); // { locale: 'ru', dir: 'ltr' }
 ```
 
-Язык интерфейса приложения и направление текста. Переводы своих строк плагин
-хранит сам.
+### `octo.clipboard` — `clipboard` и `clipboard:read`
 
-### `octo.clipboard.write(text)` — `clipboard`
-
-Копирует текст (до 10 000 символов) в буфер обмена. Читать буфер и подменять
-его без вызова плагина нельзя.
+`octo.clipboard.write(text)` (до 100 000 символов) и `octo.clipboard.writeImage(input)`
+работают с разрешением `clipboard`. Чтение текста `octo.clipboard.readText()`
+требует отдельного разрешения `clipboard:read`.
 
 ### `octo.os.notify({ title, body })` — `os:notify`
 
 Показывает системное уведомление от имени TikTok Octo. Заголовок до 80
-символов, текст до 300; не больше 10 уведомлений в минуту. Чужие уведомления
-плагин не читает. Если система не поддерживает уведомления, текст показывается
-обычной плашкой приложения.
-
-```js
-await octo.os.notify({ title: 'Сохранено', body: 'Видео добавлено в очередь' });
-```
+символов, текст до 300; не больше 10 уведомлений в минуту.
 
 ### `octo.net.fetch(url, options)` — `network`
 
-Запрос к вашему серверу. Только `https://` (и `http://localhost` для
-разработки), только хосты из `networkHosts`, без cookies приложения и сессии
-TikTok.
+HTTP/HTTPS-запросы к внешним API (и `http://localhost` в dev-режиме), без
+cookies приложения и сессии TikTok. Если `networkHosts` в манифесте пуст,
+разрешены любые публичные https-хосты.
 
 ```js
-const response = await octo.net.fetch('https://api.example.com/v1/ping', {
+const response = await octo.net.fetch('https://api.example.com/v1/file.bin', {
   method: 'GET',
-  headers: { Accept: 'application/json' },
+  responseType: 'bytes', // 'text' | 'json' | 'bytes' | 'base64'
+  timeoutMs: 30000,
 });
-// { ok, status, url, headers, text }
+// { ok, status, statusText, url, mimeType, headers, size, bytes }
 ```
 
-Ограничения: методы `GET/POST/PUT/PATCH/DELETE`, тело до 100 КБ, ответ до
-2 МБ, таймаут 15 с, 30 запросов в минуту, редирект на другой хост запрещён.
-Заголовки `Cookie`, `Host`, `Origin`, `Referer`, `Content-Length` отбрасываются.
-Это не замена `fetch` со страницы: cookies TikTok сюда не попадают.
+Ограничения: методы `GET/HEAD/OPTIONS/POST/PUT/PATCH/DELETE`, тело до 10 МБ,
+ответ до 32 МБ, таймаут до 60 с, 120 запросов в минуту. Заголовки `Cookie`,
+`Host`, `Origin`, `Content-Length` отбрасываются (`Referer` с `https://` разрешён).
 
 ### `octo.navigate(url)` — `navigation`
 
@@ -702,23 +828,30 @@ await octo.secrets.clear();
 перечисляются в `permissions`, показываются в диалоге установки и включаются по
 умолчанию сразу после установки:
 
-| Разрешение    | Риск    | Что даёт                                                               |
-| :------------ | :------ | :--------------------------------------------------------------------- |
-| `page:css`    | средний | добавлять, обновлять и удалять CSS на странице                         |
-| `page:script` | высокий | DOM, `getMediaInfo`, `watch` и скрипт в изолированном мире             |
-| `network`     | высокий | https-запросы (к хостам из `networkHosts` или любым, если список пуст) |
-| `navigation`  | средний | открывать страницы tiktok.com в приложении                             |
-| `shortcuts`   | средний | назначать горячие клавиши                                              |
-| `links`       | низкий  | открывать https-ссылки в браузере                                      |
-| `playback`    | средний | управлять плеером и подписываться на его состояние                     |
-| `feed`        | средний | перелистывать ленту вперёд и назад                                     |
-| `downloads`   | высокий | запускать загрузку по ссылке TikTok или его CDN                        |
-| `overlay`     | низкий  | показывать короткую текстовую плашку поверх страницы                   |
-| `i18n`        | низкий  | узнавать язык интерфейса и направление текста                          |
-| `clipboard`   | низкий  | копировать текст в буфер обмена                                        |
-| `os:notify`   | низкий  | показывать системные уведомления от имени приложения                   |
+| Разрешение       | Риск    | Что даёт                                                                 |
+| :--------------- | :------ | :----------------------------------------------------------------------- |
+| `page:css`       | средний | добавлять, обновлять и удалять CSS на странице                           |
+| `page:script`    | высокий | DOM, `getMediaInfo`, `watch`, `waitFor`, `octoBridge` и скрипт на стр.   |
+| `page:network`   | высокий | наблюдать за URL, MIME и размером медиапотоков и ресурсов страницы       |
+| `page:session`   | высокий | выполнять запросы к tiktok.com и его CDN с активной сессией вкладки      |
+| `network`        | высокий | https-запросы (к хостам из `networkHosts` или любым, если список пуст)   |
+| `navigation`     | средний | открывать страницы tiktok.com в приложении                               |
+| `shortcuts`      | средний | назначать горячие клавиши                                                |
+| `links`          | низкий  | открывать https-ссылки в браузере                                        |
+| `playback`       | средний | управлять плеером, громкостью до 200 %, эквалайзером, картинкой и PiP    |
+| `feed`           | средний | перелистывать ленту вперёд и назад                                       |
+| `downloads`      | высокий | потоковые загрузки TikTok/CDN/разрешённых хостов, `save`, очередь, аудио |
+| `ui:window`      | низкий  | открывать песочные HTML-окна плагина и добавлять кнопки в шапку          |
+| `overlay`        | низкий  | показывать плашку и прогресс поверх страницы                             |
+| `capture`        | средний | делать снимок кадра страницы (PNG/JPEG)                                  |
+| `library`        | средний | читать и менять закладки библиотеки, очередь и заметки к авторам         |
+| `history`        | средний | читать и очищать локальную историю просмотров                            |
+| `i18n`           | низкий  | узнавать язык интерфейса и направление текста                            |
+| `clipboard`      | низкий  | копировать текст и изображения в буфер обмена                            |
+| `clipboard:read` | средний | читать текст из системного буфера обмена                                 |
+| `os:notify`      | низкий  | показывать системные уведомления от имени приложения                     |
 
-Пользователь может включить или отключить **любое** из 13 разрешений прямо в
+Пользователь может включить или отключить **любое** из 20 разрешений прямо в
 карточке плагина в менеджере (изменения применяются сразу без перезапуска, а
 кнопка «Сбросить по умолчанию» возвращает набор прав из манифеста). При
 отключении разрешения вызовы соответствующего API отклоняются с ошибкой
@@ -734,7 +867,7 @@ await octo.secrets.clear();
 2. **ZIP.** CRC, лимиты, запрет symlink/path traversal/ZIP64/шифрования.
 3. **Диалог установки.** Короткое подтверждение с автором, версией,
    источником, запрошенными разрешениями, сетевыми хостами и кодом плагина.
-4. **Гибкие разрешения.** Любое из 13 разрешений включается и отключается
+4. **Гибкие разрешения.** Любое из 20 разрешений включается и отключается
    переключателем в карточке установленного плагина без проверки подписей и
    блокировок по коду.
 5. **Песочница.** Отдельное скрытое окно, `sandbox: true`,

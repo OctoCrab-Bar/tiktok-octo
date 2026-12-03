@@ -84,6 +84,7 @@ const el = {
   btnPanel: $('btnPanel'),
   btnStickers: $('btnStickers'),
   btnPluginsActive: $('btnPluginsActive'),
+  pluginToolsGroup: $('pluginToolsGroup'),
   chat: $('btnChat'),
   chatResize: $('chatResize'),
   sideNav: $('appSideNav'),
@@ -428,6 +429,7 @@ const state = {
     items: [],
     rows: [],
     commands: [],
+    toolbarButtons: [],
   },
 };
 
@@ -1923,6 +1925,74 @@ function renderStickerPicker(summary) {
 }
 
 let activePluginsSignature = '';
+let pluginToolbarSignature = '';
+
+function renderPluginToolbar(summary) {
+  const container = el.pluginToolsGroup;
+  if (!container) return;
+  const plugins = summary || state.plugins || {};
+  const list =
+    state.safeMode === true
+      ? []
+      : Array.isArray(plugins.toolbarButtons)
+        ? plugins.toolbarButtons
+        : [];
+  const sig = list
+    .map(
+      (btn) =>
+        `${btn.id}:${btn.title}:${btn.iconType}:${btn.iconValue}:${btn.badge}:${btn.active ? 1 : 0}`,
+    )
+    .join('|');
+  if (sig === pluginToolbarSignature) return;
+  pluginToolbarSignature = sig;
+  container.replaceChildren();
+  container.classList.toggle('is-group-empty', list.length === 0);
+
+  for (const btn of list) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `icon-btn plugin-tool-btn${btn.active ? ' is-on' : ''}`;
+    button.dataset.pluginToolbarBtn = btn.id;
+    button.title = btn.title;
+    button.setAttribute('aria-label', btn.title);
+    button.setAttribute('aria-pressed', String(Boolean(btn.active)));
+    button.setAttribute('data-i18n-skip', '');
+
+    if (btn.iconType === 'preset' && window.octoUiCore?.buildSvgIcon) {
+      const svg = window.octoUiCore.buildSvgIcon(btn.iconValue || 'puzzle');
+      if (svg) button.append(svg);
+    } else if (btn.iconType === 'data' && btn.iconValue) {
+      const img = document.createElement('img');
+      img.className = 'plugin-tool-icon-img';
+      img.src = btn.iconValue;
+      img.alt = '';
+      img.draggable = false;
+      button.append(img);
+    } else {
+      const span = document.createElement('span');
+      span.className = 'plugin-tool-icon-text';
+      span.setAttribute('aria-hidden', 'true');
+      span.setAttribute('data-i18n-skip', '');
+      span.textContent = btn.iconValue || '•';
+      button.append(span);
+    }
+
+    if (btn.badge) {
+      const badge = document.createElement('span');
+      badge.className = 'plugin-tool-badge';
+      badge.setAttribute('data-i18n-skip', '');
+      badge.textContent = btn.badge;
+      button.append(badge);
+    }
+
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      api.cmd(btn.id);
+    });
+
+    container.append(button);
+  }
+}
 
 /**
  * Быстрая боковая панель плагинов справа под кнопкой в шапке:
@@ -4304,6 +4374,7 @@ function render() {
   renderPopovers();
   renderStickerPicker(state.stickers);
   renderActivePlugins(state.plugins);
+  renderPluginToolbar(state.plugins);
   renderPalette();
   window.octoUiCustom?.renderTopbarButtons?.(state.topbarButtons, state.uiCustom, state);
   window.octoUiCustom?.apply(state.uiCustom);

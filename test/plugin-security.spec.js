@@ -51,9 +51,9 @@ test('манифест: обязательные поля, версии и ра�
   expect(validateManifest(rawManifest({ main: '../index.js' })).ok).toBe(false);
   expect(validateManifest(rawManifest({ permissions: ['page:script'] })).ok).toBe(true);
   expect(validateManifest(rawManifest({ permissions: ['root'] })).ok).toBe(false);
-  expect(validateManifest(rawManifest({ permissions: ['network'], networkHosts: [] })).ok).toBe(
-    false,
-  );
+  const openNet = validateManifest(rawManifest({ permissions: ['network'], networkHosts: [] }));
+  expect(openNet.ok).toBe(true);
+  expect(openNet.warnings.length).toBeGreaterThan(0);
 
   expect(compareVersions('1.10.0', '1.9.9')).toBe(1);
   expect(compareVersions('1.0.0-beta.2', '1.0.0-beta.10')).toBe(-1);
@@ -88,7 +88,7 @@ test('навигация и горячие клавиши: только безо
 });
 
 test('разрешения: переопределение, порядок описания и сброс', () => {
-  expect(ALL_PERMISSION_IDS).toHaveLength(13);
+  expect(ALL_PERMISSION_IDS).toHaveLength(20);
 
   const manifestPerms = ['page:css', 'playback'];
   expect(resolvePermissions(manifestPerms, {})).toEqual(['page:css', 'playback']);
@@ -97,7 +97,7 @@ test('разрешения: переопределение, порядок оп�
   ).toEqual(['playback', 'clipboard']);
 
   const described = describeAllPermissions(['playback', 'clipboard'], manifestPerms);
-  expect(described).toHaveLength(13);
+  expect(described).toHaveLength(20);
   // Запрошенные в манифесте идут первыми, затем остальные.
   expect(described.slice(0, 2).map((item) => item.id)).toEqual(['page:css', 'playback']);
   expect(described[0]).toMatchObject({ id: 'page:css', requested: true, enabled: false });
@@ -210,7 +210,7 @@ test('ZIP: детерминированная упаковка, CRC и защи�
   expect(idx).toBeGreaterThan(0);
 });
 
-test('манифест с 13 правами, настройками, ES-модулем и встроенной подписью', () => {
+test('манифест с 20 правами, настройками, ES-модулем и встроенной подписью', () => {
   const crypto = require('node:crypto');
   const { applySettings } = require('../src/main/plugins/manifest');
   const {
@@ -218,10 +218,12 @@ test('манифест с 13 правами, настройками, ES-моду
     parseAndVerifySignatureFile,
   } = require('../src/main/plugins/signature');
 
-  // 1. Все 13 разрешений помещаются в манифест.
+  // 1. Все 20 разрешений помещаются в манифест.
   const allPerms = [
     'page:css',
     'page:script',
+    'page:network',
+    'page:session',
     'network',
     'navigation',
     'shortcuts',
@@ -229,9 +231,14 @@ test('манифест с 13 правами, настройками, ES-моду
     'playback',
     'feed',
     'downloads',
+    'ui:window',
     'overlay',
+    'capture',
+    'library',
+    'history',
     'i18n',
     'clipboard',
+    'clipboard:read',
     'os:notify',
   ];
   const fullManifest = manifestWith({
@@ -245,7 +252,7 @@ test('манифест с 13 правами, настройками, ES-моду
       { key: 'run_check', type: 'action', title: 'Проверка', buttonLabel: 'Проверить' },
     ],
   });
-  expect(fullManifest.permissions).toHaveLength(13);
+  expect(fullManifest.permissions).toHaveLength(20);
   expect(fullManifest.module).toBe(true);
   expect(fullManifest.settings.find((s) => s.key === 'accent').default).toBe('#ff00aa');
 
@@ -472,4 +479,41 @@ test('строгие networkHosts в манифесте и каталоге', ()
     ],
   });
   expect(normalized.plugins[0].releases[0].networkHosts).toEqual(['api.example.com']);
+});
+
+test('media-guard: TikTok CDN URL, MIME, magic bytes и классификация ресурсов', () => {
+  const {
+    isTikTokMediaUrl,
+    detectSniffedMime,
+    matchesExpectedMime,
+    classifyResource,
+  } = require('../src/main/plugins/media-guard');
+
+  expect(isTikTokMediaUrl('https://v16-webapp-prime.tiktok.com/video/tos/clip.mp4')).toBe(true);
+  expect(isTikTokMediaUrl('https://v16m.tiktokcdn-us.com/abc/video.mp4')).toBe(true);
+  expect(isTikTokMediaUrl('https://p16-sign-sg.tiktokcdn.com/img.webp')).toBe(true);
+  expect(isTikTokMediaUrl('https://sf16-ies-music-va.tiktokv.com/audio.mp3')).toBe(true);
+  expect(isTikTokMediaUrl('https://p16-va.ibyteimg.com/cover.jpg')).toBe(true);
+  expect(isTikTokMediaUrl('https://evil.example.com/clip.mp4')).toBe(false);
+  expect(isTikTokMediaUrl('http://v16.tiktokcdn.com/clip.mp4')).toBe(false);
+  expect(isTikTokMediaUrl('http://127.0.0.1:8080/clip.mp4', false)).toBe(false);
+  expect(isTikTokMediaUrl('http://127.0.0.1:8080/clip.mp4', true)).toBe(true);
+
+  const mp4 = Buffer.from([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
+  const html = Buffer.from('<!DOCTYPE html><html><body>403</body></html>');
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect(detectSniffedMime(mp4)).toBe('video/mp4');
+  expect(detectSniffedMime(html)).toBe('text/html');
+  expect(detectSniffedMime(png)).toBe('image/png');
+
+  expect(matchesExpectedMime('video/mp4; codecs="avc1"', 'video/')).toBe(true);
+  expect(matchesExpectedMime('text/html; charset=utf-8', 'video/')).toBe(false);
+  expect(matchesExpectedMime('audio/mpeg', ['video/', 'audio/'])).toBe(true);
+
+  expect(classifyResource('video/mp4', 'media', 'https://cdn.example/v')).toBe('video');
+  expect(classifyResource('audio/mp4', 'xhr', 'https://cdn.example/a')).toBe('audio');
+  expect(classifyResource('text/vtt', 'other', 'https://cdn.example/sub.vtt')).toBe('subtitle');
+  expect(classifyResource('application/json', 'xhr', 'https://www.tiktok.com/api/item')).toBe(
+    'api',
+  );
 });

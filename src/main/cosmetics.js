@@ -24,6 +24,8 @@ const { evalInPage } = require('./page-eval');
 const { isTikTokUrl } = require('./shared');
 const autoTheme = require('./auto-theme');
 const badges = require('./badges');
+const videoDate = require('./video-date');
+const i18n = require('./i18n');
 const md3Site = require('./md3-site');
 const logger = require('./logger');
 const { EMOJI_SCRIPT } = require('./tiktok-emoji');
@@ -1802,6 +1804,11 @@ const IMPLEMENTATIONS = {
     js: () => badges.badgesScript(),
     cleanupJs: badges.BADGES_CLEANUP_JS,
   },
+  'feed-publish-date': {
+    css: videoDate.FEED_DATE_CSS,
+    js: () => videoDate.feedDateScript(i18n.currentLanguage()),
+    cleanupJs: videoDate.FEED_DATE_CLEANUP_JS,
+  },
 };
 
 /**
@@ -2245,6 +2252,7 @@ function toggle(id) {
   }
 
   const next = !isEnabled(id);
+  logger.info('cosmetics', 'toggle', { id, enabled: next });
   writeState({ cosmetics: { ...settings(), [id]: next } });
   setCosmeticsState(effectiveSettings());
   if (id === 'rainbow-theme') syncThemeContext();

@@ -3,6 +3,8 @@
 const { session } = require('electron');
 const { PARTITION, CHROME_UA, isTikTokUrl, isAuthHost, isOAuthPopupUrl } = require('./shared');
 const downloads = require('./downloads');
+const pageNetwork = require('./plugins/page-network');
+const { applyRefererMarker } = require('./plugins/media-guard');
 const region = require('./region');
 const { findAppLanguage } = require('./language-catalog');
 const { readState, writeState } = require('./store');
@@ -224,8 +226,15 @@ function isFreshProfileRequest(details) {
 
 function installSessionHeaders(ses) {
   const hints = clientHintValues();
-  ses.webRequest.onBeforeSendHeaders({ urls: ['https://*/*'] }, (details, callback) => {
+  // Локальные адреса нужны только тестам и dev-плагинам: для них переводим маркер Referer.
+  const filter = { urls: ['https://*/*', 'http://127.0.0.1/*', 'http://localhost/*'] };
+  ses.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
     const url = details.url || '';
+    if (details.requestHeaders && applyRefererMarker(details.requestHeaders)) {
+      logger.throttled('plugin-referer', 5000, 'DEBUG', 'session', 'plugin referer applied', {
+        url: logger.sanitizeUrl(url),
+      });
+    }
     const isTikTok = isTikTokUrl(url);
     const isOAuth = !isTikTok && isOAuthPopupUrl(url);
     if (isTikTok) {
@@ -288,6 +297,7 @@ function installNetworkDiagnostics(ses) {
   });
 
   ses.webRequest.onCompleted(filter, (details) => {
+    pageNetwork.recordCompleted(ses, details);
     const code = Number(details.statusCode) || 0;
     if (
       details.method === 'POST' &&
@@ -375,6 +385,7 @@ function prepareSession(partition) {
     region.installSessionHooks(ses);
     installSessionHeaders(ses);
     installNetworkDiagnostics(ses);
+    pageNetwork.attachSession(ses);
 
     // Chromium сам добавляет веса (;q=0.9, …) к списку языков; если передать
     // уже взвешенную строку, получается битый заголовок «ru;q=0.9;q=0.9».

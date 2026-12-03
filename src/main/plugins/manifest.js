@@ -613,7 +613,7 @@ function validateManifest(raw, options = {}) {
       }
     }
   }
-  if (permissions.length > 20) errors.push('permissions: не больше 20 разрешений');
+  if (permissions.length > 30) errors.push('permissions: не больше 30 разрешений');
 
   const networkHosts = [];
   if (raw.networkHosts !== undefined) {
@@ -632,7 +632,7 @@ function validateManifest(raw, options = {}) {
     }
   }
   if (permissions.includes('network') && networkHosts.length === 0) {
-    errors.push('networkHosts: для разрешения network нужен хотя бы один хост');
+    warnings.push('networkHosts не указаны: разрешены любые публичные https-хосты');
   }
   if (!permissions.includes('network') && networkHosts.length) {
     warnings.push('networkHosts указаны, но разрешение network не запрошено');

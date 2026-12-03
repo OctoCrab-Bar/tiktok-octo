@@ -34,11 +34,16 @@ const LIMITS = {
   iconBytes: 512 * 1024,
   pageScriptBytes: 512 * 1024,
   cssBytes: 256 * 1024,
-  storageBytes: 256 * 1024,
-  networkResponseBytes: 2 * 1024 * 1024,
+  storageBytes: 8 * 1024 * 1024,
+  networkResponseBytes: 32 * 1024 * 1024,
+  networkRequestBytes: 10 * 1024 * 1024,
+  downloadSaveBytes: 128 * 1024 * 1024,
+  downloadStreamBytes: 1024 * 1024 * 1024,
   maxPlugins: 24,
   maxCommands: 64,
   maxPanelRows: 64,
+  maxPluginWindows: 4,
+  maxToolbarButtons: 4,
 };
 
 const API_VERSION = 1;

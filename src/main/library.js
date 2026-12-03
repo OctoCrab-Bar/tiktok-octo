@@ -130,6 +130,51 @@ async function addCurrent({ queue: toQueue = false } = {}) {
   return item;
 }
 
+function addItem({
+  url,
+  author = '',
+  title = '',
+  time = 0,
+  note = '',
+  queue: toQueue = false,
+  silent = false,
+} = {}) {
+  const cleanUrl = typeof url === 'string' ? url.trim() : '';
+  if (!isTikTokUrl(cleanUrl)) return null;
+  const cleanSec = Math.max(0, Math.round(Number(time) || 0));
+  const existing = items.find(
+    (item) => item.url === cleanUrl && Math.abs(item.time - cleanSec) < 2,
+  );
+  if (existing) {
+    if (toQueue && !queue.includes(existing.id)) {
+      queue.unshift(existing.id);
+      save();
+    }
+    return existing;
+  }
+
+  const item = {
+    id: crypto.randomUUID(),
+    url: cleanUrl,
+    author:
+      typeof author === 'string' && author.trim()
+        ? author.trim().slice(0, 80)
+        : authorFromUrl(cleanUrl),
+    title: cleanTitle(title),
+    time: cleanSec,
+    note: typeof note === 'string' ? note.slice(0, 500) : '',
+    savedAt: Date.now(),
+  };
+  items.unshift(item);
+  items = items.slice(0, MAX_ITEMS);
+  if (toQueue) queue.unshift(item.id);
+  save();
+  if (!silent) {
+    toast(toQueue ? 'Добавлено в «Посмотреть позже»' : 'Ролик сохранён в библиотеку');
+  }
+  return item;
+}
+
 function remove(id) {
   const next = items.filter((item) => item.id !== id);
   if (next.length === items.length) return;
@@ -375,6 +420,7 @@ module.exports = {
   buildMarkdown,
   buildJson,
   addCurrent,
+  addItem,
   remove,
   setNote,
   toggleQueue,

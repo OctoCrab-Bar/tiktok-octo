@@ -33,6 +33,11 @@ const COSMETIC_RULES = [
     label: 'Бейджи сообщества у ников',
     default: true,
   },
+  {
+    id: 'feed-publish-date',
+    label: 'Дата публикации рядом с ником',
+    default: true,
+  },
 ];
 
 module.exports = { COSMETIC_RULES };

@@ -1,1781 +1,936 @@
 <!doctype html>
-<html lang="ru" data-type="software" data-radius="soft" data-buttons="tonal" data-motion>
+<html lang="ru" data-scheme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>TikTok Octo: десктопный клиент TikTok</title>
+    <title>TikTok Octo — клиент TikTok для Linux, Windows и macOS</title>
     <meta
       name="description"
-      content="Официальный сайт TikTok в отдельном окне на Electron: полоса 44 пикселя, мини-плеер поверх всех окон, таймер сна и плагины. Без API и парсинга."
+      content="Неофициальный десктопный клиент TikTok на Electron: официальный сайт в отдельном окне Material 3, мини-плеер поверх окон, боковой чат, таймер сна, 20 палитр и плагины."
     />
-    <meta name="site-kind" content="software" />
-    <meta name="page-type" content="software" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#191624" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="TikTok Octo: десктопный клиент TikTok" />
+    <meta property="og:site_name" content="TikTok Octo" />
+    <meta property="og:url" content="https://ttocto.ru/" />
+    <meta property="og:title" content="TikTok Octo — TikTok на компьютере" />
     <meta
       property="og:description"
-      content="Официальный сайт TikTok в отдельном окне: мини-плеер, таймер сна и плагины. Без API и парсинга."
+      content="Отдельное окно для tiktok.com в стиле Material 3: мини-плеер, боковой чат, таймер сна, 20 палитр и плагины. Linux, Windows, macOS."
     />
-    <meta property="og:image" content="share.jpg" />
+    <meta property="og:image" content="https://ttocto.ru/img/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f3f1ea" />
-    <!-- канонический адрес появится вместе с доменом клиента.
-<link rel="canonical" href="https://tiktok-octo.example/"> -->
+    <link rel="canonical" href="https://ttocto.ru/" />
+    <link rel="icon" href="img/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="img/icon-512.png" />
+
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://api.github.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Handjet:ELGR,ELSH,wght@1,2,400..700&family=JetBrains+Mono:wght@400..500&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;600;700&display=swap"
     />
-    <link rel="stylesheet" href="assets/system.css" />
-    <link rel="stylesheet" href="assets/ui/cards.css" />
-    <link rel="stylesheet" href="assets/motion/motion.css" />
-    <link rel="stylesheet" href="assets/backgrounds/backgrounds.css" />
-    <link rel="stylesheet" href="assets/layout/layout.css" />
-    <link rel="stylesheet" href="assets/icons/icon.css" />
-    <link rel="stylesheet" href="assets/ui/base.css" />
-    <link rel="stylesheet" href="assets/ui/window/fragment.css" />
-    <link rel="stylesheet" href="assets/ui/toggles/fragment.css" />
-    <link rel="stylesheet" href="assets/moments/word-highlight/moment.css" />
-    <style>
-      :root {
-        --p-bg: #f3f1ea;
-        --p-surface: #e9e6dc;
-        --p-ink: #15141c;
-        --p-muted: #5b5954;
-        --p-accent: #15141c;
-        --p-accent-ink: #f3f1ea;
-        --p-action: #15141c;
-        --p-action-ink: #f3f1ea;
-        --p-inv-bg: #15141c;
-        --p-inv-surface: #22212a;
-        --p-inv-ink: #f3f1ea;
-        --p-inv-muted: #a3a099;
-        --p-inv-accent: #f3f1ea;
-        --p-inv-accent-ink: #15141c;
-        --p-inv-action: #f3f1ea;
-        --p-inv-action-ink: #15141c;
-        --font-display: 'Handjet', ui-monospace, monospace;
-        --font-text: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-        --font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-        --display-weight: 500;
-        --display-tracking: -0.02em;
-        --display-tracking-xl: -0.025em;
-        --ly-scale: 0.95;
-        --ui-font: var(--font-text);
-        --ui-mono: var(--font-mono);
-        --ui-radius: 8px;
-        --fx-accent: var(--p-ink);
-        --fx-accent-ink: var(--p-bg);
-      }
-      /* Handjet is a dot-matrix face: round elements, one grid. Headlines and the mark carry the dots. */
-      :is(h1, h2, .close__word, .nav__logo, .footer__word, .t-stat, .mark) {
-        font-variation-settings:
-          'ELGR' 1,
-          'ELSH' 2;
-      }
-      h1,
-      h2,
-      h3,
-      .card > h3 {
-        font-weight: var(--display-weight);
-      }
-      /* the dot grid that signs the page: a 6px field, used only where it is a picture, never behind a list */
-      .u-dots {
-        background-image: radial-gradient(currentColor 1px, transparent 1.15px);
-        background-size: 6px 6px;
-        background-position: 0 0;
-      }
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Roboto+Flex:opsz,wdth,wght@8..144,25..151,100..1000&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@24,400..500,0..1,0&icon_names=add,album,arrow_back,arrow_downward,arrow_forward,auto_awesome,bar_chart,bedtime,bolt,bookmark,bookmarks,brightness_auto,chat,chat_bubble,check,check_circle,close,closed_caption,cloud_off,code,code_off,content_copy,dark_mode,data_object,deployed_code,devices,do_not_disturb_on,download,download_done,equalizer,event,explore,extension,favorite,filter_alt,fingerprint,folder_zip,forum,gif_box,graphic_eq,group,hard_drive,history,home,info,install_desktop,inventory_2,javascript,keyboard_arrow_down,keyboard_command_key,laptop_mac,light_mode,live_tv,lock,login,menu,menu_book,monitor,movie,music_note,new_releases,notifications,open_in_new,package_2,palette,pause,person,picture_in_picture,picture_in_picture_alt,play_arrow,policy,public,qr_code_2,repeat,rocket_launch,search,self_improvement,share,shield_lock,skip_next,skip_previous,slow_motion_video,smart_display,star,sticky_note_2,terminal,translate,tune,update,usb,verified,verified_user,visibility_off,volume_down,volume_up,vpn_key,widgets,window&display=block"
+    />
+    <link rel="stylesheet" href="css/site.css" />
 
-      /* ---- hero: the octo window, drawn as live HTML (the client's own chrome, 44px) ---- */
-      .octo {
-        display: flex;
-        flex-direction: column;
-        height: 100%;
-        min-height: 0;
-        background: var(--ink);
-        color: var(--bg);
-        overflow: hidden;
-      }
-      .octo__bar {
-        display: flex;
-        align-items: center;
-        gap: var(--s-3);
-        height: 44px;
-        flex: none;
-        padding: 0 var(--s-3);
-        background: color-mix(in oklab, var(--ink) 92%, #fff);
-        border-bottom: 1px solid color-mix(in oklab, var(--bg) 16%, transparent);
-      }
-      .octo__mark {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        flex: none;
-      }
-      .octo__nav {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        font-size: 13px;
-        letter-spacing: -0.1em;
-        color: color-mix(in oklab, var(--bg) 62%, var(--ink));
-      }
-      .octo__nav span {
-        display: grid;
-        place-items: center;
-        width: 24px;
-        height: 24px;
-        border-radius: 50%;
-      }
-      .octo__chip {
-        display: flex;
-        align-items: center;
-        gap: var(--s-2);
-        min-width: 0;
-        margin-inline: auto;
-        padding: 0 var(--s-3);
-        height: 24px;
-        border-radius: 999px;
-        background: color-mix(in oklab, var(--bg) 10%, transparent);
-        font-size: 12px;
-        color: color-mix(in oklab, var(--bg) 88%, var(--ink));
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .octo__badge {
-        display: grid;
-        place-items: center;
-        min-width: 18px;
-        height: 18px;
-        padding: 0 5px;
-        border-radius: 999px;
-        background: var(--bg);
-        color: var(--ink);
-        font-size: 11px;
-        font-weight: 500;
-      }
-      .octo__win {
-        display: flex;
-        gap: var(--s-2);
-        font-size: 12px;
-        color: color-mix(in oklab, var(--bg) 62%, var(--ink));
-      }
-      .octo__body {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) 96px;
-        flex: 1 1 auto;
-        min-height: 0;
-      }
-      .octo__stage {
-        position: relative;
-        min-height: 0;
-        overflow: hidden;
-        border-right: 1px solid color-mix(in oklab, var(--bg) 16%, transparent);
-        background: color-mix(in oklab, var(--ink) 82%, #fff);
-      }
-      .octo__still {
-        position: absolute;
-        inset: 0;
-        color: color-mix(in oklab, var(--bg) 34%, var(--ink));
-      }
-      .octo__still::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: radial-gradient(
-          120% 90% at 50% 20%,
-          transparent 30%,
-          color-mix(in oklab, var(--ink) 86%, #000) 100%
-        );
-      }
-      .octo__play {
-        position: absolute;
-        left: 50%;
-        top: 48%;
-        width: 44px;
-        height: 44px;
-        margin: -22px 0 0 -22px;
-        border: 1.5px solid color-mix(in oklab, var(--bg) 80%, var(--ink));
-        border-radius: 50%;
-      }
-      .octo__play::after {
-        content: '';
-        position: absolute;
-        left: 17px;
-        top: 12px;
-        width: 0;
-        height: 0;
-        border-left: 12px solid color-mix(in oklab, var(--bg) 80%, var(--ink));
-        border-top: 9px solid transparent;
-        border-bottom: 9px solid transparent;
-      }
-      .octo__cat {
-        position: absolute;
-        left: 50%;
-        top: 44%;
-        width: min(66%, 380px);
-        height: auto;
-        transform: translate(-50%, -50%);
-        color: color-mix(in oklab, var(--bg) 72%, var(--ink));
-      }
-      .octo__cap {
-        position: absolute;
-        right: var(--s-4);
-        bottom: var(--s-4);
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--s-3);
-        font-size: 12px;
-        color: color-mix(in oklab, var(--bg) 84%, var(--ink));
-      }
-      .octo__cap b {
-        font-weight: 500;
-      }
-      .octo__cap span {
-        padding: 2px 6px;
-        border-radius: 3px;
-        background: var(--ink);
-      }
-      .octo__rail {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 6px;
-      }
-      .octo__thumb {
-        flex: 1 1 0;
-        min-height: 0;
-        border-radius: 4px;
-        background: color-mix(in oklab, var(--bg) 12%, transparent);
-        position: relative;
-        overflow: hidden;
-      }
-      .octo__thumb::after {
-        content: '';
-        position: absolute;
-        left: 6px;
-        right: 6px;
-        bottom: 6px;
-        height: 2px;
-        border-radius: 2px;
-        background: color-mix(in oklab, var(--bg) 40%, transparent);
-      }
-      .octo__thumb.is-on::after {
-        background: var(--bg);
-      }
-      .octo__pip {
-        position: absolute;
-        left: var(--s-5);
-        bottom: var(--s-5);
-        width: min(280px, calc(100% - 32px));
-        padding: var(--s-4);
-        border-radius: var(--r-md);
-        background: var(--bg);
-        color: var(--ink);
-        border: 1px solid var(--line-strong);
-        display: grid;
-        gap: 6px;
-      }
-      .octo__pip-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--s-3);
-        font-size: 12px;
-        color: var(--muted);
-      }
-      .octo__pip-title {
-        font-size: 14px;
-        font-weight: 500;
-      }
-      .octo__pause {
-        width: 10px;
-        height: 12px;
-        border-left: 3px solid var(--ink);
-        border-right: 3px solid var(--ink);
-      }
-
-      /* ---- app frame: the "Функции" panel, kit fragments rewritten to octo's settings ---- */
-      .app.ui {
-        display: grid;
-        grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-        margin-top: var(--s-7);
-        background: var(--u-bg);
-        border: 1px solid var(--u-border);
-        border-radius: var(--u-r);
-        box-shadow: var(--u-shadow);
-      }
-      .app > .app__pane {
-        position: relative;
-        min-width: 0;
-        min-height: 0;
-        overflow: hidden;
-      }
-      .app > .app__pane + .app__pane {
-        border-left: 1px solid var(--u-line);
-      }
-      .app > .app__pane > .ui-panel {
-        width: 100%;
-        border: 0;
-        border-radius: 0;
-        box-shadow: none;
-      }
-      .app > .app__pane::after {
-        content: '';
-        position: absolute;
-        inset: auto 0 0 0;
-        height: 64px;
-        background: linear-gradient(transparent, var(--u-bg));
-        pointer-events: none;
-      }
-      @media (min-width: 1024px) and (max-width: 1279px) {
-        .app.ui {
-          grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
-        }
-      }
-      @media (max-width: 1023px) {
-        .app.ui {
-          grid-template-columns: minmax(0, 1fr);
-          grid-template-rows: auto minmax(0, 1fr);
-        }
-        .app > .app__pane--list {
-          max-height: 252px;
-        }
-        .app > .app__pane--list::after {
-          display: none;
-        }
-        .app .ui-win__side {
-          display: none;
-        }
-        .app .ui-win__body {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .app > .app__pane + .app__pane {
-          border-left: 0;
-          border-top: 1px solid var(--u-line);
-        }
-      }
-      @media (max-width: 639px) {
-        .app.ui {
-          grid-template-rows: minmax(0, 1fr);
-        }
-        .app > .app__pane--list {
-          display: none;
-        }
-        .app > .app__pane + .app__pane {
-          border-top: 0;
-        }
-      }
-
-      /* ---- card panels: octo's own small screens, monochrome, drawn in the page's dots ---- */
-      #parts .panel {
-        --p-h: 372px;
-      }
-      #parts .panel {
-        background: var(--surface);
-        border: 1px solid var(--line);
-      }
-      #parts .panel > .shot {
-        position: absolute;
-        inset: 24px 24px 0;
-      }
-      @media (max-width: 639px) {
-        #parts .panel {
-          --p-h: 152px;
-        }
-        #parts .panel > .shot {
-          inset: 16px 16px 0;
-        }
-        .shot [data-phone-hide],
-        #parts .mini__ctl,
-        #parts .shot__foot,
-        #parts .shot__note {
-          display: none;
-        }
-        #parts .mini__screen {
-          height: 72px;
-        }
-        #parts .section-head {
-          margin-bottom: var(--s-3);
-        }
-        #faq .section-head {
-          margin-bottom: var(--s-5);
-        }
-      }
-      .shot {
-        font-size: 13px;
-        line-height: 1.45;
-        color: var(--ink);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .shot__bar {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 12px;
-        color: var(--muted);
-      }
-      .shot__bar b {
-        font-weight: 500;
-        color: var(--ink);
-      }
-      .shot__bar .u-dots {
-        width: 8px;
-        height: 8px;
-        border-radius: 2px;
-        color: var(--ink);
-        flex: none;
-      }
-      .shot__body {
-        flex: 1;
-        min-height: 0;
-        display: grid;
-        gap: 8px;
-        align-content: start;
-      }
-      .shot__row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding-bottom: 8px;
-        border-bottom: 1px solid var(--line);
-      }
-      .shot__row:last-child {
-        border-bottom: 0;
-        padding-bottom: 0;
-      }
-      .shot__row .grow {
-        flex: 1;
-        min-width: 0;
-      }
-      .shot__name {
-        display: block;
-        font-size: 13px;
-        font-weight: 500;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .shot__sub {
-        display: block;
-        font-size: 11px;
-        color: var(--muted);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .shot__chip {
-        font-size: 11px;
-        padding: 1px 6px;
-        border: 1px solid var(--line-strong);
-        border-radius: 999px;
-        color: var(--muted);
-        white-space: nowrap;
-      }
-      .shot__num {
-        font-variant-numeric: tabular-nums;
-        font-size: 12px;
-      }
-      .shot__prog {
-        display: block;
-        height: 3px;
-        margin-top: 5px;
-        border-radius: 2px;
-        background: color-mix(in oklab, var(--ink) 16%, transparent);
-        overflow: hidden;
-      }
-      .shot__prog i {
-        display: block;
-        height: 100%;
-        background: color-mix(in oklab, var(--ink) 78%, transparent);
-      }
-      .shot__list {
-        display: grid;
-        gap: 0;
-      }
-      .shot__row:has(.shot__prog) {
-        border-bottom: 0;
-        padding-bottom: 2px;
-      }
-      .shot__row:has(.shot__prog) .shot__prog i[style*='100%'] {
-        background: color-mix(in oklab, var(--ink) 30%, transparent);
-      }
-      .shot__note {
-        display: grid;
-        gap: 2px;
-        padding: 10px 12px;
-        border-radius: 6px;
-        background: color-mix(in oklab, var(--ink) 4%, transparent);
-        border: 1px solid var(--line);
-      }
-      .shot__foot {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        margin-top: auto;
-        font-size: 11px;
-        color: var(--muted);
-      }
-      .shot__bar,
-      .mini__screen,
-      .mini__ctl,
-      .shot__note,
-      .shot__foot {
-        flex: none;
-      }
-      .shot kbd {
-        font-family: var(--font-mono);
-        font-size: 11px;
-        line-height: 1;
-        padding: 4px 5px;
-        border: 1px solid var(--line-strong);
-        border-bottom-width: 2px;
-        border-radius: 4px;
-        background: var(--bg);
-      }
-      /* the mini player: a dot screen, controls and a timecode */
-      .mini__screen {
-        position: relative;
-        height: 96px;
-        border-radius: 6px;
-        overflow: hidden;
-        background: var(--ink);
-        color: color-mix(in oklab, var(--bg) 40%, var(--ink));
-      }
-      .mini__screen .u-dots {
-        position: absolute;
-        inset: 0;
-      }
-      .mini__screen::after {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background: radial-gradient(90% 80% at 50% 30%, transparent 20%, var(--ink) 100%);
-      }
-      .mini__play {
-        position: absolute;
-        left: 12px;
-        bottom: 10px;
-        z-index: 1;
-        width: 26px;
-        height: 26px;
-        border-radius: 50%;
-        border: 1px solid color-mix(in oklab, var(--bg) 70%, var(--ink));
-        display: grid;
-        place-items: center;
-      }
-      .mini__play::after {
-        content: '';
-        width: 0;
-        height: 0;
-        margin-left: 2px;
-        border-left: 7px solid color-mix(in oklab, var(--bg) 80%, var(--ink));
-        border-top: 5px solid transparent;
-        border-bottom: 5px solid transparent;
-      }
-      .mini__time {
-        padding: 2px 5px;
-        border-radius: 3px;
-        background: var(--ink);
-        position: absolute;
-        right: 12px;
-        bottom: 8px;
-        z-index: 1;
-        font-size: 12px;
-        font-variant-numeric: tabular-nums;
-        color: color-mix(in oklab, var(--bg) 84%, var(--ink));
-      }
-      .mini__ctl {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        font-size: 11px;
-        color: var(--muted);
-      }
-      .mini__ctl .shot__chip {
-        border-color: var(--line);
-      }
-      .mini__ctl .vol {
-        margin-left: auto;
-        font-variant-numeric: tabular-nums;
-        color: var(--ink);
-      }
-
-      /* ---- dark band: focus timer and the sleeping octopus ---- */
-      #quiet .rows {
-        --row-pad: 14px;
-      }
-      #quiet .rows li {
-        border-color: color-mix(in oklab, var(--ink) 22%, transparent);
-      }
-      .focus {
-        position: relative;
-        display: grid;
-        justify-items: center;
-        align-content: center;
-        gap: var(--s-5);
-        height: min(560px, calc(100svh - 260px));
-        border-radius: var(--r-lg);
-        background: var(--surface);
-        overflow: hidden;
-      }
-      .focus__ring {
-        position: relative;
-        display: grid;
-        place-items: center;
-        width: min(320px, 70%);
-        aspect-ratio: 1;
-      }
-      .focus__ring svg {
-        position: absolute;
-        inset: 0;
-        width: 100%;
-        height: 100%;
-      }
-      .focus__time {
-        font-family: var(--font-display);
-        font-weight: 500;
-        font-variation-settings:
-          'ELGR' 1,
-          'ELSH' 2;
-        font-size: clamp(48px, 7vw, 76px);
-        line-height: 1;
-        font-variant-numeric: tabular-nums;
-      }
-      .focus__note {
-        position: relative;
-        font-size: 12px;
-        color: var(--muted);
-        letter-spacing: 0.02em;
-      }
-      .focus__mascot {
-        width: min(220px, 62%);
-        color: var(--ink);
-      }
-      .focus__zzz {
-        font-family: var(--font-display);
-        font-size: 22px;
-        color: var(--muted);
-        letter-spacing: 0.2em;
-      }
-
-      /* ---- the statement moment ---- */
-      .statement {
-        display: grid;
-        align-content: start;
-      }
-      #faq .faq__item {
-        padding-block: var(--s-4);
-      }
-      .faq__mark {
-        width: 36px;
-        height: 36px;
-        margin-top: var(--s-5);
-        color: var(--ink);
-      }
-      .mo-wh__text {
-        max-width: 34ch;
-        font-family: var(--font-display);
-        font-weight: 500;
-        font-variation-settings:
-          'ELGR' 1,
-          'ELSH' 2;
-      }
-
-      /* ---- footer ---- */
-      .footer .closing__cta .btn--xl {
-        width: auto;
-      }
-      @media (max-width: 639px) {
-        .footer.closing {
-          --padt: 48px;
-          --padb: 24px;
-        }
-        .faq__intro {
-          display: none;
-        }
-        .faq [data-phone-hide] {
-          display: none;
-        }
-        #parts .grid:last-child .panel {
-          --p-h: 210px;
-        }
-        .footer__lede {
-          display: none;
-        }
-        .closing__links .grid > .span-4 {
-          display: none;
-        }
-        .closing__cta {
-          gap: var(--s-4);
-        }
-        .closing__links {
-          gap: var(--s-3);
-        }
-        .closing__links .grid {
-          row-gap: var(--s-3);
-        }
-        .footer__legal {
-          margin-top: var(--s-2);
-          padding-top: 0;
-        }
-      }
-      .closing__cta,
-      .closing__links,
-      .closing__cta > *,
-      .closing__links > * {
-        min-width: 0;
-      }
-      .closing__cta h2,
-      .closing__cta p {
-        max-width: 100%;
-        overflow-wrap: anywhere;
-      }
-
-      @media (max-width: 1023px) {
-        .focus {
-          height: 260px;
-          aspect-ratio: auto;
-        }
-        .focus__mascot,
-        .focus__zzz {
-          display: none;
-        }
-        .octo__thumbs {
-          display: none;
-        }
-      }
-      @media (max-width: 639px) {
-        .octo__body {
-          grid-template-columns: minmax(0, 1fr);
-        }
-        .octo__rail {
-          display: none;
-        }
-        .octo__stage {
-          border-right: 0;
-        }
-        .octo__pip {
-          left: 12px;
-          bottom: 8px;
-          width: calc(100% - 24px);
-        }
-        .octo__cat {
-          width: 40%;
-          top: 32%;
-        }
-        .octo__chip {
-          display: none;
-        }
-      }
-    </style>
-    <script>
-      document.documentElement.classList.add('m-enter');
-      setTimeout(() => document.documentElement.classList.add('m-enter-done'), 700);
-    </script>
-    <script src="assets/backgrounds/backgrounds.js"></script>
-    <script>
-      document.documentElement.classList.add('mo-js');
-      setTimeout(() => document.documentElement.classList.add('mo-safe'), 2500);
-    </script>
-    <link rel="modulepreload" href="assets/moments/moments.js" />
-    <link rel="modulepreload" href="assets/moments/lib.js" />
-    <link rel="modulepreload" href="assets/moments/word-highlight/moment.js" />
+    <!-- Палитры приложения и тема ставятся до первой отрисовки: без вспышки. -->
+    <script src="js/palettes.js"></script>
+    <script src="js/boot.js"></script>
   </head>
   <body>
-    <!-- type: software
-     deal: hero split (window, no photograph), nav nav-centre (nav-cards dealt again: no photographs),
-     close close-type, footer footer-columns (footer-statement dealt again: the page is monochrome,
-     no lit sand/sky/sage ground), rhythm dark-band, buttons tonal, mark ring, grounds paper + topglow
-     moments: word-highlight in #statement
-     The page is a stack of screens: one section per screen, every heading on the left line. -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <symbol id="octo-mark" viewBox="40 40 432 432"><path class="mk-outer" d="M 256 56 C 259.2 56, 262.6 56.6, 265.7 57.8 C 268.9 58.9, 272.1 60.7, 275 62.8 C 278 64.9, 280.9 67.6, 283.5 70.4 C 286.2 73.2, 288.7 76.4, 291.1 79.5 C 293.5 82.5, 295.7 85.8, 297.9 88.8 C 300.1 91.8, 302.1 94.8, 304.1 97.3 C 306.2 99.8, 308.2 102.1, 310.4 103.9 C 312.6 105.7, 314.8 107.2, 317.2 108.2 C 319.7 109.2, 322.2 109.7, 325.1 110 C 327.9 110.2, 330.9 110, 334.2 109.7 C 337.4 109.4, 341 108.7, 344.6 108.2 C 348.2 107.6, 352.1 106.8, 356 106.3 C 359.9 105.8, 363.9 105.3, 367.8 105.3 C 371.6 105.2, 375.6 105.3, 379.2 105.9 C 382.8 106.5, 386.2 107.5, 389.3 108.9 C 392.3 110.4, 395.1 112.3, 397.4 114.6 C 399.7 116.9, 401.6 119.7, 403.1 122.7 C 404.5 125.8, 405.5 129.2, 406.1 132.8 C 406.7 136.4, 406.8 140.3, 406.7 144.2 C 406.7 148.1, 406.1 152.1, 405.7 156 C 405.2 159.9, 404.4 163.8, 403.8 167.4 C 403.3 171, 402.6 174.6, 402.3 177.8 C 402 181.1, 401.8 184.1, 402 186.9 C 402.3 189.8, 402.8 192.3, 403.8 194.8 C 404.8 197.2, 406.3 199.4, 408.1 201.6 C 409.9 203.8, 412.2 205.8, 414.7 207.8 C 417.2 209.9, 420.2 211.9, 423.2 214.1 C 426.1 216.3, 429.5 218.5, 432.5 220.9 C 435.6 223.3, 438.8 225.8, 441.6 228.5 C 444.4 231.2, 447.1 234, 449.2 237 C 451.3 239.9, 453.1 243.1, 454.2 246.3 C 455.4 249.4, 456 252.8, 456 256 C 456 259.2, 455.4 262.6, 454.2 265.7 C 453.1 268.9, 451.3 272.1, 449.2 275 C 447.1 278, 444.4 280.9, 441.6 283.5 C 438.8 286.2, 435.6 288.7, 432.5 291.1 C 429.5 293.5, 426.1 295.7, 423.2 297.9 C 420.2 300.1, 417.2 302.1, 414.7 304.1 C 412.2 306.2, 409.9 308.2, 408.1 310.4 C 406.3 312.6, 404.8 314.8, 403.8 317.2 C 402.8 319.7, 402.3 322.2, 402 325.1 C 401.8 327.9, 402 330.9, 402.3 334.2 C 402.6 337.4, 403.3 341, 403.8 344.6 C 404.4 348.2, 405.2 352.1, 405.7 356 C 406.1 359.9, 406.7 363.9, 406.7 367.8 C 406.8 371.6, 406.7 375.6, 406.1 379.2 C 405.5 382.8, 404.5 386.2, 403.1 389.3 C 401.6 392.3, 399.7 395.1, 397.4 397.4 C 395.1 399.7, 392.3 401.6, 389.3 403.1 C 386.2 404.5, 382.8 405.5, 379.2 406.1 C 375.6 406.7, 371.6 406.8, 367.8 406.7 C 363.9 406.7, 359.9 406.1, 356 405.7 C 352.1 405.2, 348.2 404.4, 344.6 403.8 C 341 403.3, 337.4 402.6, 334.2 402.3 C 330.9 402, 327.9 401.8, 325.1 402 C 322.2 402.3, 319.7 402.8, 317.2 403.8 C 314.8 404.8, 312.6 406.3, 310.4 408.1 C 308.2 409.9, 306.2 412.2, 304.1 414.7 C 302.1 417.2, 300.1 420.2, 297.9 423.2 C 295.7 426.1, 293.5 429.5, 291.1 432.5 C 288.7 435.6, 286.2 438.8, 283.5 441.6 C 280.9 444.4, 278 447.1, 275 449.2 C 272.1 451.3, 268.9 453.1, 265.7 454.2 C 262.6 455.4, 259.2 456, 256 456 C 252.8 456, 249.4 455.4, 246.3 454.2 C 243.1 453.1, 239.9 451.3, 237 449.2 C 234 447.1, 231.2 444.4, 228.5 441.6 C 225.8 438.8, 223.3 435.6, 220.9 432.5 C 218.5 429.5, 216.3 426.1, 214.1 423.2 C 211.9 420.2, 209.9 417.2, 207.8 414.7 C 205.8 412.2, 203.8 409.9, 201.6 408.1 C 199.4 406.3, 197.2 404.8, 194.8 403.8 C 192.3 402.8, 189.8 402.3, 186.9 402 C 184.1 401.8, 181.1 402, 177.8 402.3 C 174.6 402.6, 171 403.3, 167.4 403.8 C 163.8 404.4, 159.9 405.2, 156 405.7 C 152.1 406.1, 148.1 406.7, 144.2 406.7 C 140.3 406.8, 136.4 406.7, 132.8 406.1 C 129.2 405.5, 125.8 404.5, 122.7 403.1 C 119.7 401.6, 116.9 399.7, 114.6 397.4 C 112.3 395.1, 110.4 392.3, 108.9 389.3 C 107.5 386.2, 106.5 382.8, 105.9 379.2 C 105.3 375.6, 105.2 371.6, 105.3 367.8 C 105.3 363.9, 105.8 359.9, 106.3 356 C 106.8 352.1, 107.6 348.2, 108.2 344.6 C 108.7 341, 109.4 337.4, 109.7 334.2 C 110 330.9, 110.2 327.9, 110 325.1 C 109.7 322.2, 109.2 319.7, 108.2 317.2 C 107.2 314.8, 105.7 312.6, 103.9 310.4 C 102.1 308.2, 99.8 306.2, 97.3 304.1 C 94.8 302.1, 91.8 300.1, 88.8 297.9 C 85.8 295.7, 82.5 293.5, 79.5 291.1 C 76.4 288.7, 73.2 286.2, 70.4 283.5 C 67.6 280.9, 64.9 278, 62.8 275 C 60.7 272.1, 58.9 268.9, 57.8 265.7 C 56.6 262.6, 56 259.2, 56 256 C 56 252.8, 56.6 249.4, 57.8 246.3 C 58.9 243.1, 60.7 239.9, 62.8 237 C 64.9 234, 67.6 231.2, 70.4 228.5 C 73.2 225.8, 76.4 223.3, 79.5 220.9 C 82.5 218.5, 85.8 216.3, 88.8 214.1 C 91.8 211.9, 94.8 209.9, 97.3 207.8 C 99.8 205.8, 102.1 203.8, 103.9 201.6 C 105.7 199.4, 107.2 197.2, 108.2 194.8 C 109.2 192.3, 109.7 189.8, 110 186.9 C 110.2 184.1, 110 181.1, 109.7 177.8 C 109.4 174.6, 108.7 171, 108.2 167.4 C 107.6 163.8, 106.8 159.9, 106.3 156 C 105.8 152.1, 105.3 148.1, 105.3 144.2 C 105.2 140.3, 105.3 136.4, 105.9 132.8 C 106.5 129.2, 107.5 125.8, 108.9 122.7 C 110.4 119.7, 112.3 116.9, 114.6 114.6 C 116.9 112.3, 119.7 110.4, 122.7 108.9 C 125.8 107.5, 129.2 106.5, 132.8 105.9 C 136.4 105.3, 140.3 105.2, 144.2 105.3 C 148.1 105.3, 152.1 105.8, 156 106.3 C 159.9 106.8, 163.8 107.6, 167.4 108.2 C 171 108.7, 174.6 109.4, 177.8 109.7 C 181.1 110, 184.1 110.2, 186.9 110 C 189.8 109.7, 192.3 109.2, 194.8 108.2 C 197.2 107.2, 199.4 105.7, 201.6 103.9 C 203.8 102.1, 205.8 99.8, 207.8 97.3 C 209.9 94.8, 211.9 91.8, 214.1 88.8 C 216.3 85.8, 218.5 82.5, 220.9 79.5 C 223.3 76.4, 225.8 73.2, 228.5 70.4 C 231.2 67.6, 234 64.9, 237 62.8 C 239.9 60.7, 243.1 58.9, 246.3 57.8 C 249.4 56.6, 252.8 56, 256 56 Z"/><path class="mk-inner" d="M 256 91 C 258.7 91, 261.4 91.6, 264 92.8 C 266.6 94.1, 269.2 95.9, 271.5 98.3 C 273.9 100.7, 276.2 103.3, 278.1 107.1 C 280 110.8, 281.5 116.1, 282.9 120.7 C 284.3 125.2, 285.3 130.5, 286.5 134.3 C 287.7 138.1, 288.9 140.9, 290.1 143.5 C 291.4 146.1, 292.6 148.3, 293.9 149.9 C 295.4 151.6, 296.8 152.7, 298.5 153.4 C 300.2 154.2, 302 154.3, 304.2 154.2 C 306.3 154, 308.7 153.3, 311.4 152.4 C 314.1 151.4, 316.9 150.2, 320.5 148.4 C 324 146.6, 328.5 143.5, 332.7 141.3 C 336.9 139, 341.7 136.4, 345.7 135.1 C 349.7 133.8, 353.2 133.5, 356.5 133.5 C 359.9 133.5, 363 134, 365.7 135 C 368.4 135.9, 370.8 137.4, 372.7 139.3 C 374.6 141.2, 376.1 143.6, 377 146.3 C 378 149, 378.5 152.1, 378.5 155.5 C 378.5 158.8, 378.2 162.3, 376.9 166.3 C 375.6 170.3, 373 175.1, 370.7 179.3 C 368.5 183.5, 365.4 188, 363.6 191.5 C 361.8 195.1, 360.6 197.9, 359.6 200.6 C 358.7 203.3, 358 205.7, 357.8 207.8 C 357.6 210, 357.9 211.8, 358.6 213.5 C 359.3 215.2, 360.4 216.7, 362.1 218.1 C 363.7 219.4, 365.9 220.6, 368.5 221.9 C 371.1 223.1, 373.9 224.3, 377.7 225.5 C 381.5 226.7, 386.8 227.7, 391.4 229.1 C 395.9 230.5, 401.2 232, 404.9 233.9 C 408.6 235.8, 411.4 238.1, 413.7 240.5 C 416.1 242.8, 417.9 245.4, 419.1 248 C 420.4 250.6, 421 253.3, 421 256 C 421 258.7, 420.4 261.4, 419.1 264 C 417.9 266.6, 416.1 269.2, 413.7 271.5 C 411.4 273.9, 408.6 276.2, 404.9 278.1 C 401.2 280, 395.9 281.5, 391.4 282.9 C 386.8 284.3, 381.5 285.3, 377.7 286.5 C 373.9 287.7, 371.1 288.9, 368.5 290.1 C 365.9 291.4, 363.7 292.6, 362.1 293.9 C 360.4 295.4, 359.3 296.8, 358.6 298.5 C 357.9 300.2, 357.6 302, 357.8 304.2 C 358 306.3, 358.7 308.7, 359.6 311.4 C 360.6 314.1, 361.8 316.9, 363.6 320.5 C 365.4 324, 368.5 328.5, 370.7 332.7 C 373 336.9, 375.6 341.7, 376.9 345.7 C 378.2 349.7, 378.5 353.2, 378.5 356.5 C 378.5 359.9, 378 363, 377 365.7 C 376.1 368.4, 374.6 370.8, 372.7 372.7 C 370.8 374.6, 368.4 376.1, 365.7 377 C 363 378, 359.9 378.5, 356.5 378.5 C 353.2 378.5, 349.7 378.2, 345.7 376.9 C 341.7 375.6, 336.9 373, 332.7 370.7 C 328.5 368.5, 324 365.4, 320.5 363.6 C 316.9 361.8, 314.1 360.6, 311.4 359.6 C 308.7 358.7, 306.3 358, 304.2 357.8 C 302 357.6, 300.2 357.9, 298.5 358.6 C 296.8 359.3, 295.4 360.4, 293.9 362.1 C 292.6 363.7, 291.4 365.9, 290.1 368.5 C 288.9 371.1, 287.7 373.9, 286.5 377.7 C 285.3 381.5, 284.3 386.8, 282.9 391.4 C 281.5 395.9, 280 401.2, 278.1 404.9 C 276.2 408.6, 273.9 411.4, 271.5 413.7 C 269.2 416.1, 266.6 417.9, 264 419.1 C 261.4 420.4, 258.7 421, 256 421 C 253.3 421, 250.6 420.4, 248 419.1 C 245.4 417.9, 242.8 416.1, 240.5 413.7 C 238.1 411.4, 235.8 408.6, 233.9 404.9 C 232 401.2, 230.5 395.9, 229.1 391.4 C 227.7 386.8, 226.7 381.5, 225.5 377.7 C 224.3 373.9, 223.1 371.1, 221.9 368.5 C 220.6 365.9, 219.4 363.7, 218.1 362.1 C 216.7 360.4, 215.2 359.3, 213.5 358.6 C 211.8 357.9, 210 357.6, 207.8 357.8 C 205.7 358, 203.3 358.7, 200.6 359.6 C 197.9 360.6, 195.1 361.8, 191.5 363.6 C 188 365.4, 183.5 368.5, 179.3 370.7 C 175.1 373, 170.3 375.6, 166.3 376.9 C 162.3 378.2, 158.8 378.5, 155.5 378.5 C 152.1 378.5, 149 378, 146.3 377 C 143.6 376.1, 141.2 374.6, 139.3 372.7 C 137.4 370.8, 135.9 368.4, 135 365.7 C 134 363, 133.5 359.9, 133.5 356.5 C 133.5 353.2, 133.8 349.7, 135.1 345.7 C 136.4 341.7, 139 336.9, 141.3 332.7 C 143.5 328.5, 146.6 324, 148.4 320.5 C 150.2 316.9, 151.4 314.1, 152.4 311.4 C 153.3 308.7, 154 306.3, 154.2 304.2 C 154.3 302, 154.2 300.2, 153.4 298.5 C 152.7 296.8, 151.6 295.4, 149.9 293.9 C 148.3 292.6, 146.1 291.4, 143.5 290.1 C 140.9 288.9, 138.1 287.7, 134.3 286.5 C 130.5 285.3, 125.2 284.3, 120.7 282.9 C 116.1 281.5, 110.8 280, 107.1 278.1 C 103.3 276.2, 100.7 273.9, 98.3 271.5 C 95.9 269.2, 94.1 266.6, 92.8 264 C 91.6 261.4, 91 258.7, 91 256 C 91 253.3, 91.6 250.6, 92.8 248 C 94.1 245.4, 95.9 242.8, 98.3 240.5 C 100.7 238.1, 103.3 235.8, 107.1 233.9 C 110.8 232, 116.1 230.5, 120.7 229.1 C 125.2 227.7, 130.5 226.7, 134.3 225.5 C 138.1 224.3, 140.9 223.1, 143.5 221.9 C 146.1 220.6, 148.3 219.4, 149.9 218.1 C 151.6 216.7, 152.7 215.2, 153.4 213.5 C 154.2 211.8, 154.3 210, 154.2 207.8 C 154 205.7, 153.3 203.3, 152.4 200.6 C 151.4 197.9, 150.2 195.1, 148.4 191.5 C 146.6 188, 143.5 183.5, 141.3 179.3 C 139 175.1, 136.4 170.3, 135.1 166.3 C 133.8 162.3, 133.5 158.8, 133.5 155.5 C 133.5 152.1, 134 149, 135 146.3 C 135.9 143.6, 137.4 141.2, 139.3 139.3 C 141.2 137.4, 143.6 135.9, 146.3 135 C 149 134, 152.1 133.5, 155.5 133.5 C 158.8 133.5, 162.3 133.8, 166.3 135.1 C 170.3 136.4, 175.1 139, 179.3 141.3 C 183.5 143.5, 188 146.6, 191.5 148.4 C 195.1 150.2, 197.9 151.4, 200.6 152.4 C 203.3 153.3, 205.7 154, 207.8 154.2 C 210 154.3, 211.8 154.2, 213.5 153.4 C 215.2 152.7, 216.7 151.6, 218.1 149.9 C 219.4 148.3, 220.6 146.1, 221.9 143.5 C 223.1 140.9, 224.3 138.1, 225.5 134.3 C 226.7 130.5, 227.7 125.2, 229.1 120.7 C 230.5 116.1, 232 110.8, 233.9 107.1 C 235.8 103.3, 238.1 100.7, 240.5 98.3 C 242.8 95.9, 245.4 94.1, 248 92.8 C 250.6 91.6, 253.3 91, 256 91 Z"/><path class="mk-glyph" d="M 188 278 Q 188 250, 216 250 L 268 250 Q 274 250, 274 256 L 274 302 Q 274 330, 246 330 L 216 330 Q 188 330, 188 302 Z"/><path class="mk-glyph" d="M 244 260 L 244 184 C 244 166, 260 158, 274 165 C 288 172, 294 190, 316 192 C 332 194, 338 206, 333 219 C 328 232, 312 234, 296 227 C 286 223, 278 216, 274 212 L 274 304 C 274 320, 260 330, 244 330 Z"/></symbol>
+      <symbol id="i-github" viewBox="0 0 16 16">
+        <path
+          d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"
+        />
+      </symbol>
+      <symbol id="i-telegram" viewBox="0 0 24 24">
+        <path
+          d="M21.94 4.6 18.9 19.04c-.23 1.02-.83 1.27-1.69.79l-4.66-3.43-2.25 2.16c-.25.25-.46.46-.94.46l.34-4.74 8.63-7.8c.38-.33-.08-.52-.58-.19L7.08 13.01 2.5 11.58c-1-.31-1.01-1 .21-1.48L20.6 3.2c.83-.31 1.56.19 1.34 1.4z"
+        />
+      </symbol>
+    </svg>
 
-    <header class="nav nav--centre">
-      <div class="wrap nav__bar">
-        <a class="skip-link" href="#top">К содержанию</a>
-        <a class="nav__logo" href="#top"
-          ><span class="mark" data-mark="ring" aria-hidden="true"></span>octo</a
-        >
-        <nav class="nav__links" aria-label="Основная">
-          <div class="nav__item"><a class="nav__link" href="#app">Панель</a></div>
-          <div class="nav__item"><a class="nav__link" href="#parts">Возможности</a></div>
-          <div class="nav__item"><a class="nav__link" href="#quiet">Тихий режим</a></div>
-          <div class="nav__item"><a class="nav__link" href="#faq">Вопросы</a></div>
+    <a class="skip-link" href="#main" data-i18n="a11y.skip">Перейти к содержимому</a>
+
+    <!-- ───────────── Многослойный фон MD3 Expressive ───────────── -->
+    <div class="page-bg" aria-hidden="true">
+      <div class="page-bg__mesh"></div>
+      <div class="page-bg__dots"></div>
+      <div
+        class="page-bg__shape page-bg__shape--1"
+        data-morph="cookie9 flower6 burst8"
+        data-spin="1"
+        style="--p: -0.05"
+      ></div>
+      <div
+        class="page-bg__shape page-bg__shape--2"
+        data-morph="sunny12 clover4 cookie6"
+        data-spin="-1"
+        style="--p: -0.09"
+      ></div>
+      <div
+        class="page-bg__shape page-bg__shape--3"
+        data-morph="clover4 squircle cookie9"
+        data-spin="1"
+        style="--p: -0.04"
+      ></div>
+    </div>
+
+    <!-- ───────────── Верхняя панель ───────────── -->
+    <header class="appbar" id="appbar">
+      <div class="appbar__inner">
+        <a class="brand" href="#top" aria-label="TikTok Octo">
+          <svg class="brand__mark" aria-hidden="true"><use href="#octo-mark" /></svg>
+          <span class="brand__name">TikTok <b>Octo</b></span>
+        </a>
+
+        <nav class="appbar__nav" aria-label="Разделы" data-i18n-attr="aria-label:a11y.sections">
+          <span class="appbar__indicator" id="navIndicator" aria-hidden="true"></span>
+          <a href="#features" data-i18n="nav.features">Возможности</a>
+          <a href="#palettes" data-i18n="nav.palettes">Палитры</a>
+          <a href="#plugins" data-i18n="nav.plugins">Плагины</a>
+          <a href="#docs" data-i18n="nav.docs">Документация</a>
+          <a href="#changelog" data-i18n="nav.changelog">Что нового</a>
+          <a href="#faq" data-i18n="nav.faq">Вопросы</a>
         </nav>
-        <div class="nav__actions">
-          <a class="nav__link" href="https://github.com/octomood/tiktok-octo">GitHub</a>
-          <a class="btn btn--primary" href="https://github.com/octomood/tiktok-octo/releases"
-            >Скачать приложение</a
+
+        <div class="appbar__actions">
+          <button
+            class="icon-btn"
+            id="langBtn"
+            type="button"
+            aria-label="Switch to English"
+            title="English"
           >
+            <span class="lang-badge" id="langBadge">EN</span>
+          </button>
+          <button
+            class="icon-btn"
+            id="themeBtn"
+            type="button"
+            aria-label="Тема: системная"
+            data-i18n-attr="aria-label:theme.system.aria;title:theme.system.aria"
+            title="Тема: системная"
+          >
+            <span class="ms" id="themeIcon" aria-hidden="true">brightness_auto</span>
+          </button>
+          <a
+            class="icon-btn appbar__gh"
+            href="https://github.com/octomood/tiktok-octo"
+            aria-label="Исходный код на GitHub"
+            data-i18n-attr="aria-label:a11y.github;title:a11y.github"
+            title="Исходный код на GitHub"
+            rel="noopener"
+          >
+            <svg class="i-svg" aria-hidden="true"><use href="#i-github" /></svg>
+          </a>
+          <a class="btn btn--filled btn--s appbar__cta" href="#download">
+            <span class="ms" aria-hidden="true">download</span>
+            <span data-i18n="nav.download">Скачать</span>
+          </a>
+          <button
+            class="icon-btn appbar__menu"
+            id="menuBtn"
+            type="button"
+            aria-label="Меню"
+            data-i18n-attr="aria-label:a11y.menu"
+            aria-expanded="false"
+            aria-controls="mobileNav"
+          >
+            <span class="ms" aria-hidden="true">menu</span>
+          </button>
         </div>
-        <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Меню">
-          <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-            <path
-              d="M2 5h14M2 13h14"
-              stroke="currentColor"
-              stroke-width="1.6"
-              stroke-linecap="round"
-            />
-          </svg>
-        </button>
       </div>
+      <nav class="mobile-nav" id="mobileNav" hidden aria-label="Разделы">
+        <a href="#features" data-i18n="nav.features">Возможности</a>
+        <a href="#palettes" data-i18n="nav.palettes">Палитры</a>
+        <a href="#plugins" data-i18n="nav.plugins">Плагины</a>
+        <a href="#docs" data-i18n="nav.docs">Документация</a>
+        <a href="#download" data-i18n="nav.download">Скачать</a>
+        <a href="#changelog" data-i18n="nav.changelog">Что нового</a>
+        <a href="#faq" data-i18n="nav.faq">Вопросы</a>
+      </nav>
     </header>
 
-    <main id="top">
-      <section class="hero hero--split" data-enter aria-labelledby="hero-h">
-        <div class="wrap">
-          <div class="hero-text grid hero__grid">
-            <div class="hero__text span-5">
-              <p class="hero__kicker">
-                <span class="dot" aria-hidden="true"></span>Версия 1.1.0 · Linux, Windows, macOS
-              </p>
-              <h1 id="hero-h">Десктопный клиент TikTok</h1>
-              <p class="hero__lead">
-                Официальный сайт TikTok в отдельном окне на Electron. Полоса заголовка 44 пикселя,
-                мини-плеер поверх всех окон и 12 языков интерфейса. Без API и парсинга.
-              </p>
-              <div class="btn-row">
-                <a class="btn btn--primary" href="https://github.com/octomood/tiktok-octo/releases"
-                  >Скачать приложение<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true">
-                    <path class="m-arrow__stem" d="M1 6h8" />
-                    <path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5" /></svg
-                ></a>
-                <a class="btn btn--secondary" href="#app">Посмотреть функции</a>
-              </div>
-              <dl class="hero-facts">
-                <div>
-                  <dt>Полоса заголовка</dt>
-                  <dd>44 px</dd>
-                </div>
-                <div>
-                  <dt>Языков интерфейса</dt>
-                  <dd>12</dd>
-                </div>
-                <div>
-                  <dt>Лицензия</dt>
-                  <dd>MIT</dd>
-                </div>
-              </dl>
-            </div>
-            <div class="hero__media span-6 start-7">
-              <figure
-                class="octo"
-                role="img"
-                aria-label="Окно TikTok Octo: полоса заголовка с навигацией и счётчиком, видео по центру и мини-плеер внизу слева"
-              >
-                <div class="octo__bar">
-                  <span class="octo__mark" aria-hidden="true">
-                    <svg width="22" height="22" viewBox="0 0 22 22" role="presentation">
-                      <g fill="currentColor">
-                        <circle cx="11" cy="3" r="1.4" />
-                        <circle cx="6.6" cy="4.4" r="1.4" />
-                        <circle cx="15.4" cy="4.4" r="1.4" />
-                        <circle cx="3.6" cy="8.2" r="1.4" />
-                        <circle cx="18.4" cy="8.2" r="1.4" />
-                        <circle cx="3.6" cy="13.4" r="1.4" />
-                        <circle cx="18.4" cy="13.4" r="1.4" />
-                        <circle cx="6.6" cy="17.4" r="1.4" />
-                        <circle cx="15.4" cy="17.4" r="1.4" />
-                        <circle cx="11" cy="18.8" r="1.4" />
-                        <circle
-                          cx="8"
-                          cy="10.4"
-                          r="1.7"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.3"
-                        />
-                        <circle
-                          cx="14"
-                          cy="10.4"
-                          r="1.7"
-                          fill="none"
-                          stroke="currentColor"
-                          stroke-width="1.3"
-                        />
-                      </g>
-                    </svg>
-                  </span>
-                  <span class="octo__nav" aria-hidden="true"
-                    ><span>←</span><span>→</span><span>⟳</span><span>⌂</span></span
+    <main id="main">
+      <!-- ───────────── Hero ───────────── -->
+      <section class="hero" id="top">
+        <div class="hero__bg" aria-hidden="true">
+          <div class="hero__glow"></div>
+          <div class="blob blob--a" data-morph="cookie9 burst8 clover4 flower6" data-spin="1"></div>
+          <div class="blob blob--b" data-morph="sunny12 cookie6 squircle" data-spin="-1"></div>
+          <div class="blob blob--c" data-morph="clover4 cookie9" data-spin="1"></div>
+          <svg class="hero__wave" viewBox="0 0 1200 180" preserveAspectRatio="none">
+            <path
+              d="M0 90 Q 50 36 100 90 T 200 90 T 300 90 T 400 90 T 500 90 T 600 90 T 700 90 T 800 90 T 900 90 T 1000 90 T 1100 90 T 1200 90"
+            />
+          </svg>
+        </div>
+
+        <div class="hero__copy">
+          <a class="release-chip" href="#changelog" id="releaseChip">
+            <span class="release-chip__dot" aria-hidden="true"></span>
+            <span id="releaseChipText" data-i18n="hero.chip">Последний релиз</span>
+            <span class="ms" aria-hidden="true">arrow_forward</span>
+          </a>
+
+          <h1 class="hero__title">
+            <span class="line" data-i18n="hero.t1">TikTok на</span>
+            <span class="line" data-i18n="hero.t2">компьютере</span>
+            <span class="line line--accent">
+              <span class="accent-word" data-i18n="hero.t3">без вкладок</span>
+            </span>
+          </h1>
+
+          <p class="hero__lead" data-i18n="hero.lead">
+            Неофициальное десктопное приложение на Electron. Внутри работает обычный tiktok.com, а
+            сверху добавлены мини-плеер поверх окон, боковой чат, таймер сна, 20 палитр Material 3
+            и плагины.
+          </p>
+
+          <div class="hero__actions">
+            <div class="split" id="heroSplit">
+              <a class="btn btn--filled btn--l split__main" id="heroDownload" href="#download">
+                <span class="ms ms--fill" aria-hidden="true">download</span>
+                <span class="btn__stack">
+                  <span class="btn__label" id="heroDownloadLabel" data-i18n="hero.download"
+                    >Скачать</span
                   >
-                  <span class="octo__chip" aria-hidden="true">tiktok.com · Для тебя</span>
-                  <span class="octo__badge" aria-hidden="true">3</span>
-                  <span class="octo__win" aria-hidden="true">− ▢ ✕</span>
-                </div>
-                <div class="octo__body">
-                  <div class="octo__stage">
-                    <span class="octo__still u-dots" aria-hidden="true"></span>
-                    <svg class="octo__cat" viewBox="0 0 240 200" aria-hidden="true">
-                      <defs>
-                        <pattern id="octo-dot" width="7" height="7" patternUnits="userSpaceOnUse">
-                          <circle cx="3.5" cy="3.5" r="1.5" fill="currentColor" />
-                        </pattern>
-                        <clipPath id="octo-head"><circle cx="120" cy="112" r="58" /></clipPath>
-                      </defs>
-                      <g fill="url(#octo-dot)">
-                        <path d="M72 76 60 26l44 22z" />
-                        <path d="M168 76 180 26l-44 22z" />
-                        <circle cx="120" cy="112" r="58" />
-                      </g>
-                      <g fill="var(--ink)">
-                        <ellipse cx="100" cy="106" rx="7" ry="9" />
-                        <ellipse cx="140" cy="106" rx="7" ry="9" />
-                        <path d="m120 118-5 5h10z" />
-                      </g>
-                      <g fill="none" stroke="var(--ink)" stroke-width="3" stroke-linecap="round">
-                        <path d="M112 132c2 4 6 4 8 0" />
-                        <path d="M120 132c2 4 6 4 8 0" />
-                        <path d="M62 112h16M62 122l16-4M178 112h-16M178 122l-16-4" />
-                      </g>
-                      <g fill="currentColor" opacity=".7">
-                        <circle cx="82" cy="124" r="2" />
-                        <circle cx="88" cy="129" r="2" />
-                        <circle cx="76" cy="130" r="2" />
-                        <circle cx="158" cy="124" r="2" />
-                        <circle cx="152" cy="129" r="2" />
-                        <circle cx="164" cy="130" r="2" />
-                      </g>
+                  <span class="btn__sub" id="heroDownloadSub" data-i18n="hero.downloadSub"
+                    >Linux · Windows · macOS</span
+                  >
+                </span>
+              </a>
+              <button
+                class="btn btn--filled btn--l split__toggle"
+                id="heroSplitToggle"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded="false"
+                aria-controls="heroMenu"
+                aria-label="Другие варианты загрузки"
+                data-i18n-attr="aria-label:hero.more"
+              >
+                <span class="ms" aria-hidden="true">keyboard_arrow_down</span>
+              </button>
+              <div class="menu" id="heroMenu" role="menu" hidden></div>
+            </div>
+            <a class="btn btn--tonal btn--l" href="#features">
+              <span data-i18n="hero.tour">О возможностях</span>
+              <span class="ms" aria-hidden="true">arrow_downward</span>
+            </a>
+          </div>
+
+          <ul class="hero__facts">
+            <li>
+              <span class="ms" aria-hidden="true">verified_user</span
+              ><span data-i18n="hero.f1">Открытый код (GPL-3.0)</span>
+            </li>
+            <li>
+              <span class="ms" aria-hidden="true">update</span
+              ><span data-i18n="hero.f2">Автообновления</span>
+            </li>
+            <li>
+              <span class="ms" aria-hidden="true">devices</span
+              ><span data-i18n="hero.f3">Linux, Windows, macOS</span>
+            </li>
+          </ul>
+        </div>
+
+        <!-- Окно приложения, нарисованное живым HTML: перекрашивается вместе с палитрой. -->
+        <div class="hero__stage" aria-hidden="true">
+          <div class="mock" id="mock">
+            <div class="mock__bar">
+              <svg class="mock__logo"><use href="#octo-mark" /></svg>
+              <div class="mock__navbtns">
+                <span class="ms">arrow_back</span><span class="ms">arrow_forward</span>
+              </div>
+              <div class="mock__group">
+                <span class="is-on" data-i18n="mock.foryou">Для вас</span>
+                <span data-i18n="mock.following">Подписки</span>
+                <span>LIVE</span>
+                <span data-i18n="mock.inbox">Сообщения <i class="mock__badge">3</i></span>
+              </div>
+              <span class="mock__spacer"></span>
+              <span class="mock__ib ms">picture_in_picture_alt</span>
+              <span class="mock__ib ms">volume_up</span>
+              <span class="mock__pill"
+                ><span class="ms">tune</span><span data-i18n="mock.settings">Настройки</span></span
+              >
+              <span class="mock__win"><i></i><i></i><i></i></span>
+            </div>
+            <div class="mock__body">
+              <div class="mock__rail">
+                <span class="is-on ms ms--fill">home</span>
+                <span class="ms">explore</span>
+                <span class="ms">group</span>
+                <span class="ms">live_tv</span>
+                <span class="ms">chat_bubble</span>
+                <span class="ms">person</span>
+              </div>
+              <div class="mock__feed">
+                <div class="video">
+                  <div class="video__art">
+                    <div class="video__shape" data-morph="flower6 cookie9 burst8" data-spin="1"></div>
+                    <div class="video__shape video__shape--2" data-morph="squircle clover4"></div>
+                    <svg class="video__eq" viewBox="0 0 120 40" preserveAspectRatio="none">
+                      <path class="eq-wave" d="M0 20 Q 7.5 4 15 20 T 30 20 T 45 20 T 60 20 T 75 20 T 90 20 T 105 20 T 120 20 T 135 20 T 150 20" />
                     </svg>
-                    <span class="octo__cap"><span>0:24 / 1:08</span></span>
                   </div>
-                  <div class="octo__rail" aria-hidden="true">
-                    <span class="octo__thumb is-on"></span>
-                    <span class="octo__thumb"></span>
-                    <span class="octo__thumb"></span>
+                  <div class="video__meta">
+                    <b>@churros_dev</b>
+                    <span data-i18n="mock.caption">новая тема для десктопа #octo #md3</span>
+                    <span class="video__music"
+                      ><span class="ms">music_note</span><span data-i18n="mock.music"
+                        >оригинальный звук · churros_dev</span
+                      ></span
+                    >
                   </div>
+                  <div class="video__progress"><i></i></div>
                 </div>
-              </figure>
-              <div class="octo__pip">
-                <div class="octo__pip-row"><span>Мини-плеер</span><span>×</span></div>
-                <div class="octo__pip-title">Поверх всех окон</div>
-                <div class="octo__pip-row"><span>0:24 / 1:08</span><span>Автолистание</span></div>
-                <div class="octo__pip-row">
-                  <span>−10 с</span><span class="octo__pause" aria-hidden="true"></span
-                  ><span>+10 с</span>
+                <div class="video-actions">
+                  <span class="va"><span class="ms ms--fill va__heart">favorite</span><b>128K</b></span>
+                  <span class="va"><span class="ms ms--fill">chat</span><b>2.4K</b></span>
+                  <span class="va"><span class="ms ms--fill">bookmark</span><b>9.1K</b></span>
+                  <span class="va"><span class="ms ms--fill">share</span><b>870</b></span>
                 </div>
               </div>
             </div>
+          </div>
+
+          <div class="float float--pip">
+            <div class="pip__video">
+              <div class="pip__shape" data-morph="cookie6 sunny12" data-spin="-1"></div>
+            </div>
+            <div class="pip__controls">
+              <span class="ms">skip_previous</span>
+              <span class="pip__play ms ms--fill">pause</span>
+              <span class="ms">skip_next</span>
+            </div>
+            <span class="pip__label" data-i18n="mock.pip">Мини-плеер</span>
+          </div>
+
+          <div class="float float--timer">
+            <svg viewBox="0 0 48 48" class="timer-ring">
+              <circle cx="24" cy="24" r="19" class="timer-ring__track" />
+              <circle cx="24" cy="24" r="19" class="timer-ring__value" />
+            </svg>
+            <span class="float__text">
+              <b data-i18n="mock.sleep">Таймер сна</b>
+              <small data-i18n="mock.sleepLeft">осталось 25 мин</small>
+            </span>
+          </div>
+
+          <div class="float float--palette">
+            <span class="dots" id="heroDots"></span>
+            <b data-i18n="mock.palettes">20 палитр</b>
           </div>
         </div>
       </section>
 
-      <section class="section" id="app" aria-labelledby="app-h" style="--h: 1">
-        <div class="wrap">
-          <div class="grid grid--top">
-            <div class="section-head span-5"><h2 id="app-h">Все настройки в одной панели.</h2></div>
-            <div class="span-6 start-7">
-              <p class="t-body">
-                Панель «Функции» открывается по <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>:
-                разделы списком слева, переключатели справа, поиск сразу по всем настройкам. Скрытая
-                подстраница возвращается кнопкой «Назад», а не закрытием окна.
-              </p>
-              <p style="margin-top: var(--s-4)">
-                <a class="link" href="#parts">Смотреть клавиши</a>
+      <!-- ───────────── Лента возможностей ───────────── -->
+      <div class="ribbon" aria-hidden="true">
+        <div class="ribbon__track" id="ribbon"></div>
+      </div>
+
+      <!-- ───────────── Почему оболочка ───────────── -->
+      <section class="section why" id="why">
+        <div class="why__card">
+          <div class="why__shape" data-morph="burst8 cookie9 flower6" data-spin="1" aria-hidden="true"></div>
+          <p class="eyebrow" data-i18n="why.eyebrow">Как это устроено</p>
+          <h2 class="why__title" data-i18n="why.title">
+            Официальный сайт внутри, без приватного API
+          </h2>
+          <p class="why__text" data-i18n="why.text">
+            TikTok не открывает доступ к ленте и рекомендациям для сторонних программ, поэтому Octo
+            просто открывает официальный tiktok.com в окне Electron. Вы входите напрямую на сайте,
+            а приложение добавляет верхнюю панель, настройки плеера, горячие клавиши и оформление.
+          </p>
+          <ul class="why__chips">
+            <li><span class="ms">do_not_disturb_on</span><span data-i18n="why.c1">Без приватного API</span></li>
+            <li><span class="ms">code_off</span><span data-i18n="why.c2">Без подмены подписей</span></li>
+            <li><span class="ms">login</span><span data-i18n="why.c3">Вход на tiktok.com</span></li>
+            <li><span class="ms">visibility_off</span><span data-i18n="why.c4">Без телеметрии</span></li>
+          </ul>
+        </div>
+
+        <div class="stats">
+          <div class="stat stat--a">
+            <b class="stat__num" data-count="52">52</b><span class="stat__unit">px</span>
+            <span class="stat__label" data-i18n="stats.bar">верхняя панель вместо адресной строки</span>
+          </div>
+          <div class="stat stat--b">
+            <b class="stat__num" data-count="20">20</b>
+            <span class="stat__label" data-i18n="stats.palettes">палитр Material 3 и выбор своего цвета</span>
+          </div>
+          <div class="stat stat--c">
+            <b class="stat__num" data-count="230">230</b>
+            <span class="stat__label" data-i18n="stats.regions">стран в настройках региона</span>
+          </div>
+          <div class="stat stat--d">
+            <b class="stat__num" data-count="12">12</b>
+            <span class="stat__label" data-i18n="stats.langs">языков интерфейса, включая RTL</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────── Возможности ───────────── -->
+      <section class="section" id="features">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="features.eyebrow">Возможности</p>
+          <h2 class="section__title" data-i18n="features.title">Что добавляет приложение</h2>
+          <p class="section__lead" data-i18n="features.lead">
+            Обычный веб-сайт TikTok с инструментами, которых нет в браузере.
+          </p>
+        </header>
+
+        <div class="bento">
+          <!-- PiP -->
+          <article class="tile tile--wide tile--primary reveal">
+            <div class="tile__text">
+              <span class="tile__icon shape-cookie"><span class="ms ms--fill">picture_in_picture</span></span>
+              <h3 data-i18n="f.pip.t">Мини-плеер поверх окон</h3>
+              <p data-i18n="f.pip.d">
+                Встроенный PiP работает без системного портала. Окно держится поверх других
+                программ, запоминает позицию и сворачивается в трей со звуком в фоне.
               </p>
             </div>
+            <div class="tile__art art-pip" aria-hidden="true">
+              <div class="art-pip__desk">
+                <i></i><i></i><i></i>
+              </div>
+              <div class="art-pip__win">
+                <div class="art-pip__video"><div data-morph="burst8 cookie6" data-spin="1"></div></div>
+                <div class="art-pip__bar">
+                  <span class="ms">skip_previous</span><span class="ms ms--fill">play_arrow</span
+                  ><span class="ms">skip_next</span><span class="ms">volume_up</span>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <!-- Chat -->
+          <article class="tile tile--tall tile--secondary reveal">
+            <span class="tile__icon shape-clover"><span class="ms ms--fill">forum</span></span>
+            <h3 data-i18n="f.chat.t">Боковой чат</h3>
+            <p data-i18n="f.chat.d">
+              Сообщения открываются в боковой панели, не ставя ролик на паузу. Можно отправлять
+              свои стикеры (PNG, GIF, WebP) и вставлять быстрые ответы.
+            </p>
+            <div class="art-chat" aria-hidden="true">
+              <span class="bubble bubble--in" data-i18n="art.chat1">скинь тот ролик с кодом</span>
+              <span class="bubble bubble--out" data-i18n="art.chat2">сейчас найду в истории</span>
+              <span class="bubble bubble--in bubble--sticker">🐙</span>
+              <span class="bubble bubble--out" data-i18n="art.chat3">держи, скинул</span>
+              <span class="typing"><i></i><i></i><i></i></span>
+            </div>
+          </article>
+
+          <!-- Sleep / Focus -->
+          <article class="tile tile--tertiary reveal">
+            <span class="tile__icon shape-sunny"><span class="ms ms--fill">bedtime</span></span>
+            <h3 data-i18n="f.sleep.t">Таймер сна и Focus</h3>
+            <p data-i18n="f.sleep.d">
+              Остановка через 15, 30 или 60 минут, после текущего видео или через N роликов с
+              плавным затуханием. Есть Focus mode с перерывами и режим «Амбиент» для второго
+              монитора.
+            </p>
+            <div class="art-wavy" aria-hidden="true">
+              <svg viewBox="0 0 120 120" class="wavy-ring">
+                <path class="wavy-ring__track" d="" />
+                <path class="wavy-ring__value" d="" />
+              </svg>
+              <b class="art-wavy__time">25:00</b>
+            </div>
+          </article>
+
+          <!-- Player -->
+          <article class="tile reveal">
+            <span class="tile__icon shape-flower"><span class="ms ms--fill">graphic_eq</span></span>
+            <h3 data-i18n="f.player.t">Управление плеером и звуком</h3>
+            <p data-i18n="f.player.d">
+              Усиление громкости до 200 %, пресеты эквалайзера для речи и музыки, цикл отрезка A–B,
+              покадровый шаг, фильтры изображения и настройка субтитров.
+            </p>
+            <div class="art-slider" aria-hidden="true">
+              <div class="xslider"><i class="xslider__fill"></i><i class="xslider__handle"></i><i class="xslider__rest"></i></div>
+              <div class="art-slider__row">
+                <span class="ms">volume_down</span><b>150 %</b><span class="ms">volume_up</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Downloads -->
+          <article class="tile tile--wide reveal">
+            <div class="tile__text">
+              <span class="tile__icon shape-pill"><span class="ms ms--fill">download</span></span>
+              <h3 data-i18n="f.dl.t">Загрузки, скриншоты и GIF</h3>
+              <p data-i18n="f.dl.d">
+                Сохранение роликов по шаблону имени в папку автора, очередь загрузок с паузой,
+                извлечение аудио через ffmpeg, снимки кадра с заметками и запись GIF локально.
+              </p>
+            </div>
+            <div class="art-dl" aria-hidden="true">
+              <div class="dl-row">
+                <span class="dl-row__icon ms ms--fill">movie</span>
+                <span class="dl-row__body">
+                  <code>{author}-{date}-{title}.mp4</code>
+                  <i class="wavy-line"><svg viewBox="0 0 200 8" preserveAspectRatio="none"><path d="M0 4 Q 5 0 10 4 T 20 4 T 30 4 T 40 4 T 50 4 T 60 4 T 70 4 T 80 4 T 90 4 T 100 4 T 110 4 T 120 4 T 130 4 T 140 4 T 150 4 T 160 4 T 170 4 T 180 4 T 190 4 T 200 4 T 210 4 T 220 4"/></svg></i>
+                </span>
+                <b>68%</b>
+              </div>
+              <div class="dl-row">
+                <span class="dl-row__icon ms ms--fill">gif_box</span>
+                <span class="dl-row__body"
+                  ><code>octo-loop.gif</code><small data-i18n="art.gif">6 с · 12 fps · 480 px</small></span
+                >
+                <span class="ms ms--fill dl-row__ok">check_circle</span>
+              </div>
+              <div class="dl-row">
+                <span class="dl-row__icon ms ms--fill">music_note</span>
+                <span class="dl-row__body"
+                  ><code>sound.m4a</code><small data-i18n="art.audio">звук через ffmpeg</small></span
+                >
+                <span class="ms ms--fill dl-row__ok">check_circle</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- Library -->
+          <article class="tile reveal">
+            <span class="tile__icon shape-cookie"><span class="ms ms--fill">bookmarks</span></span>
+            <h3 data-i18n="f.lib.t">Закладки и история</h3>
+            <p data-i18n="f.lib.d">
+              Закладки с привязкой к таймкоду, список «посмотреть позже», поиск по истории
+              просмотров, заметки к авторам и статистика. Всё хранится на диске.
+            </p>
+          </article>
+
+          <!-- Region -->
+          <article class="tile tile--secondary reveal">
+            <span class="tile__icon shape-clover"><span class="ms ms--fill">public</span></span>
+            <h3 data-i18n="f.region.t">Регион, прокси и DPI</h3>
+            <p data-i18n="f.region.d">
+              Выбор из 230 стран, подключение SOCKS5/HTTP-прокси с проверкой задержки и
+              экспериментальный обход DPI.
+            </p>
+          </article>
+
+          <!-- Privacy -->
+          <article class="tile reveal">
+            <span class="tile__icon shape-sunny"><span class="ms ms--fill">shield_lock</span></span>
+            <h3 data-i18n="f.privacy.t">Локальные данные и логи</h3>
+            <p data-i18n="f.privacy.d">
+              Показывает размер кэша и данных с выборочной очисткой, вырезает cookies и переписку из
+              логов и каждый день сохраняет резервную копию настроек.
+            </p>
+          </article>
+
+          <!-- Cosmetics -->
+          <article class="tile tile--wide tile--tertiary reveal">
+            <div class="tile__text">
+              <span class="tile__icon shape-flower"><span class="ms ms--fill">auto_awesome</span></span>
+              <h3 data-i18n="f.skin.t">Тема Material 3 для самого tiktok.com</h3>
+              <p data-i18n="f.skin.d">
+                Перекрашивает кнопки, вкладки, поиск, комментарии и чат сайта под выбранную палитру.
+                В редакторе компонентов можно изменить текст, иконку и цвет любого элемента оболочки.
+              </p>
+            </div>
+            <div class="art-skin" aria-hidden="true">
+              <div class="art-skin__group">
+                <span class="is-on" data-i18n="art.skin1">Для вас</span><span data-i18n="art.skin2">Подписки</span><span data-i18n="art.skin3">Друзья</span>
+              </div>
+              <div class="art-skin__search"><span class="ms">search</span><span data-i18n="art.search">Поиск</span></div>
+              <div class="art-skin__chips">
+                <span>#md3</span><span>#octo</span><span class="is-on">#expressive</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- ───────────── Палитры ───────────── -->
+      <section class="section palettes" id="palettes">
+        <div class="palettes__card">
+          <header class="section__head section__head--left">
+            <p class="eyebrow" data-i18n="pal.eyebrow">Оформление</p>
+            <h2 class="section__title" data-i18n="pal.title">20 цветовых палитр</h2>
+            <p class="section__lead" data-i18n="pal.lead">
+              Точно такие же темы стоят в самом приложении. Нажмите на любую ниже, чтобы перекрасить
+              страницу. В настройках есть тёмная, светлая и AMOLED-темы, переливание цветов и
+              генерация палитры из своего цвета.
+            </p>
+          </header>
+
+          <div class="palettes__controls">
+            <div
+              class="segmented"
+              role="radiogroup"
+              aria-label="Тема"
+              data-i18n-attr="aria-label:theme.label"
+              id="schemeGroup"
+            >
+              <button type="button" role="radio" data-mode="dark" aria-checked="false">
+                <span class="ms">dark_mode</span><span data-i18n="theme.dark">Тёмная</span>
+              </button>
+              <button type="button" role="radio" data-mode="light" aria-checked="false">
+                <span class="ms">light_mode</span><span data-i18n="theme.light">Светлая</span>
+              </button>
+              <button type="button" role="radio" data-mode="system" aria-checked="true">
+                <span class="ms">brightness_auto</span><span data-i18n="theme.system">Системная</span>
+              </button>
+            </div>
+            <p class="palettes__current">
+              <span data-i18n="pal.current">Выбрана:</span> <b id="paletteName">Лаванда Octo</b>
+            </p>
           </div>
+
           <div
-            class="ui app fill"
-            role="img"
-            aria-label="Панель «Функции»: слева список разделов и настроек плеера, справа переключатели звука"
+            class="swatches"
+            id="swatches"
+            role="radiogroup"
+            aria-label="Палитра"
+            data-i18n-attr="aria-label:pal.aria"
+          ></div>
+        </div>
+      </section>
+
+      <!-- ───────────── Клавиатура ───────────── -->
+      <section class="section keys" id="keys">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="keys.eyebrow">Горячие клавиши</p>
+          <h2 class="section__title" data-i18n="keys.title">Управление с клавиатуры</h2>
+          <p class="section__lead" data-i18n="keys.lead">
+            Кликните на клавишу ниже или нажмите её на клавиатуре. В приложении все сочетания можно
+            переназначить, а пересечения подсвечиваются.
+          </p>
+        </header>
+
+        <div class="keys__layout">
+          <div class="keys__screen" aria-live="polite">
+            <div class="keys__combo" id="keyCombo"><kbd>K</kbd></div>
+            <p class="keys__action" id="keyAction" data-i18n="keys.default">Пауза / продолжить</p>
+            <div class="keys__shape" data-morph="cookie9 sunny12 flower6" data-spin="1" aria-hidden="true"></div>
+          </div>
+          <div class="keys__grid" id="keyGrid"></div>
+        </div>
+      </section>
+
+      <!-- ───────────── Плагины ───────────── -->
+      <section class="section plugins" id="plugins">
+        <div class="plugins__copy">
+          <p class="eyebrow" data-i18n="plug.eyebrow">Плагины</p>
+          <h2 class="section__title" data-i18n="plug.title">Плагины в песочнице</h2>
+          <p class="section__lead" data-i18n-html="plug.lead">
+            Расширения пишутся на обычном JavaScript без доступа к Node, дискам и прямой сети.
+            Работают только через API <code>window.octo</code> и разрешения из манифеста, которые
+            видны перед установкой.
+          </p>
+          <ul class="checklist">
+            <li>
+              <span class="ms ms--fill">verified</span>
+              <span data-i18n="plug.l1">Подпись Ed25519 для официальных плагинов</span>
+            </li>
+            <li>
+              <span class="ms ms--fill">policy</span>
+              <span data-i18n="plug.l2">Статический анализ кода и проверка хешей</span>
+            </li>
+            <li>
+              <span class="ms ms--fill">bolt</span>
+              <span data-i18n="plug.l3">Готовый шаблон, SDK и hot reload</span>
+            </li>
+          </ul>
+          <div class="plugins__actions">
+            <a class="btn btn--filled btn--m" href="https://t.me/octo_plugins" rel="noopener">
+              <svg class="i-svg" aria-hidden="true"><use href="#i-telegram" /></svg>
+              <span data-i18n="plug.channel">Канал с плагинами</span>
+            </a>
+            <a
+              class="btn btn--outlined btn--m"
+              href="https://github.com/octomood/tiktok-octo/blob/main/docs/plugins/README.md"
+              rel="noopener"
+            >
+              <span class="ms">menu_book</span>
+              <span data-i18n="plug.docs">Документация API</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="code-card" aria-label="Пример плагина" data-i18n-attr="aria-label:plug.sample">
+          <div class="code-card__bar">
+            <span class="code-card__tab is-on"><span class="ms">javascript</span>index.js</span>
+            <span class="code-card__tab"><span class="ms">data_object</span>plugin.json</span>
+            <span class="code-card__perm"><span class="ms ms--fill">lock</span>playback</span>
+          </div>
+          <pre class="code"><code><span class="c">// Тихий режим одной командой</span>
+<span class="v">octo</span>.<span class="f">onActivate</span>(<span class="k">async</span> () <span class="k">=&gt;</span> {
+  <span class="k">await</span> <span class="v">octo</span>.commands.<span class="f">add</span>({
+    id: <span class="s">'quiet'</span>,
+    title: <span class="s">'Тихий режим'</span>,
+    <span class="f">run</span>: () <span class="k">=&gt;</span> <span class="v">octo</span>.playback.<span class="f">setVolume</span>(<span class="n">0.2</span>),
+  });
+});
+
+<span class="v">octo</span>.<span class="f">onPageReady</span>(({ url }) <span class="k">=&gt;</span> {
+  <span class="v">octo</span>.<span class="f">log</span>(<span class="s">'страница готова'</span>, url);
+});</code></pre>
+        </div>
+      </section>
+
+      <!-- ───────────── Документация ───────────── -->
+      <section class="section docs" id="docs">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="docs.eyebrow">Документация</p>
+          <h2 class="section__title" data-i18n="docs.title">Справка по настройке и API</h2>
+          <p class="section__lead" data-i18n="docs.lead">
+            Основное по установке, плееру, оформлению, сети и написанию плагинов. Подробные
+            инструкции открываются на GitHub.
+          </p>
+        </header>
+
+        <div class="docs__shell">
+          <div
+            class="docs__nav"
+            id="docsNav"
+            role="tablist"
+            aria-label="Разделы документации"
+            data-i18n-attr="aria-label:docs.navAria"
           >
-            <div class="app__pane app__pane--list">
-              <div
-                class="ui ui-panel ui-win"
-                data-ui="window"
-                data-ui-still
-                data-open="Вкл"
-                data-work="Проверка"
-                data-done="Готово"
-              >
-                <div class="ui-win__bar">
-                  <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                  <span class="ui-win__crumb"
-                    ><svg class="ui-icon" aria-hidden="true" viewBox="0 0 16 16">
-                      <circle cx="8" cy="8" r="5" />
-                      <circle cx="8" cy="8" r="1.6" /></svg
-                    >Функции <i>/</i> <b>Плеер</b></span
-                  >
-                  <span class="ui-spacer"></span>
-                  <span class="ui-win__search" aria-hidden="true"
-                    ><svg class="ui-icon" viewBox="0 0 16 16">
-                      <circle cx="7" cy="7" r="4.5" />
-                      <path d="m10.5 10.5 3 3" /></svg
-                    ><span class="ui-win__ph">Поиск</span><span class="ui-kbd">/</span></span
-                  >
-                </div>
-                <div class="ui-win__body">
-                  <nav class="ui-win__side" aria-hidden="true">
-                    <span class="ui-win__nav is-on"
-                      ><svg class="ui-icon" viewBox="0 0 16 16">
-                        <path d="M2.5 9h3l1 1.5h3l1-1.5h3" />
-                        <path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z" /></svg
-                      >Плеер<em>12</em></span
-                    >
-                    <span class="ui-win__nav"
-                      ><svg class="ui-icon" viewBox="0 0 16 16">
-                        <path d="M3 6.5v3h2l3 2.5v-8L5 6.5z" />
-                        <path d="M10.5 6a3 3 0 0 1 0 4" /></svg
-                      >Звук<em>8</em></span
-                    >
-                    <span class="ui-win__nav"
-                      ><svg class="ui-icon" viewBox="0 0 16 16">
-                        <path d="M8 2.5v7M5.5 5 8 2.5 10.5 5" />
-                        <path d="M3 9.5v3h10v-3" /></svg
-                      >Загрузки<em>6</em></span
-                    >
-                    <span class="ui-win__nav"
-                      ><svg class="ui-icon" viewBox="0 0 16 16">
-                        <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
-                        <path d="M2.5 6h11" /></svg
-                      >Вид<em>9</em></span
-                    >
-                    <span class="ui-win__nav"
-                      ><svg class="ui-icon" viewBox="0 0 16 16">
-                        <circle cx="8" cy="8" r="5.5" />
-                        <path d="M2.5 8h11M8 2.5c2 2 2 9 0 11M8 2.5c-2 2-2 9 0 11" /></svg
-                      >Регион<em>5</em></span
-                    >
-                    <span class="ui-win__label">Ещё</span>
-                    <span class="ui-win__nav"><span class="ui-win__hash">#</span>Клавиши</span>
-                    <span class="ui-win__nav"><span class="ui-win__hash">#</span>Плагины</span>
-                  </nav>
-                  <div class="ui-win__main">
-                    <div class="ui-win__cols" aria-hidden="true">
-                      <span>Настройка</span><span>Клавиша</span><span>Статус</span>
-                    </div>
-                    <ul class="ui-win__rows">
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Мини-плеер</span
-                        ><span class="ui-win__sub">Отдельное окно</span
-                        ><span class="ui-win__st">Вкл</span
-                        ><span class="ui-win__age">Ctrl ⇧ P</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Таймер сна</span
-                        ><span class="ui-win__sub">15 / 30 / 60 минут</span
-                        ><span class="ui-win__st">Вкл</span><span class="ui-win__age">15:00</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Автопауза</span
-                        ><span class="ui-win__sub">Нет ввода 10 минут</span
-                        ><span class="ui-win__st is-you">Вкл</span
-                        ><span class="ui-win__age">10:00</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Фокус-режим</span
-                        ><span class="ui-win__sub">Лимит 25 минут</span
-                        ><span class="ui-win__st">Вкл</span><span class="ui-win__age">25:00</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Загрузки</span
-                        ><span class="ui-win__sub">Шаблон имени</span
-                        ><span class="ui-win__st is-done">Готово</span
-                        ><span class="ui-win__age">3 из 4</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Плагины</span
-                        ><span class="ui-win__sub">Подпись и аудит</span
-                        ><span class="ui-win__st is-done">Готово</span
-                        ><span class="ui-win__age">2 шт.</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Прокси</span
-                        ><span class="ui-win__sub">SOCKS5 и HTTP</span
-                        ><span class="ui-win__st is-done">Готово</span
-                        ><span class="ui-win__age">—</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Регион</span
-                        ><span class="ui-win__sub">Язык и часовой пояс</span
-                        ><span class="ui-win__st">Вкл</span><span class="ui-win__age">Сербия</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Язык интерфейса</span
-                        ><span class="ui-win__sub">12 языков</span
-                        ><span class="ui-win__st">Вкл</span><span class="ui-win__age">Русский</span>
-                      </li>
-                      <li class="ui-win__row">
-                        <span class="ui-win__who">Масштаб</span
-                        ><span class="ui-win__sub">Интерфейс отдельно от сайта</span
-                        ><span class="ui-win__st">Вкл</span><span class="ui-win__age">110%</span>
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-            <div class="app__pane app__pane--open">
-              <div class="ui ui-panel ui-toggles" data-ui="toggles" data-ui-still>
-                <div class="ui-head">
-                  <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true">
-                    <path d="M2.5 9h3l1 1.5h3l1-1.5h3" />
-                    <path d="M2.5 9 4 3.5h8L13.5 9v3.5h-11z" />
-                  </svg>
-                  <div class="ui-title">Плеер и звук</div>
-                  <span class="ui-spacer"></span>
-                  <div class="ui-meta">4 из 5 вкл</div>
-                </div>
-                <ul class="ui-toggles__list">
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Громкость до 200%</span
-                      ><span class="ui-tg__sub">Ползунок в панели «Воспроизведение»</span></span
-                    ><button
-                      class="ui-switch is-on"
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Громкость до 200 процентов"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Моно в одном наушнике</span
-                      ><span class="ui-tg__sub">Левый и правый канал вместе</span></span
-                    ><button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      aria-checked="false"
-                      aria-label="Моно в одном наушнике"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Не спать, пока играет</span
-                      ><span class="ui-tg__sub">Экран включён через powerSaveBlocker</span></span
-                    ><button
-                      class="ui-switch is-on"
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Не спать, пока играет"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Автопауза без ввода</span
-                      ><span class="ui-tg__sub">Пауза через 10 минут</span></span
-                    ><button
-                      class="ui-switch is-on"
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Автопауза без ввода"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Тихие часы для уведомлений</span
-                      ><span class="ui-tg__sub">С 23:00 до 8:00</span></span
-                    ><button
-                      class="ui-switch is-on"
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Тихие часы для уведомлений"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Эквалайзер для речи</span
-                      ><span class="ui-tg__sub">Голос слышно на тихой громкости</span></span
-                    ><button
-                      class="ui-switch is-on"
-                      type="button"
-                      role="switch"
-                      aria-checked="true"
-                      aria-label="Эквалайзер для речи"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Субтитры с фоном</span
-                      ><span class="ui-tg__sub">Размер и обводка без смены аккаунта</span></span
-                    ><button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      aria-checked="false"
-                      aria-label="Субтитры с фоном"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                  <li class="ui-tg">
-                    <span class="ui-tg__text"
-                      ><span class="ui-tg__label">Аппаратное декодирование</span
-                      ><span class="ui-tg__sub">HEVC на Linux, после перезапуска</span></span
-                    ><button
-                      class="ui-switch"
-                      type="button"
-                      role="switch"
-                      aria-checked="false"
-                      aria-label="Аппаратное декодирование"
-                      tabindex="-1"
-                    >
-                      <i></i>
-                    </button>
-                  </li>
-                </ul>
-              </div>
-            </div>
+            <span class="docs__indicator" id="docsIndicator" aria-hidden="true"></span>
           </div>
+          <article class="docs__panel" id="docsPanel" role="tabpanel" aria-live="polite"></article>
         </div>
       </section>
 
-      <section class="section g2" id="parts" aria-labelledby="parts-h">
-        <div class="wrap">
-          <div class="group">
-            <div class="section-head">
-              <h2 id="parts-h">
-                Что умеет окно. <span class="muted">Четыре вещи, ради которых его ставят.</span>
-              </h2>
-            </div>
-            <div class="grid">
-              <article class="card card--row card--open span-6">
-                <h3>Мини-плеер поверх всех окон</h3>
-                <p>
-                  Ролик остаётся поверх других программ: автолистание, перемотка с таймкодом и «−10
-                  секунд».
-                </p>
-                <div
-                  class="panel ui"
-                  role="img"
-                  aria-label="Мини-плеер: экран ролика, очередь и громкость 120 процентов"
-                >
-                  <div class="shot">
-                    <div class="shot__bar">
-                      <span class="u-dots"></span><b>Мини-плеер</b
-                      ><span class="shot__num" style="margin-left: auto">Ctrl ⇧ P</span>
-                    </div>
-                    <div class="mini__screen">
-                      <span class="u-dots"></span>
-                      <span class="mini__play"></span>
-                      <span class="mini__time">0:42 / 1:18</span>
-                    </div>
-                    <div class="mini__ctl">
-                      <span class="shot__chip">Автолистание</span
-                      ><span class="shot__chip">Поверх окон</span><span class="vol">120%</span>
-                    </div>
-                    <div class="shot__list">
-                      <div class="shot__row" data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">Дальше: mio-desk-tour.mp4</span
-                          ><span class="shot__sub">@studio_mio · 0:58</span></span
-                        ><span class="shot__num">6 из 9</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">Потом: cat-piano.webm</span
-                          ><span class="shot__sub">@kawaii_neko · 0:21</span></span
-                        ><span class="shot__num">7 из 9</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">Громкость и эквалайзер</span
-                          ><span class="shot__sub">«Речь» на тихой громкости</span></span
-                        ><span class="shot__num">120%</span>
-                      </div>
-                    </div>
-                    <div class="shot__foot">
-                      <span>Поверх всех окон</span><span>Закрыть плеер</span>
-                    </div>
-                  </div>
-                </div>
-              </article>
-              <article class="card card--row card--open span-6">
-                <h3>Загрузки в отдельном окне</h3>
-                <p>
-                  Шаблон «{author}-{date}-{title}» с папкой автора, очередь, пауза и «показать в
-                  папке».
-                </p>
-                <div
-                  class="panel ui"
-                  role="img"
-                  aria-label="Менеджер загрузок: четыре файла, прогресс и кнопка «Показать в папке»"
-                >
-                  <div class="shot">
-                    <div class="shot__bar">
-                      <span class="u-dots"></span><b>Загрузки</b
-                      ><span class="shot__num" style="margin-left: auto">3 из 4</span>
-                    </div>
-                    <div class="shot__list">
-                      <div class="shot__row">
-                        <span class="grow"
-                          ><span class="shot__name">sunset-loop.mp4</span
-                          ><span class="shot__sub">@studio_mio · 14,2 МБ</span
-                          ><span class="shot__prog"><i style="width: 64%"></i></span></span
-                        ><span class="shot__num">64%</span>
-                      </div>
-                      <div class="shot__row">
-                        <span class="grow"
-                          ><span class="shot__name">mio-desk-tour.mp4</span
-                          ><span class="shot__sub">@studio_mio · 8,7 МБ</span
-                          ><span class="shot__prog"><i style="width: 32%"></i></span></span
-                        ><span class="shot__chip">Пауза</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">cat-piano.webm</span
-                          ><span class="shot__sub">@kawaii_neko · 3,1 МБ</span
-                          ><span class="shot__prog"><i style="width: 100%"></i></span></span
-                        ><span class="shot__chip">Готово</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">soft-keys-demo.mp4</span
-                          ><span class="shot__sub">@octo_lab · 2,4 МБ</span
-                          ><span class="shot__prog"><i style="width: 100%"></i></span></span
-                        ><span class="shot__chip">Готово</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">night-feed-loop.mp4</span
-                          ><span class="shot__sub">@studio_mio · 11,8 МБ</span
-                          ><span class="shot__prog"><i style="width: 100%"></i></span></span
-                        ><span class="shot__chip">Готово</span>
-                      </div>
-                      <div class="shot__row" data-phone-hide>
-                        <span class="grow"
-                          ><span class="shot__name">octo-plugins-demo.mp4</span
-                          ><span class="shot__sub">@octo_lab · 6,3 МБ</span
-                          ><span class="shot__prog"><i style="width: 100%"></i></span></span
-                        ><span class="shot__chip">Готово</span>
-                      </div>
-                    </div>
-                    <div class="shot__foot">
-                      <span>Папка: Видео/octo</span><span>Показать в папке</span>
-                    </div>
-                  </div>
-                </div>
-              </article>
-            </div>
+      <!-- ───────────── Скачать ───────────── -->
+      <section class="section download" id="download">
+        <div class="download__card">
+          <div class="download__deco" aria-hidden="true">
+            <div data-morph="cookie9 burst8 sunny12" data-spin="1"></div>
           </div>
-          <div class="grid">
-            <article class="card card--row card--open span-6">
-              <h3>Плагины с разрешениями</h3>
-              <p>
-                Файл .octoplugin ставится вручную: подпись Ed25519 и аудит проверяются до включения.
-              </p>
-              <div
-                class="panel ui"
-                role="img"
-                aria-label="Менеджер плагинов: подписи, разрешения и откат версии"
-              >
-                <div class="shot">
-                  <div class="shot__bar">
-                    <span class="u-dots"></span><b>Плагины</b
-                    ><span class="shot__num" style="margin-left: auto">2 включены</span>
-                  </div>
-                  <div class="shot__list">
-                    <div class="shot__row">
-                      <span class="grow"
-                        ><span class="shot__name">gradient-frame</span
-                        ><span class="shot__sub">1.2.0 · подпись проверена</span></span
-                      ><span class="shot__chip">CSS</span><span class="shot__chip">Тема</span>
-                    </div>
-                    <div class="shot__row">
-                      <span class="grow"
-                        ><span class="shot__name">shelf</span
-                        ><span class="shot__sub">0.9.1 · подпись проверена</span></span
-                      ><span class="shot__chip">DOM</span>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"
-                        ><span class="shot__name">soft-keys</span
-                        ><span class="shot__sub">1.0.4 · ждёт разрешения</span></span
-                      ><span class="shot__chip">Клавиши</span>
-                    </div>
-                    <div class="shot__row">
-                      <span class="grow"
-                        ><span class="shot__name">quiet-hours</span
-                        ><span class="shot__sub">0.4.2 · подпись проверена</span></span
-                      ><span class="shot__chip">Тема</span>
-                    </div>
-                  </div>
-                  <div class="shot__note">
-                    <span class="shot__name">shelf 0.9.1 · разрешения</span>
-                    <span class="shot__sub"
-                      >ui:panel, storage:local. Аудит: без Node, файловой системы и сети.</span
-                    >
-                  </div>
-                  <div class="shot__note" data-phone-hide>
-                    <span class="shot__name">Целостность и подпись</span>
-                    <span class="shot__sub"
-                      >Ed25519 совпала, хэш файла сходится. Откат хранит три прошлые версии.</span
-                    >
-                  </div>
-                  <div class="shot__foot">
-                    <span>Откатить версию</span><span>Открыть логи</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-            <article class="card card--row card--open span-6">
-              <h3>Клавиши как в плеере</h3>
-              <p>
-                J и L мотают на 10 секунд, K ставит паузу, S снимает кадр, 0–9 прыгают по проценту.
-              </p>
-              <div
-                class="panel ui"
-                role="img"
-                aria-label="Список горячих клавиш: перемотка, пауза, снимок, процент ролика"
-              >
-                <div class="shot">
-                  <div class="shot__bar">
-                    <span class="u-dots"></span><b>Клавиатура</b
-                    ><span class="shot__num" style="margin-left: auto">профиль «Стандартный»</span>
-                  </div>
-                  <div class="shot__list">
-                    <div class="shot__row">
-                      <span class="grow"
-                        ><span class="shot__name">Перемотка на 10 секунд</span></span
-                      ><kbd>J</kbd><kbd>L</kbd>
-                    </div>
-                    <div class="shot__row">
-                      <span class="grow"><span class="shot__name">Пауза и продолжение</span></span
-                      ><kbd>K</kbd><kbd>␣</kbd>
-                    </div>
-                    <div class="shot__row">
-                      <span class="grow"><span class="shot__name">Снимок кадра</span></span
-                      ><kbd>S</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Процент ролика</span></span
-                      ><kbd>0</kbd><kbd>–</kbd><kbd>9</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Мини-плеер</span></span
-                      ><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>P</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Подсказка по клавишам</span></span
-                      ><kbd>?</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Панель «Функции»</span></span
-                      ><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>B</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Выключить звук</span></span
-                      ><kbd>Ctrl</kbd><kbd>⇧</kbd><kbd>M</kbd>
-                    </div>
-                    <div class="shot__row" data-phone-hide>
-                      <span class="grow"><span class="shot__name">Поиск по странице</span></span
-                      ><kbd>Ctrl</kbd><kbd>F</kbd>
-                    </div>
-                  </div>
-                  <div class="shot__foot">
-                    <span>Конфликтов нет</span><span>Сбросить профиль</span>
-                  </div>
-                </div>
-              </div>
-            </article>
-          </div>
-        </div>
-      </section>
+          <header class="download__head">
+            <p class="eyebrow" data-i18n="dl.eyebrow">Загрузка</p>
+            <h2 class="section__title" data-i18n="dl.title">Скачать TikTok Octo</h2>
+            <p class="section__lead" data-i18n="dl.lead">
+              Сборки тянутся напрямую из последнего релиза на GitHub и скачиваются сразу с этой
+              страницы. Установленная версия обновляется сама.
+            </p>
+            <p class="download__meta" id="dlMeta">
+              <span class="loader" data-loader aria-hidden="true"></span>
+              <span data-i18n="dl.loading">Загружаем список файлов с GitHub…</span>
+            </p>
+          </header>
 
-      <section class="section ground-inverse" id="quiet" aria-labelledby="quiet-h" style="--h: 1">
-        <div class="wrap">
-          <div class="grid grid--top">
-            <div class="span-5">
-              <div class="section-head">
-                <h2 id="quiet-h">Тихий режим на вечер.</h2>
-              </div>
-              <p class="t-body">
-                Фокус-режим гасит ленту на 25 минут и возвращает звук после перерыва, а таймер сна
-                плавно заканчивает ролик и выключает воспроизведение. Отсчёт переживает перезапуск
-                приложения.
-              </p>
-              <ul class="rows" style="margin-top: var(--s-6)">
-                <li>
-                  <span class="rows__name">Фокус</span><span class="rows__value">25 минут</span>
-                </li>
-                <li>
-                  <span class="rows__name">Перерыв</span><span class="rows__value">5 минут</span>
-                </li>
-                <li>
-                  <span class="rows__name">Сон</span><span class="rows__value">15 / 30 / 60</span>
-                </li>
-              </ul>
-            </div>
-            <div class="span-6 start-7">
-              <figure
-                class="focus ui"
-                role="img"
-                aria-label="Фокус-таймер 25:00, рядом спящий осьминог из точек"
-              >
-                <div class="focus__ring">
-                  <svg viewBox="0 0 200 200" aria-hidden="true">
-                    <circle
-                      cx="100"
-                      cy="100"
-                      r="88"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-opacity=".16"
-                      stroke-width="6"
-                    />
-                    <circle
-                      cx="100"
-                      cy="100"
-                      r="88"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="6"
-                      stroke-linecap="round"
-                      stroke-dasharray="1.5 8"
-                      transform="rotate(-90 100 100)"
-                    />
-                  </svg>
-                  <span class="focus__time">25:00</span>
-                  <span class="focus__note">осталось</span>
-                </div>
-                <svg class="focus__mascot" viewBox="0 0 200 120" aria-hidden="true">
-                  <g fill="currentColor">
-                    <circle cx="100" cy="16" r="4" />
-                    <circle cx="80" cy="20" r="4" />
-                    <circle cx="120" cy="20" r="4" />
-                    <circle cx="62" cy="30" r="4" />
-                    <circle cx="138" cy="30" r="4" />
-                    <circle cx="50" cy="46" r="4" />
-                    <circle cx="150" cy="46" r="4" />
-                    <circle cx="46" cy="64" r="4" />
-                    <circle cx="154" cy="64" r="4" />
-                    <circle cx="52" cy="82" r="4" />
-                    <circle cx="148" cy="82" r="4" />
-                  </g>
-                  <g
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="4"
-                    stroke-linecap="round"
-                    stroke-dasharray="0.1 9"
-                  >
-                    <path d="M62 92c-2 8-2 12-6 16" />
-                    <path d="M82 96c-1 8-1 12-3 16" />
-                    <path d="M100 98v14" />
-                    <path d="M118 96c1 8 1 12 3 16" />
-                    <path d="M138 92c2 8 2 12 6 16" />
-                  </g>
-                  <g fill="currentColor">
-                    <path
-                      d="M78 56c4-6 12-6 16 0"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="4"
-                      stroke-linecap="round"
-                    />
-                    <path
-                      d="M106 56c4-6 12-6 16 0"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="4"
-                      stroke-linecap="round"
-                    />
-                    <circle cx="90" cy="48" r="1.6" />
-                    <circle cx="118" cy="48" r="1.6" />
-                  </g>
-                </svg>
-                <span class="focus__zzz" aria-hidden="true">z z z</span>
-              </figure>
-            </div>
+          <div
+            class="segmented segmented--os"
+            role="tablist"
+            aria-label="Операционная система"
+            data-i18n-attr="aria-label:dl.os"
+            id="osTabs"
+          >
+            <button type="button" role="tab" data-os="windows" aria-selected="false" id="tab-windows">
+              <span class="ms">window</span><span>Windows</span>
+            </button>
+            <button type="button" role="tab" data-os="mac" aria-selected="false" id="tab-mac">
+              <span class="ms">laptop_mac</span><span>macOS</span>
+            </button>
+            <button type="button" role="tab" data-os="linux" aria-selected="false" id="tab-linux">
+              <span class="ms">terminal</span><span>Linux</span>
+            </button>
           </div>
-        </div>
-      </section>
 
-      <section
-        class="section statement"
-        id="statement"
-        data-moment="word-highlight"
-        aria-label="О приложении"
-        style="--h: 1"
-      >
-        <div class="wrap">
-          <p class="t-label">Зачем оболочка</p>
-          <p class="mo-wh__text">
-            TikTok не даёт сторонним приложениям доступ к ленте. Поэтому octo показывает их же сайт:
-            в своём окне, со своими клавишами и памятью.
+          <p class="download__note" id="osNote" hidden></p>
+
+          <div class="assets" id="assets" role="tabpanel" aria-live="polite"></div>
+
+          <div class="install" id="install" aria-live="polite">
+            <h3 class="install__title">
+              <span class="ms ms--fill">install_desktop</span>
+              <span id="installTitle" data-i18n="dl.howto">Как установить</span>
+            </h3>
+            <ol class="steps" id="installSteps"></ol>
+          </div>
+
+          <noscript>
+            <p class="download__noscript">
+              <a href="https://github.com/octomood/tiktok-octo/releases/latest"
+                >Последний релиз на GitHub</a
+              >
+            </p>
+          </noscript>
+
+          <p class="download__foot">
+            <span class="ms">info</span>
+            <span data-i18n-html="dl.foot"
+              >Остальные версии и хеш-суммы лежат на
+              <a href="https://github.com/octomood/tiktok-octo/releases" rel="noopener"
+                >странице релизов</a
+              >. Файлы собираются в GitHub Actions из исходного кода.</span
+            >
           </p>
         </div>
       </section>
 
-      <section class="section" id="faq" aria-labelledby="faq-h" style="--h: 1">
-        <div class="wrap">
-          <div class="grid grid--top">
-            <div class="span-5">
-              <div class="section-head">
-                <h2 id="faq-h">Вопросы</h2>
-                <p class="faq__intro">Что чаще всего спрашивают перед установкой.</p>
-                <p>
-                  <a class="link" href="https://github.com/octomood/tiktok-octo/issues"
-                    >Написать нам</a
-                  >
-                </p>
-                <svg
-                  class="faq__mark"
-                  viewBox="0 0 36 36"
-                  role="img"
-                  aria-label="Точечный осьминог"
-                >
-                  <g fill="currentColor">
-                    <circle cx="18" cy="4" r="1.7" />
-                    <circle cx="11.5" cy="6.5" r="1.7" />
-                    <circle cx="24.5" cy="6.5" r="1.7" />
-                    <circle cx="7" cy="12" r="1.7" />
-                    <circle cx="29" cy="12" r="1.7" />
-                    <circle cx="5.5" cy="18.5" r="1.7" />
-                    <circle cx="30.5" cy="18.5" r="1.7" />
-                    <circle cx="8" cy="25" r="1.7" />
-                    <circle cx="28" cy="25" r="1.7" />
-                    <circle cx="13" cy="29.5" r="1.7" />
-                    <circle cx="23" cy="29.5" r="1.7" />
-                    <circle cx="18" cy="30.5" r="1.7" />
-                  </g>
-                  <g fill="none" stroke="currentColor" stroke-width="1.6">
-                    <circle cx="13.5" cy="16" r="2" />
-                    <circle cx="22.5" cy="16" r="2" />
-                  </g>
-                </svg>
-              </div>
+      <!-- ───────────── Что нового ───────────── -->
+      <section class="section changelog" id="changelog">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="cl.eyebrow">История изменений</p>
+          <h2 class="section__title" data-i18n="cl.title">Что нового в релизах</h2>
+          <p class="section__lead" data-i18n="cl.lead">
+            Список изменений подгружается из GitHub Releases. То же самое приложение показывает перед
+            обновлением.
+          </p>
+        </header>
+        <div class="releases" id="releases">
+          <div class="releases__loading">
+            <span class="loader loader--l" data-loader aria-hidden="true"></span>
+          </div>
+        </div>
+      </section>
+
+      <!-- ───────────── FAQ ───────────── -->
+      <section class="section faq" id="faq">
+        <header class="section__head">
+          <p class="eyebrow" data-i18n="faq.eyebrow">Частые вопросы</p>
+          <h2 class="section__title" data-i18n="faq.title">Ответы на вопросы</h2>
+        </header>
+        <div class="faq__list">
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q1">Это официальное приложение TikTok?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a1">
+              Нет. Это неофициальное приложение с открытым исходным кодом под лицензией GPL-3.0-only, никак не
+              связанное с TikTok Ltd. Внутри открывается официальный сайт, а логотипы и контент
+              принадлежат TikTok.
             </div>
-            <div class="span-6 start-7">
-              <div class="faq">
-                <div class="faq__item">
-                  <h3>Это официальное приложение TikTok?</h3>
-                  <p>Нет. Это оболочка на Electron: внутри официальный сайт TikTok.</p>
-                </div>
-                <div class="faq__item">
-                  <h3>Нужен ли API или доступ к аккаунту?</h3>
-                  <p>Нет. Приложение не трогает приватные данные и не парсит ленту.</p>
-                </div>
-                <div class="faq__item">
-                  <h3>Что плагины могут делать?</h3>
-                  <p>В песочнице: только window.octo и разрешения из манифеста.</p>
-                </div>
-                <div class="faq__item">
-                  <h3>Где хранятся мои данные?</h3>
-                  <p>Локально: закладки, статистика, настройки. Экспорт в ZIP.</p>
-                </div>
-                <div class="faq__item" data-phone-hide>
-                  <h3>Куда ставится приложение?</h3>
-                  <p>Linux: AppImage, Windows: .exe, macOS: .dmg.</p>
-                </div>
-                <div class="faq__item" data-phone-hide>
-                  <h3>Сколько оно стоит?</h3>
-                  <p>Ничего. Код открыт под MIT, плагины бесплатны.</p>
-                </div>
-                <div class="faq__item" data-phone-hide>
-                  <h3>Как приходят обновления?</h3>
-                  <p>Собранная версия проверяет GitHub Releases и предлагает перезапуск.</p>
-                </div>
-              </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q2">Это безопасно для аккаунта?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a2">
+              Авторизация проходит на самом tiktok.com, точно так же, как в обычном браузере.
+              Приложение не обращается к приватным API, не подменяет подписи и не обходит защиту. В
+              журнал событий не попадают cookies, токены, пароли и сообщения.
             </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q3">Как обновляться?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a3">
+              Установочные сборки и AppImage проверяют GitHub Releases при запуске, скачивают
+              обновление в фоне и предлагают перезапуск. Портативную версию для Windows нужно
+              обновлять вручную, скачав новый файл здесь.
+            </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q4">macOS пишет, что приложение повреждено</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n-html="faq.a4">
+              Приложение не подписано сертификатом Apple, поэтому Gatekeeper блокирует запуск.
+              Перетащите TikTok Octo в «Программы» и выполните в Терминале
+              <code>xattr -dr com.apple.quarantine "/Applications/TikTok Octo.app"</code>, либо
+              откройте через правый клик → «Открыть».
+            </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q5">Работает ли под Wayland?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a5">
+              Да, но с ограничениями самого Wayland: композитор сам управляет размером и положением
+              окон, поэтому геометрия и позиция мини-плеера могут не восстанавливаться, а глобальные
+              медиа-клавиши зависят от портала. На X11, Windows и macOS всё работает полностью.
+            </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q6">Пресет региона меняет мой IP?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a6">
+              Нет. Пресет меняет только сигналы браузера: язык, часовой пояс и геолокацию. Чтобы
+              сменить IP, укажите свой прокси в настройках или включите системный VPN. Собственных
+              серверов у приложения нет.
+            </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q7">Где взять плагины?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n-html="faq.a7">
+              В Telegram-канале <a href="https://t.me/octo_plugins" rel="noopener">@octo_plugins</a>.
+              Скачанный файл <code>.octoplugin</code> ставится в менеджере плагинов
+              (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>), там же перед установкой видны все
+              разрешения и подпись.
+            </div>
+          </details>
+          <details class="qa" name="faq">
+            <summary><span data-i18n="faq.q8">Где хранятся закладки и история?</span><span class="ms qa__icon">add</span></summary>
+            <div class="qa__a" data-i18n="faq.a8">
+              Локально на вашем компьютере. Облачной синхронизации нет, но данные можно перенести
+              через экспорт настроек в JSON или архив «Мой архив» в формате ZIP.
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- ───────────── Финальный призыв ───────────── -->
+      <section class="section outro">
+        <div class="outro__card">
+          <div class="outro__shapes" aria-hidden="true">
+            <div data-morph="cookie9 flower6" data-spin="1"></div>
+            <div data-morph="sunny12 clover4" data-spin="-1"></div>
+          </div>
+          <svg class="outro__mark" aria-hidden="true"><use href="#octo-mark" /></svg>
+          <h2 class="outro__title" data-i18n="outro.title">Попробуйте TikTok Octo</h2>
+          <p class="outro__lead" data-i18n="outro.lead">
+            Бесплатно, с открытым исходным кодом и без встроенной рекламы.
+          </p>
+          <div class="outro__actions">
+            <a class="btn btn--filled btn--l" href="#download" id="outroDownload">
+              <span class="ms ms--fill">download</span>
+              <span data-i18n="outro.cta">Скачать</span>
+            </a>
+            <a class="btn btn--tonal btn--l" href="https://github.com/octomood/tiktok-octo" rel="noopener">
+              <svg class="i-svg" aria-hidden="true"><use href="#i-github" /></svg>
+              <span data-i18n="outro.gh">Исходный код на GitHub</span>
+            </a>
           </div>
         </div>
       </section>
     </main>
 
-    <footer class="footer closing" id="contact" aria-labelledby="close-h">
-      <div class="wrap">
-        <div class="closing__cta close--type">
-          <div class="section-head">
-            <h2 id="close-h">Скачайте приложение для своей системы</h2>
-            <p>Версия 1.1.0, 12 языков, лицензия MIT. Сборки для Linux, Windows и macOS.</p>
-          </div>
-          <a
-            class="btn btn--primary btn--xl btn--wide"
-            href="https://github.com/octomood/tiktok-octo/releases"
-            >Скачать приложение<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true">
-              <path class="m-arrow__stem" d="M1 6h8" />
-              <path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5" /></svg
-          ></a>
-        </div>
-        <div class="closing__links">
-          <div class="grid">
-            <div class="span-4 stack-4">
-              <a class="nav__logo" href="#top"
-                ><span class="mark" data-mark="ring" aria-hidden="true"></span>octo</a
-              >
-              <p class="footer__lede">Оболочка для TikTok на Electron.</p>
-            </div>
-            <div class="span-2 footer__col">
-              <h3>Приложение</h3>
-              <ul>
-                <li><a href="#app">Панель</a></li>
-                <li><a href="#parts">Возможности</a></li>
-                <li><a href="#quiet">Тихий режим</a></li>
-              </ul>
-            </div>
-            <div class="span-2 footer__col">
-              <h3>Помощь</h3>
-              <ul>
-                <li><a href="#faq">Вопросы</a></li>
-                <li><a href="https://github.com/octomood/tiktok-octo/issues">Проблемы</a></li>
-              </ul>
-            </div>
-            <div class="span-2 footer__col">
-              <h3>Код</h3>
-              <ul>
-                <li><a href="https://github.com/octomood/tiktok-octo">GitHub</a></li>
-                <li><a href="https://github.com/octomood/tiktok-octo/releases">Релизы</a></li>
-              </ul>
-            </div>
-            <div class="span-2 footer__col">
-              <h3>Ещё</h3>
-              <ul>
-                <li><a href="https://t.me/octo_plugins">Плагины</a></li>
-                <li><a href="https://github.com/octomood/tiktok-octo/issues">Связь</a></li>
-              </ul>
-            </div>
-          </div>
-          <div class="footer__legal">
-            <span
-              >&copy; 2026 octo &nbsp;
-              <a href="https://github.com/octomood/tiktok-octo/blob/main/LICENSE"
-                >Лицензия MIT</a
-              ></span
-            >
-            <div class="socials"></div>
-            <span class="credits">Не связан с TikTok.</span>
-          </div>
-        </div>
+    <footer class="footer">
+      <div class="footer__top">
+        <a class="brand brand--footer" href="#top" aria-label="TikTok Octo">
+          <svg class="brand__mark" aria-hidden="true"><use href="#octo-mark" /></svg>
+          <span class="brand__name">TikTok <b>Octo</b></span>
+        </a>
+        <nav class="footer__links" aria-label="Ссылки" data-i18n-attr="aria-label:a11y.links">
+          <a href="https://github.com/octomood/tiktok-octo" rel="noopener">GitHub</a>
+          <a href="https://github.com/octomood/tiktok-octo/releases" rel="noopener" data-i18n="foot.releases">Релизы</a>
+          <a href="https://github.com/octomood/tiktok-octo/issues" rel="noopener" data-i18n="foot.issues">Сообщить об ошибке</a>
+          <a href="https://t.me/octo_plugins" rel="noopener" data-i18n="foot.plugins">Плагины в Telegram</a>
+          <a href="https://github.com/octomood/tiktok-octo/blob/main/LICENSE" rel="noopener" data-i18n="foot.license">Лицензия GPL-3.0</a>
+        </nav>
       </div>
+      <p class="footer__legal" data-i18n="foot.legal">
+        TikTok Octo — неофициальный клиент, не связанный с TikTok Ltd. Название TikTok, логотипы и
+        контент принадлежат их правообладателям. Приложение не использует приватные API, не
+        подменяет подписи и не обходит технические ограничения.
+      </p>
     </footer>
 
-    <script type="module" src="assets/system.js"></script>
-    <script type="module" src="assets/motion/motion.js"></script>
-    <script type="module" src="assets/layout/layout.js"></script>
-    <script type="module" src="assets/moments/moments.js"></script>
+    <div class="snackbar" id="snackbar" role="status" aria-live="polite" hidden>
+      <span class="snackbar__text" id="snackbarText"></span>
+      <button class="snackbar__action" id="snackbarAction" type="button" hidden></button>
+    </div>
+
+    <script src="js/i18n.js"></script>
+    <script src="js/docs-data.js"></script>
+    <script src="js/shapes.js"></script>
+    <script src="js/releases.js"></script>
+    <script src="js/app.js"></script>
   </body>
 </html>

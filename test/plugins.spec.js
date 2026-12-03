@@ -710,7 +710,7 @@ octo.onActivate(async () => {
     await manager.locator('[data-detail-tab="permissions"]').click();
     const detail = manager.locator('#pluginDetail');
     const permSwitch = (perm) => detail.locator(`[data-perm-toggle][data-perm="${perm}"]`);
-    await expect(detail.locator('[data-perm-toggle]')).toHaveCount(13);
+    await expect(detail.locator('[data-perm-toggle]')).toHaveCount(20);
     const firstRowBox = await detail.locator('.permission-toggle-row').first().boundingBox();
     expect(firstRowBox?.height).toBeLessThan(110);
     await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'true');

@@ -353,6 +353,7 @@ function publishSummaryNow() {
     })),
     rows: registrations.rows,
     commands: registrations.commands,
+    toolbarButtons: registrations.toolbarButtons,
     docsUrl: DOCS_URL,
     rulesUrl: PUBLISHING_URL,
   });

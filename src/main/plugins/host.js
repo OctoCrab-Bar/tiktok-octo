@@ -2,24 +2,34 @@
 
 const {
   BrowserWindow,
+  ClipboardItem,
   Notification,
   clipboard,
   ipcMain,
+  nativeImage,
   protocol,
   session,
   safeStorage,
 } = require('electron');
+const { Blob } = require('node:buffer');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ctx, toast, setPluginDialogOpen } = require('../app-context');
+const { ctx, toast, setPluginDialogOpen, pushState } = require('../app-context');
 const { openExternal } = require('../links');
-const { isSafeRelativePath, isCompatible, isAllowedNetworkHost } = require('./manifest');
+const {
+  isSafeRelativePath,
+  isCompatible,
+  isAllowedNetworkHost,
+  normalizeSettingValue,
+} = require('./manifest');
 const {
   registerWorld,
   prepareWorld,
   ensurePageWorld,
   wrapPageRun,
   unwrapPageRun,
+  verifyBridgeToken,
+  pluginIdForWorld,
 } = require('./page-world');
 const { verifyInstalled, manifestFor, setRecordSettings } = require('./installer');
 const { LIMITS, PROTOCOL } = require('./constants');
@@ -27,10 +37,21 @@ const state = require('./state');
 const { normalizeTikTokUrl } = require('./navigation');
 const { evalInPage } = require('../page-eval');
 const player = require('../player');
+const { ACTIVE_VIDEO_FN_SRC } = require('../media');
+const { EXTRACT_TIMESTAMP_FN_SRC } = require('../video-date');
 const cosmetics = require('../cosmetics');
+const downloads = require('../downloads');
+const library = require('../library');
+const creatorNotes = require('../creator-notes');
+const history = require('../history');
+const screenshot = require('../screenshot');
 const i18n = require('../i18n');
 const { findAppLanguage } = require('../language-catalog');
 const { normalizeAccelerator, matchesInput } = require('./accelerator');
+const downloadsBridge = require('./downloads-bridge');
+const pageNetwork = require('./page-network');
+const { applyRefererMarker, moveRefererToMarker } = require('./media-guard');
+const panelWindow = require('./panel-window');
 const logger = require('../logger');
 
 /**
@@ -56,8 +77,34 @@ let nextEventToken = 1;
 const usedWorldIds = new Set();
 let networkSession = null;
 let watchTimer = null;
+let videoWatchTimer = null;
+let downloadsUnsub = null;
+let resourceUnsub = null;
 let activeDialog = null;
 let nextDialogToken = 1;
+
+const TOOLBAR_ICON_PRESETS = new Set([
+  'download',
+  'bolt',
+  'star',
+  'bookmark',
+  'sparkle',
+  'camera',
+  'music',
+  'video',
+  'sliders',
+  'code',
+  'eye',
+  'folder',
+  'puzzle',
+  'heart',
+  'bell',
+]);
+
+const PANEL_WINDOW_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+  "img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; " +
+  "connect-src 'none'; base-uri 'none'; form-action 'none';";
 
 const LOCAL_ID_RE = /^[a-zA-Z0-9._-]{1,48}$/;
 const STORAGE_KEY_RE = /^[a-zA-Z0-9._-]{1,64}$/;
@@ -95,6 +142,60 @@ function registerScheme() {
   ]);
 }
 
+/**
+ * contextBridge копирует Error без своих полей (status, mimeType), поэтому
+ * preload отклоняет промисы простым объектом, а этот скрипт в мире плагина
+ * собирает из него настоящий Error и публикует window.octo.
+ */
+const HOST_SHIM_JS = `'use strict';
+(() => {
+  const raw = window.__octoBridge;
+  if (!raw) return;
+  const restore = (err) => {
+    if (!err || typeof err !== 'object' || err.__octoError !== true) return err;
+    const out = new Error(String(err.message || 'Плагин: вызов API отклонён'));
+    if (err.status !== undefined) out.status = err.status;
+    if (err.mimeType !== undefined) out.mimeType = err.mimeType;
+    return out;
+  };
+  const wrap = (value) => {
+    if (typeof value === 'function') {
+      return function octoApi(...args) {
+        let out;
+        try {
+          out = value(...args);
+        } catch (err) {
+          throw restore(err);
+        }
+        if (out && typeof out.then === 'function') {
+          return out.then(undefined, (err) => {
+            throw restore(err);
+          });
+        }
+        return out;
+      };
+    }
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const copy = {};
+      for (const key of Object.keys(value)) copy[key] = wrap(value[key]);
+      return Object.isFrozen(value) ? Object.freeze(copy) : copy;
+    }
+    return value;
+  };
+  Object.defineProperty(window, 'octo', {
+    value: Object.freeze(wrap(raw)),
+    writable: false,
+    configurable: false,
+    enumerable: true,
+  });
+  try {
+    delete window.__octoBridge;
+  } catch {
+    /* свойство моста может быть неудаляемым */
+  }
+})();
+`;
+
 function hostHtml(manifest) {
   return `<!doctype html>
 <html lang="ru">
@@ -107,6 +208,7 @@ function hostHtml(manifest) {
     <title>${manifest.name.replace(/[<>&"]/g, '')}</title>
   </head>
   <body>
+    <script src="./__octo_shim.js"></script>
     <script ${manifest.module ? 'type="module" ' : ''}src="./${manifest.main.replace(/[<>&"]/g, '')}"></script>
   </body>
 </html>`;
@@ -153,13 +255,18 @@ function servePluginFile(id, rawUrl, root = state.pluginDir(id)) {
     const stat = fs.statSync(realFile);
     if (!stat.isFile() || stat.size > LIMITS.fileBytes) return textResponse('Not found', 404);
     const data = fs.readFileSync(realFile);
+    const ext = path.extname(realFile).toLowerCase();
+    const headers = {
+      'content-type': MIME[ext] || 'application/octet-stream',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    };
+    if (ext === '.html' || ext === '.htm') {
+      headers['content-security-policy'] = PANEL_WINDOW_CSP;
+    }
     return new Response(new Uint8Array(data), {
       status: 200,
-      headers: {
-        'content-type': MIME[path.extname(realFile).toLowerCase()] || 'application/octet-stream',
-        'cache-control': 'no-store',
-        'x-content-type-options': 'nosniff',
-      },
+      headers,
     });
   } catch {
     return textResponse('Not found', 404);
@@ -202,6 +309,9 @@ function createSession(id, manifest, entry) {
     if (pathname === '__octo_host.html') {
       return serveHostFile(current ? current.manifest : manifest);
     }
+    if (pathname === '__octo_shim.js') {
+      return textResponse(HOST_SHIM_JS, 200, MIME['.js']);
+    }
     const root = current?.record?.devDir || state.pluginDir(id);
     return servePluginFile(id, request.url, root);
   });
@@ -240,6 +350,7 @@ function registrations(entry) {
     pluginName: entry.manifest.name,
     commands: [...entry.commands.values()].map((item) => ({ ...item })),
     panelRows: [...entry.panelRows.values()].map((item) => ({ ...item })),
+    toolbarButtons: [...entry.toolbarButtons.values()].map((item) => ({ ...item })),
   };
 }
 
@@ -503,6 +614,9 @@ async function load(record) {
     id: record.id,
     record,
     manifest,
+    permissionSnapshot: new Set(
+      Array.isArray(record.permissions) ? record.permissions : manifest.permissions || [],
+    ),
     win: null,
     wc: null,
     session: null,
@@ -515,14 +629,21 @@ async function load(record) {
     panelRows: new Map(),
     contextItems: new Map(),
     shortcuts: new Map(),
+    toolbarButtons: new Map(),
     cssBlocks: [],
     cssKeys: [],
     namedCss: new Map(),
     watchers: new Map(),
+    watchingVideo: false,
+    lastVideoSig: '',
+    resourceSince: 0,
     lastPlaybackSig: '',
     calls: [],
     notifyCalls: [],
     networkCalls: [],
+    sessionCalls: [],
+    captureCalls: [],
+    pageMessageCalls: [],
     pageCalls: [],
     downloadCalls: [],
     systemCalls: [],
@@ -667,7 +788,11 @@ async function performUnload(id) {
       cancel();
     }
     entry.watchers.clear();
+    entry.watchingVideo = false;
+    entry.toolbarButtons.clear();
     syncWatchTimer();
+    syncVideoWatchTimer();
+    panelWindow.closeAll(id);
     try {
       if (activeDialog && activeDialog.pluginId === id) {
         cancelDialog();
@@ -711,6 +836,18 @@ async function unloadAll() {
     clearInterval(watchTimer);
     watchTimer = null;
   }
+  if (videoWatchTimer) {
+    clearInterval(videoWatchTimer);
+    videoWatchTimer = null;
+  }
+  if (downloadsUnsub) {
+    downloadsUnsub();
+    downloadsUnsub = null;
+  }
+  if (resourceUnsub) {
+    resourceUnsub();
+    resourceUnsub = null;
+  }
   await Promise.all([...hostWindows.keys()].map((id) => unload(id)));
   notifyChange(true);
 }
@@ -749,6 +886,8 @@ async function pollWatchersFor(entry) {
   const specs = [...entry.watchers.entries()].map(([id, item]) => ({
     id,
     selector: item.selector,
+    attributes: Array.isArray(item.attributes) ? item.attributes : [],
+    limit: Number(item.limit) || 12,
   }));
   let results;
   try {
@@ -761,10 +900,20 @@ async function pollWatchersFor(entry) {
           for (const spec of specs) {
             try {
               const nodes = [...document.querySelectorAll(spec.selector)];
-              out[spec.id] = {
-                count: nodes.length,
-                texts: nodes.slice(0, 12).map((n) => String(n.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 160)),
-              };
+              const slice = nodes.slice(0, Math.min(30, Math.max(1, spec.limit || 12)));
+              const texts = slice.map((n) => String(n.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 160));
+              const entry = { count: nodes.length, texts };
+              if (Array.isArray(spec.attributes) && spec.attributes.length > 0) {
+                entry.items = slice.map((n, idx) => {
+                  const attrs = {};
+                  for (const attr of spec.attributes) {
+                    const val = n.getAttribute(attr);
+                    if (val !== null) attrs[attr] = String(val).slice(0, 400);
+                  }
+                  return { text: texts[idx] || '', attrs };
+                });
+              }
+              out[spec.id] = entry;
             } catch {
               out[spec.id] = { count: 0, texts: [], invalid: true };
             }
@@ -783,12 +932,256 @@ async function pollWatchersFor(entry) {
     const hash = JSON.stringify(data);
     if (hash === watcher.lastHash) continue;
     watcher.lastHash = hash;
-    send(entry, 'page-watch', {
+    const payload = {
       id,
       count: Number(data.count) || 0,
       matched: (Number(data.count) || 0) > 0,
       texts: Array.isArray(data.texts) ? data.texts : [],
-    });
+    };
+    if (Array.isArray(data.items)) payload.items = data.items;
+    send(entry, 'page-watch', payload);
+  }
+}
+
+function collectMediaInfoScript(includeTimestamp = true) {
+  return `(() => {
+    const pickActive = (${ACTIVE_VIDEO_FN_SRC});
+    const videos = [...document.querySelectorAll('video')];
+    const videoEl = pickActive(videos, true);
+    const card =
+      (videoEl &&
+        videoEl.closest(
+          '[data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], [data-e2e="feed-item"], article',
+        )) ||
+      document;
+    // Текст без бейджей самого Octo (дата публикации и т. п. вставляются внутрь ника).
+    const ownText = (el) => {
+      if (!el.querySelector('.octo-video-date, [data-octo-video-date]')) return el.textContent || '';
+      const clone = el.cloneNode(true);
+      clone.querySelectorAll('.octo-video-date, [data-octo-video-date]').forEach((n) => n.remove());
+      return clone.textContent || '';
+    };
+    const pickText = (selectors) => {
+      for (const scope of card === document ? [document] : [card, document]) {
+        for (const sel of selectors) {
+          const el = scope.querySelector(sel);
+          const text = el ? ownText(el).replace(/\\s+/g, ' ').trim() : '';
+          if (text) return text;
+        }
+      }
+      return '';
+    };
+    const url = String(document.URL || '');
+    let author = pickText([
+      '[data-e2e="browse-username"]',
+      '[data-e2e="video-author-uniqueid"]',
+      '[data-e2e="user-title"]',
+    ]);
+    if (!author && card !== document) {
+      const authorLink = card.querySelector('a[href^="/@"]');
+      if (authorLink) {
+        const m = /^\\/@([^/?#]+)/.exec(authorLink.getAttribute('href') || '');
+        if (m) author = '@' + decodeURIComponent(m[1]);
+      }
+    }
+    if (!author) {
+      try {
+        const match = /^\\/@([^/]+)/.exec(new URL(url).pathname);
+        if (match) author = '@' + decodeURIComponent(match[1]);
+      } catch {}
+    } else if (!author.startsWith('@')) {
+      author = '@' + author;
+    }
+    const authorName = pickText([
+      '[data-e2e="browse-nickname"]',
+      '[data-e2e="video-author-nickname"]',
+      '[data-e2e="user-subtitle"]',
+    ]).slice(0, 120);
+    const description = pickText([
+      '[data-e2e="browse-video-desc"]',
+      '[data-e2e="video-desc"]',
+      'h1',
+    ]).slice(0, 500);
+    const music = pickText([
+      '[data-e2e="browse-music"]',
+      '[data-e2e="video-music"]',
+      'a[href*="/music/"]',
+    ]).slice(0, 160);
+    const hashtags = [];
+    const tagSet = new Set();
+    const tagNodes = card.querySelectorAll('a[href*="/tag/"]');
+    for (const node of tagNodes) {
+      const tag = String(node.textContent || '').replace(/\\s+/g, '').trim();
+      if (tag && !tagSet.has(tag.toLowerCase())) {
+        tagSet.add(tag.toLowerCase());
+        hashtags.push(tag.slice(0, 64));
+        if (hashtags.length >= 20) break;
+      }
+    }
+
+    let videoId = '';
+    let videoUrl = '';
+    const xgNode =
+      (card !== document && card.id && card.id.includes('xgwrapper') ? card : null) ||
+      card.querySelector('[id*="xgwrapper"]');
+    if (xgNode) {
+      const m = /(\\d{18,20})/.exec(xgNode.id || '');
+      if (m) videoId = m[1];
+    }
+    if (!videoId) {
+      const idAttrNode =
+        (card !== document && card.getAttribute && card.getAttribute('data-video-id') ? card : null) ||
+        card.querySelector('[data-video-id], [data-item-id], [data-aweme-id]');
+      if (idAttrNode) {
+        for (const attr of ['data-video-id', 'data-item-id', 'data-aweme-id']) {
+          const val = String(idAttrNode.getAttribute(attr) || '').trim();
+          if (/^\\d{15,22}$/.test(val)) {
+            videoId = val;
+            break;
+          }
+        }
+      }
+    }
+    const videoLink = card.querySelector('a[href*="/video/"], a[href*="/photo/"]');
+    if (videoLink) {
+      const href = videoLink.getAttribute('href') || '';
+      const m = /\\/(?:video|photo)\\/(\\d{15,22})/.exec(href);
+      if (m && !videoId) videoId = m[1];
+      if (href) {
+        try {
+          videoUrl = new URL(href, location.origin).href;
+        } catch {}
+      }
+    }
+    if (!videoId) {
+      const m = /\\/(?:video|photo)\\/(\\d{15,22})/.exec(url);
+      if (m) videoId = m[1];
+    }
+    if (!videoUrl) {
+      if (videoId && author && url.startsWith('http')) {
+        try {
+          videoUrl = new URL('/' + author + '/video/' + videoId, location.origin).href;
+        } catch {
+          videoUrl = url;
+        }
+      } else {
+        videoUrl = url;
+      }
+    }
+
+    let createTime = 0;
+    ${
+      includeTimestamp
+        ? `try {
+      const extractTs = (${EXTRACT_TIMESTAMP_FN_SRC});
+      createTime = Number(extractTs(card, true, videoEl)) || 0;
+    } catch {}`
+        : ''
+    }
+
+    const sources = [];
+    const seenSrc = new Set();
+    if (videoEl) {
+      const candidates = [videoEl.currentSrc, videoEl.getAttribute('src')];
+      for (const s of videoEl.querySelectorAll('source')) {
+        candidates.push(s.src || s.getAttribute('src'));
+      }
+      for (const cand of candidates) {
+        const str = typeof cand === 'string' ? cand.trim() : '';
+        if (str && !seenSrc.has(str)) {
+          seenSrc.add(str);
+          sources.push(str);
+        }
+      }
+    }
+    const currentSrc = videoEl ? String(videoEl.currentSrc || videoEl.getAttribute('src') || '') : '';
+    const poster = videoEl ? String(videoEl.poster || '') : '';
+    const isBlob = Boolean(currentSrc && currentSrc.startsWith('blob:'));
+
+    return {
+      url,
+      title: String(document.title || ''),
+      author: author.slice(0, 120),
+      authorName,
+      description,
+      videoId,
+      videoUrl,
+      hashtags,
+      music,
+      createTime,
+      poster,
+      sources,
+      isBlob,
+      video: videoEl
+        ? {
+            playing: !videoEl.paused && !videoEl.ended,
+            paused: Boolean(videoEl.paused),
+            ended: Boolean(videoEl.ended),
+            muted: Boolean(videoEl.muted),
+            volume: Number(videoEl.volume) || 0,
+            playbackRate: Number(videoEl.playbackRate) || 1,
+            time: Number(videoEl.currentTime) || 0,
+            duration: Number.isFinite(videoEl.duration) ? videoEl.duration : 0,
+            width: Number(videoEl.videoWidth) || 0,
+            height: Number(videoEl.videoHeight) || 0,
+            currentSrc,
+            src: String(videoEl.getAttribute('src') || ''),
+            poster,
+            isBlob,
+          }
+        : null,
+    };
+  })()`;
+}
+
+function hasAnyVideoWatchers() {
+  for (const entry of hostWindows.values()) {
+    if (entry.active && entry.watchingVideo) return true;
+  }
+  return false;
+}
+
+function syncVideoWatchTimer() {
+  if (hasAnyVideoWatchers()) {
+    if (!videoWatchTimer) {
+      videoWatchTimer = setInterval(() => {
+        for (const entry of hostWindows.values()) {
+          if (entry.active && entry.watchingVideo) {
+            pollVideoChangeFor(entry).catch(() => {});
+          }
+        }
+      }, 700);
+      if (typeof videoWatchTimer.unref === 'function') videoWatchTimer.unref();
+    }
+  } else if (videoWatchTimer) {
+    clearInterval(videoWatchTimer);
+    videoWatchTimer = null;
+  }
+}
+
+async function pollVideoChangeFor(entry) {
+  if (!entry || !entry.active || !entry.watchingVideo || !hasPermission(entry, 'page:script')) {
+    return;
+  }
+  const wc = ctx.view?.webContents;
+  if (!hasCommittedPage(wc)) return;
+  try {
+    if (!(await prepareWorld(wc, entry.worldId))) return;
+    const info = await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
+      { code: collectMediaInfoScript(true) },
+    ]);
+    if (!info || typeof info !== 'object') return;
+    const sig = JSON.stringify([
+      info.videoId || '',
+      info.videoUrl || '',
+      info.video?.currentSrc || '',
+      info.url || '',
+    ]);
+    if (sig === entry.lastVideoSig) return;
+    entry.lastVideoSig = sig;
+    send(entry, 'video-changed', info);
+  } catch {
+    /* страница переходит */
   }
 }
 
@@ -945,6 +1338,10 @@ function getNetworkSession() {
   networkSession = session.fromPartition('octo-plugin-outbound', { cache: false });
   networkSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   networkSession.setPermissionCheckHandler(() => false);
+  networkSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    if (details.requestHeaders) applyRefererMarker(details.requestHeaders);
+    callback({ requestHeaders: details.requestHeaders });
+  });
   return networkSession;
 }
 
@@ -976,7 +1373,7 @@ async function handleNetwork(entry, payload) {
   if (!hasPermission(entry, 'network')) {
     return hostForbidden('Нет разрешения network');
   }
-  if (rateLimited(entry, 'networkCalls', 30, 60_000)) {
+  if (rateLimited(entry, 'networkCalls', 120, 60_000)) {
     return hostForbidden('Слишком много сетевых запросов');
   }
 
@@ -1015,29 +1412,33 @@ async function handleNetwork(entry, payload) {
   }
 
   const method = String(payload?.method || 'GET').toUpperCase();
-  if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+  if (!['GET', 'HEAD', 'OPTIONS', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
     return hostForbidden('Метод не разрешён');
   }
 
   const headers = {};
   if (payload?.headers && typeof payload.headers === 'object') {
     for (const [key, value] of Object.entries(payload.headers).slice(0, 30)) {
-      if (typeof value !== 'string' || value.length > 1000) continue;
-      if (/^(?:cookie|host|origin|referer|content-length)$/i.test(key)) continue;
+      if (typeof value !== 'string' || value.length > 2000) continue;
+      if (/^(?:cookie|host|origin|content-length|transfer-encoding)$/i.test(key)) continue;
+      if (/^referer$/i.test(key) && !/^https:\/\//i.test(value.trim())) continue;
       headers[key] = value;
     }
   }
+  moveRefererToMarker(headers);
 
-  let body;
-  if (payload?.body !== undefined && payload?.body !== null) {
-    body = typeof payload.body === 'string' ? payload.body : JSON.stringify(payload.body);
-    if (Buffer.byteLength(body, 'utf8') > 100 * 1024) {
-      return hostForbidden('Тело запроса больше 100 КБ');
-    }
-  }
+  const parsedBody = pageNetwork.parseRequestBody(payload?.body);
+  if (!parsedBody.ok) return hostForbidden(parsedBody.error);
+  const body = parsedBody.body;
+
+  const redirectMode = payload?.redirect === 'manual' ? 'manual' : 'follow';
+  const responseType = ['text', 'json', 'bytes', 'base64'].includes(payload?.responseType)
+    ? payload.responseType
+    : 'text';
+  const timeoutMs = Math.min(60_000, Math.max(1000, Number(payload?.timeoutMs) || 15_000));
 
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let currentUrl = url;
     let response = null;
@@ -1045,13 +1446,13 @@ async function handleNetwork(entry, payload) {
       response = await getNetworkSession().fetch(currentUrl.toString(), {
         method: hop === 0 ? method : 'GET',
         headers,
-        body: hop === 0 && method !== 'GET' ? body : undefined,
+        body: hop === 0 && method !== 'GET' && method !== 'HEAD' ? body : undefined,
         signal: controller.signal,
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'manual',
       });
-      if (response.status >= 300 && response.status < 400) {
+      if (response.status >= 300 && response.status < 400 && redirectMode === 'follow') {
         const loc = response.headers.get('location');
         if (!loc || hop === 5) {
           return hostForbidden('Слишком много редиректов');
@@ -1104,52 +1505,158 @@ async function handleNetwork(entry, payload) {
 
     const chunks = [];
     let total = 0;
-    if (response.body && typeof response.body.getReader === 'function') {
-      const reader = response.body.getReader();
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        total += value.length;
-        if (total > LIMITS.networkResponseBytes) {
-          try {
-            await reader.cancel();
-          } catch {
-            /* поток уже закрыт */
+    if (method !== 'HEAD') {
+      if (response.body && typeof response.body.getReader === 'function') {
+        const reader = response.body.getReader();
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.length;
+          if (total > LIMITS.networkResponseBytes) {
+            try {
+              await reader.cancel();
+            } catch {
+              /* поток уже закрыт */
+            }
+            return hostForbidden('Ответ больше 32 МБ');
           }
-          return hostForbidden('Ответ больше 2 МБ');
+          chunks.push(Buffer.from(value));
         }
-        chunks.push(Buffer.from(value));
+      } else {
+        const buffer = Buffer.from(await response.arrayBuffer());
+        if (buffer.length > LIMITS.networkResponseBytes) {
+          return hostForbidden('Ответ больше 32 МБ');
+        }
+        total += buffer.length;
+        chunks.push(buffer);
       }
-    } else {
-      const buffer = Buffer.from(await response.arrayBuffer());
-      if (buffer.length > LIMITS.networkResponseBytes) {
-        return hostForbidden('Ответ больше 2 МБ');
-      }
-      total += buffer.length;
-      chunks.push(buffer);
     }
 
-    const text = Buffer.concat(chunks, total).toString('utf8');
+    const rawBuffer = chunks.length ? Buffer.concat(chunks, total) : Buffer.alloc(0);
     const responseHeaders = {};
     response.headers.forEach((value, key) => {
+      if (/^set-cookie2?$/i.test(key)) return;
       responseHeaders[key] = value;
     });
+    const mimeType = String(response.headers.get('content-type') || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
 
-    return {
-      ok: true,
-      result: {
-        ok: response.ok,
-        status: response.status,
-        url: finalUrl.toString(),
-        headers: responseHeaders,
-        text,
-      },
+    const out = {
+      ok: response.ok,
+      status: response.status,
+      statusText: String(response.statusText || ''),
+      url: finalUrl.toString(),
+      mimeType,
+      headers: responseHeaders,
+      size: total,
     };
+
+    if (responseType === 'bytes') {
+      out.bytes = new Uint8Array(rawBuffer);
+    } else if (responseType === 'base64') {
+      out.base64 = rawBuffer.toString('base64');
+    } else if (responseType === 'json') {
+      const text = rawBuffer.toString('utf8');
+      out.text = text;
+      try {
+        out.json = text ? JSON.parse(text) : null;
+      } catch {
+        out.json = null;
+      }
+    } else {
+      out.text = rawBuffer.toString('utf8');
+    }
+
+    return { ok: true, result: out };
   } catch (err) {
     return hostForbidden(`Сеть: ${err.name === 'AbortError' ? 'таймаут' : err.message}`);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function pluginRootDir(entry) {
+  return entry.record?.devDir || state.pluginDir(entry.id);
+}
+
+function resolvePluginAssetFile(entry, relPath, maxBytes = LIMITS.fileBytes) {
+  const clean = typeof relPath === 'string' ? relPath.trim().replace(/^\/+/, '') : '';
+  if (!isSafeRelativePath(clean)) return null;
+  const root = pluginRootDir(entry);
+  const candidate = path.join(root, ...clean.split('/'));
+  try {
+    const realRoot = fs.realpathSync(root);
+    const realFile = fs.realpathSync(candidate);
+    const rel = path.relative(realRoot, realFile);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    const stat = fs.statSync(realFile);
+    if (!stat.isFile() || stat.size > maxBytes) return null;
+    return { file: realFile, relative: clean, size: stat.size };
+  } catch {
+    return null;
+  }
+}
+
+function listPluginAssets(entry) {
+  const root = pluginRootDir(entry);
+  const out = [];
+  const walk = (dir, prefix, depth) => {
+    if (depth > 6 || out.length >= LIMITS.files) return;
+    let items;
+    try {
+      items = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of items) {
+      if (out.length >= LIMITS.files) break;
+      if (item.name === 'node_modules' || item.name === '.git' || item.name.startsWith('.')) {
+        continue;
+      }
+      if (item.isSymbolicLink()) continue;
+      const rel = prefix ? `${prefix}/${item.name}` : item.name;
+      const abs = path.join(dir, item.name);
+      if (item.isDirectory()) {
+        walk(abs, rel, depth + 1);
+      } else if (item.isFile() && isSafeRelativePath(rel)) {
+        out.push(rel);
+      }
+    }
+  };
+  walk(root, '', 0);
+  return out.sort();
+}
+
+function resolveToolbarIcon(entry, rawIcon) {
+  if (typeof rawIcon !== 'string' || !rawIcon.trim()) {
+    return { iconType: 'preset', iconValue: 'puzzle' };
+  }
+  const value = rawIcon.trim();
+  if (TOOLBAR_ICON_PRESETS.has(value)) {
+    return { iconType: 'preset', iconValue: value };
+  }
+  if (isSafeRelativePath(value) && /\.(?:png|jpe?g|webp|svg|ico)$/i.test(value)) {
+    const resolved = resolvePluginAssetFile(entry, value, 64 * 1024);
+    if (resolved) {
+      try {
+        const ext = path.extname(resolved.file).toLowerCase();
+        const mime = MIME[ext];
+        if (mime) {
+          const data = fs.readFileSync(resolved.file);
+          return {
+            iconType: 'data',
+            iconValue: `data:${mime};base64,${data.toString('base64')}`,
+          };
+        }
+      } catch {
+        /* fallback */
+      }
+    }
+  }
+  const chars = Array.from(value).slice(0, 2).join('');
+  return { iconType: 'text', iconValue: chars || '•' };
 }
 
 async function handleApi(entry, method, payload) {
@@ -1520,6 +2027,36 @@ async function handleApi(entry, method, payload) {
         },
       };
 
+    case 'storage.getAll':
+      return { ok: true, result: { ...(entry.record.storage || {}) } };
+
+    case 'storage.setMany': {
+      const entries = payload?.entries;
+      if (!entries || typeof entries !== 'object' || Array.isArray(entries)) {
+        return hostForbidden('storage.setMany: нужен объект');
+      }
+      const next = { ...(entry.record.storage || {}) };
+      for (const [key, rawVal] of Object.entries(entries)) {
+        if (!STORAGE_KEY_RE.test(key)) {
+          return hostForbidden(`Некорректный ключ хранилища: ${key}`);
+        }
+        let val;
+        try {
+          val = JSON.parse(JSON.stringify(rawVal ?? null));
+        } catch {
+          return hostForbidden(`Значение «${key}» не сериализуется в JSON`);
+        }
+        next[key] = val;
+      }
+      if (storageSize(next) > LIMITS.storageBytes) {
+        return hostForbidden('Хранилище плагина заполнено');
+      }
+      entry.record.storage = next;
+      entry.storageDirty = true;
+      scheduleSave(entry);
+      return { ok: true };
+    }
+
     case 'theme.get':
       return {
         ok: true,
@@ -1531,6 +2068,43 @@ async function handleApi(entry, method, payload) {
 
     case 'settings.get':
       return { ok: true, result: { ...entry.record.settings } };
+
+    case 'settings.set': {
+      const key = typeof payload?.key === 'string' ? payload.key : '';
+      const def = (entry.manifest.settings || []).find((item) => item.key === key);
+      if (!def) return hostForbidden(`Неизвестная настройка: ${key}`);
+      if (def.type === 'secret' || def.type === 'action') {
+        return hostForbidden('Эту настройку нельзя изменить через settings.set');
+      }
+      const nextVal = normalizeSettingValue(def, payload?.value);
+      const nextSettings = { ...(entry.record.settings || {}), [key]: nextVal };
+      entry.record.settings = nextSettings;
+      if (!entry.record.dev) {
+        setRecordSettings(entry.id, nextSettings);
+      }
+      send(entry, 'settings-changed', { settings: { ...nextSettings } });
+      notifyChange(true);
+      return { ok: true, result: nextVal };
+    }
+
+    case 'assets.read': {
+      const resolved = resolvePluginAssetFile(entry, payload?.path);
+      if (!resolved) return hostForbidden('Файл плагина не найден');
+      const encoding = payload?.encoding || 'utf8';
+      if (!['utf8', 'base64', 'bytes'].includes(encoding)) {
+        return hostForbidden('Некорректная кодировка (utf8, base64 или bytes)');
+      }
+      try {
+        const buf = fs.readFileSync(resolved.file);
+        if (encoding === 'bytes') return { ok: true, result: new Uint8Array(buf) };
+        return { ok: true, result: buf.toString(encoding) };
+      } catch (err) {
+        return hostForbidden(`Не удалось прочитать файл: ${err.message}`);
+      }
+    }
+
+    case 'assets.list':
+      return { ok: true, result: listPluginAssets(entry) };
 
     case 'page.css': {
       if (!hasPermission(entry, 'page:css')) {
@@ -1610,60 +2184,92 @@ async function handleApi(entry, method, payload) {
       }
       try {
         const result = await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
-          {
-            code: `(() => {
-              const pickText = (selectors) => {
-                for (const sel of selectors) {
-                  const el = document.querySelector(sel);
-                  if (el && el.textContent && el.textContent.trim()) {
-                    return el.textContent.replace(/\\s+/g, ' ').trim();
-                  }
-                }
-                return '';
-              };
-              const url = String(document.URL || '');
-              let author = pickText([
-                '[data-e2e="browse-username"]',
-                '[data-e2e="video-author-uniqueid"]',
-                '[data-e2e="user-title"]',
-              ]);
-              if (!author) {
-                try {
-                  const match = /^\\/@([^/]+)/.exec(new URL(url).pathname);
-                  if (match) author = '@' + decodeURIComponent(match[1]);
-                } catch {}
-              } else if (!author.startsWith('@')) {
-                author = '@' + author;
-              }
-              const description = pickText([
-                '[data-e2e="browse-video-desc"]',
-                '[data-e2e="video-desc"]',
-                'h1',
-              ]).slice(0, 500);
-              const videos = [...document.querySelectorAll('video')];
-              const videoEl = videos.find((v) => !v.paused && v.readyState > 0) || videos[0] || null;
-              return {
-                url,
-                title: String(document.title || ''),
-                author: author.slice(0, 120),
-                description,
-                video: videoEl
-                  ? {
-                      playing: !videoEl.paused && !videoEl.ended,
-                      paused: Boolean(videoEl.paused),
-                      time: Number(videoEl.currentTime) || 0,
-                      duration: Number.isFinite(videoEl.duration) ? videoEl.duration : 0,
-                      width: Number(videoEl.videoWidth) || 0,
-                      height: Number(videoEl.videoHeight) || 0,
-                    }
-                  : null,
-              };
-            })()`,
-          },
+          { code: collectMediaInfoScript(true) },
         ]);
         return { ok: true, result };
       } catch (err) {
         return hostForbidden(`Ошибка чтения страницы: ${err.message}`);
+      }
+    }
+
+    case 'page.waitFor': {
+      if (!hasPermission(entry, 'page:script')) {
+        return hostForbidden('Нет разрешения page:script');
+      }
+      if (rateLimited(entry, 'pageCalls', 120, 60_000)) {
+        return hostForbidden('Слишком много запросов со страницы');
+      }
+      const selector = typeof payload?.selector === 'string' ? payload.selector.trim() : '';
+      if (!selector || selector.length > 200 || /[\0\n\r]/.test(selector)) {
+        return hostForbidden('Некорректный CSS-селектор');
+      }
+      const timeoutMs = Math.min(30_000, Math.max(200, Number(payload?.timeoutMs) || 10_000));
+      const wc = await pageContents(entry);
+      if (!wc) return hostForbidden('Страница ещё не готова');
+      if (!hasCommittedPage(wc) && !(await waitForCommittedPage(wc))) {
+        return hostForbidden('Страница ещё не готова');
+      }
+      if (!(await ensurePageWorld(wc, entry.worldId))) {
+        return hostForbidden('Не удалось включить защиту изолированного мира страницы');
+      }
+      try {
+        const result = await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
+          {
+            code: `new Promise((resolve) => {
+              const sel = ${JSON.stringify(selector)};
+              const read = () => {
+                try {
+                  const nodes = document.querySelectorAll(sel);
+                  if (!nodes.length) return null;
+                  const first = nodes[0];
+                  const attrs = {};
+                  if (first.attributes) {
+                    for (let i = 0; i < Math.min(20, first.attributes.length); i += 1) {
+                      const a = first.attributes[i];
+                      attrs[a.name] = String(a.value || '').slice(0, 400);
+                    }
+                  }
+                  return {
+                    found: true,
+                    count: nodes.length,
+                    text: String(first.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 500),
+                    attrs,
+                  };
+                } catch (err) {
+                  return { found: false, error: String(err && err.message || err) };
+                }
+              };
+              const immediate = read();
+              if (immediate) { resolve(immediate); return; }
+              let done = false;
+              let timer = null;
+              let observer = null;
+              const finish = (val) => {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                if (observer) observer.disconnect();
+                resolve(val);
+              };
+              observer = new MutationObserver(() => {
+                const hit = read();
+                if (hit) finish(hit);
+              });
+              observer.observe(document.documentElement || document, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+              });
+              timer = setTimeout(() => finish({ found: false }), ${timeoutMs});
+            })`,
+          },
+        ]);
+        if (result && typeof result.error === 'string') {
+          return hostForbidden('Некорректный CSS-селектор');
+        }
+        return { ok: true, result: result || { found: false } };
+      } catch (err) {
+        return hostForbidden(`Ошибка ожидания элемента: ${err.message}`);
       }
     }
 
@@ -1680,6 +2286,12 @@ async function handleApi(entry, method, payload) {
       if (!entry.watchers.has(id) && entry.watchers.size >= 10) {
         return hostForbidden('Слишком много наблюдателей на странице');
       }
+      const attributes = Array.isArray(payload?.attributes)
+        ? payload.attributes
+            .filter((item) => typeof item === 'string' && /^[a-zA-Z0-9._:-]{1,48}$/.test(item))
+            .slice(0, 12)
+        : [];
+      const limit = Math.min(30, Math.max(1, Number(payload?.limit) || 12));
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
       if (hasCommittedPage(wc)) {
@@ -1705,7 +2317,7 @@ async function handleApi(entry, method, payload) {
           return hostForbidden('Некорректный CSS-селектор');
         }
       }
-      entry.watchers.set(id, { selector, lastHash: '' });
+      entry.watchers.set(id, { selector, attributes, limit, lastHash: '' });
       syncWatchTimer();
       pollWatchersFor(entry).catch(() => {});
       return { ok: true };
@@ -1719,6 +2331,85 @@ async function handleApi(entry, method, payload) {
       syncWatchTimer();
       return { ok: true };
     }
+
+    case 'page.videoWatch': {
+      if (!hasPermission(entry, 'page:script')) {
+        return hostForbidden('Нет разрешения page:script');
+      }
+      entry.watchingVideo = Boolean(payload?.enabled);
+      if (!entry.watchingVideo) entry.lastVideoSig = '';
+      syncVideoWatchTimer();
+      if (entry.watchingVideo) pollVideoChangeFor(entry).catch(() => {});
+      return { ok: true };
+    }
+
+    case 'page.postMessage': {
+      if (!hasPermission(entry, 'page:script')) {
+        return hostForbidden('Нет разрешения page:script');
+      }
+      const channel =
+        typeof payload?.channel === 'string' ? payload.channel.trim().slice(0, 64) : '';
+      if (!channel) return hostForbidden('Нужен канал сообщения (channel)');
+      let dataJson = 'null';
+      try {
+        dataJson = JSON.stringify(payload?.data === undefined ? null : payload.data);
+      } catch {
+        return hostForbidden('Данные сообщения не сериализуются в JSON');
+      }
+      if (dataJson && dataJson.length > 256 * 1024) {
+        return hostForbidden('Сообщение больше 256 КБ');
+      }
+      const wc = await pageContents(entry);
+      if (!wc) return hostForbidden('Страница ещё не готова');
+      if (!hasCommittedPage(wc) && !(await waitForCommittedPage(wc))) {
+        return hostForbidden('Страница ещё не готова');
+      }
+      if (!(await ensurePageWorld(wc, entry.worldId))) {
+        return hostForbidden('Не удалось включить защиту изолированного мира страницы');
+      }
+      try {
+        await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
+          {
+            code: `(() => {
+              if (typeof globalThis.__octoDeliverBridge === 'function') {
+                globalThis.__octoDeliverBridge(${JSON.stringify(channel)}, ${dataJson});
+                return true;
+              }
+              return false;
+            })()`,
+          },
+        ]);
+        return { ok: true };
+      } catch (err) {
+        return hostForbidden(`Ошибка доставки сообщения: ${err.message}`);
+      }
+    }
+
+    case 'page.getResources': {
+      if (!hasPermission(entry, 'page:network')) {
+        return hostForbidden('Нет разрешения page:network');
+      }
+      const wc = await pageContents(entry);
+      if (!wc) return { ok: true, result: [] };
+      return {
+        ok: true,
+        result: pageNetwork.getResources(wc.session, payload, entry.resourceSince),
+      };
+    }
+
+    case 'page.clearResources': {
+      if (!hasPermission(entry, 'page:network')) {
+        return hostForbidden('Нет разрешения page:network');
+      }
+      entry.resourceSince = Date.now();
+      return { ok: true };
+    }
+
+    case 'session.fetch':
+      return pageNetwork.handleSessionFetch(entry, payload, {
+        hasPermissionFn: hasPermission,
+        rateLimitedFn: rateLimited,
+      });
 
     case 'page.run': {
       if (!hasPermission(entry, 'page:script')) {
@@ -1748,7 +2439,7 @@ async function handleApi(entry, method, payload) {
           timer = setTimeout(() => reject(new Error('таймаут выполнения')), 10000);
         });
         const runInWorld = async () => {
-          const { token, source } = wrapPageRun(code);
+          const { token, source } = wrapPageRun(code, payload?.args);
           const value = await wc.executeJavaScriptInIsolatedWorld(entry.worldId, [
             { code: source },
           ]);
@@ -1794,6 +2485,18 @@ async function handleApi(entry, method, payload) {
           duration: Number(info?.duration) || 0,
           volume: Number(ctx.player?.volume ?? 1),
           speed: Number(ctx.player?.speed ?? 1),
+          loop: Boolean(ctx.player?.loop),
+          equalizer: ctx.player?.equalizer || 'off',
+          mono: Boolean(ctx.player?.mono),
+          fit: ctx.player?.fit || 'auto',
+          picture: {
+            brightness: Number(ctx.player?.brightness ?? 100),
+            contrast: Number(ctx.player?.contrast ?? 100),
+            warmth: Number(ctx.player?.warmth ?? 0),
+            sharpness: Number(ctx.player?.sharpness ?? 0),
+          },
+          abLoop: { ...(ctx.abLoop || { a: null, b: null, enabled: false }) },
+          pip: Boolean(ctx.pipActive),
         },
       };
     }
@@ -1807,6 +2510,55 @@ async function handleApi(entry, method, payload) {
       }
       require('../commands').handleCommand('togglePlayback');
       return { ok: true };
+    }
+
+    case 'playback.play':
+    case 'playback.pause': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      if (rateLimited(entry, 'systemCalls', 120, 60_000)) {
+        return hostForbidden('Слишком много вызовов API');
+      }
+      const wc = await pageContents(entry);
+      if (!wc) return hostForbidden('Страница ещё не готова');
+      const wantPlay = method === 'playback.play';
+      await wc
+        .executeJavaScript(
+          `(() => {
+            const pick = (${ACTIVE_VIDEO_FN_SRC});
+            const v = pick([...document.querySelectorAll('video')], true);
+            if (!v) return false;
+            if (${wantPlay}) { v.play().catch(() => {}); } else { v.pause(); }
+            return true;
+          })()`,
+          false,
+        )
+        .catch(() => {});
+      return { ok: true };
+    }
+
+    case 'playback.setMuted': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      const wc = await pageContents(entry);
+      if (!wc) return hostForbidden('Страница ещё не готова');
+      const next = Boolean(payload?.muted);
+      wc.setAudioMuted(next);
+      require('../document-pip').setMuted(next);
+      pushState();
+      onPlaybackChange();
+      return { ok: true, result: { muted: next } };
+    }
+
+    case 'playback.toggleMute': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      require('../commands').handleCommand('mute');
+      const wc = await pageContents(entry);
+      return { ok: true, result: { muted: Boolean(wc && wc.isAudioMuted()) } };
     }
 
     case 'playback.seek': {
@@ -1829,8 +2581,8 @@ async function handleApi(entry, method, payload) {
         return hostForbidden('Нет разрешения playback');
       }
       const value = Number(payload?.value);
-      if (!Number.isFinite(value) || value < 0 || value > 1) {
-        return hostForbidden('Громкость должна быть от 0 до 1');
+      if (!Number.isFinite(value) || value < 0 || value > player.MAX_VOLUME) {
+        return hostForbidden(`Громкость должна быть от 0 до ${player.MAX_VOLUME}`);
       }
       player.setVolume(value);
       return { ok: true, result: { volume: value } };
@@ -1848,6 +2600,98 @@ async function handleApi(entry, method, payload) {
       return { ok: true, result: { speed: value } };
     }
 
+    case 'playback.setLoop': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      const want = Boolean(payload?.enabled);
+      if (Boolean(ctx.player?.loop) !== want) {
+        player.toggle('loop');
+      }
+      return { ok: true, result: { loop: Boolean(ctx.player?.loop) } };
+    }
+
+    case 'playback.setEqualizer': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      const mode = String(payload?.mode || 'off');
+      if (!player.EQUALIZERS.includes(mode)) {
+        return hostForbidden('Режим эквалайзера: off, speech или music');
+      }
+      player.setEqualizer(mode);
+      return { ok: true, result: { equalizer: mode } };
+    }
+
+    case 'playback.setFit': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      const mode = String(payload?.fit || 'auto');
+      if (!['auto', 'contain', 'cover'].includes(mode)) {
+        return hostForbidden('Режим кадра: auto, contain или cover');
+      }
+      player.setFit(mode);
+      return { ok: true, result: { fit: mode } };
+    }
+
+    case 'playback.setPicture': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      player.setPicture(payload || {});
+      return {
+        ok: true,
+        result: {
+          brightness: Number(ctx.player?.brightness ?? 100),
+          contrast: Number(ctx.player?.contrast ?? 100),
+          warmth: Number(ctx.player?.warmth ?? 0),
+          sharpness: Number(ctx.player?.sharpness ?? 0),
+        },
+      };
+    }
+
+    case 'playback.resetPicture': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      player.resetPicture();
+      return { ok: true };
+    }
+
+    case 'playback.setAbLoop': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      const which = payload?.point === 'b' ? 'b' : 'a';
+      const ok = await player.setAbPoint(which);
+      return { ok: true, result: { ok, abLoop: { ...(ctx.abLoop || {}) } } };
+    }
+
+    case 'playback.clearAbLoop': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      player.clearAbLoop();
+      return { ok: true };
+    }
+
+    case 'playback.stepFrame': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      player.stepFrame(Number(payload?.direction) < 0 ? -1 : 1);
+      return { ok: true };
+    }
+
+    case 'playback.togglePip': {
+      if (!hasPermission(entry, 'playback')) {
+        return hostForbidden('Нет разрешения playback');
+      }
+      require('../commands').handleCommand('pip');
+      return { ok: true, result: { pip: Boolean(ctx.pipActive) } };
+    }
+
     case 'feed.next':
     case 'feed.prev': {
       if (!hasPermission(entry, 'feed')) {
@@ -1860,83 +2704,470 @@ async function handleApi(entry, method, payload) {
       return { ok: true };
     }
 
-    case 'downloads.add': {
+    case 'downloads.add':
+    case 'downloads.download': {
+      if (rateLimited(entry, 'downloadCalls', 20, 60_000)) {
+        return hostForbidden('Слишком много загрузок из плагина');
+      }
+      return downloadsBridge.startDownload(entry, payload, {
+        defaultWait: method === 'downloads.download',
+        hasPermissionFn: hasPermission,
+        hostAllowedFn: hostAllowed,
+        getNetworkSession,
+      });
+    }
+
+    case 'downloads.save': {
       if (!hasPermission(entry, 'downloads')) {
         return hostForbidden('Нет разрешения downloads');
       }
-      const raw = typeof payload?.url === 'string' ? payload.url.trim() : '';
-      let url;
-      try {
-        url = new URL(raw);
-      } catch {
-        return hostForbidden('Некорректный URL');
+      if (rateLimited(entry, 'downloadCalls', 30, 60_000)) {
+        return hostForbidden('Слишком много сохранений файлов');
       }
-      const tiktokHost =
-        /(^|\.)tiktok\.com$/i.test(url.hostname) ||
-        /(^|\.)tiktokcdn(-[a-z0-9]+)?\.com$/i.test(url.hostname);
-      const testHost =
-        process.env.OCTO_E2E === '1' && /^(127\.0\.0\.1|localhost)$/.test(url.hostname);
-      if (url.protocol !== 'https:' && !testHost) {
-        return hostForbidden('Разрешены только https-ссылки');
+      return downloadsBridge.saveData(entry, payload);
+    }
+
+    case 'downloads.list':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
       }
-      if (!tiktokHost && !testHost) {
-        return hostForbidden('Можно скачивать только файлы TikTok');
+      return { ok: true, result: downloads.list() };
+
+    case 'downloads.get':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
       }
-      if (rateLimited(entry, 'downloadCalls', 5, 60_000)) {
-        return hostForbidden('Слишком много загрузок из плагина');
+      return { ok: true, result: downloads.get(String(payload?.id || '')) };
+
+    case 'downloads.wait':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      return downloadsBridge.waitDownload(payload?.id, payload?.timeoutMs);
+
+    case 'downloads.pause':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      downloads.pause(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'downloads.resume':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      downloads.resume(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'downloads.cancel':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      downloads.cancel(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'downloads.showInFolder':
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      downloads.showInFolder(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'downloads.extractAudio': {
+      if (!hasPermission(entry, 'downloads')) {
+        return hostForbidden('Нет разрешения downloads');
+      }
+      const id = String(payload?.id || '');
+      if (!downloads.get(id)) return hostForbidden('Загрузка не найдена');
+      downloads.extractAudio(id);
+      return { ok: true };
+    }
+
+    case 'library.list':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      return { ok: true, result: library.snapshot() };
+
+    case 'library.addCurrent': {
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      const item = await library.addCurrent({ queue: payload?.queue === true });
+      if (item && typeof payload?.note === 'string' && payload.note.trim()) {
+        library.setNote(item.id, payload.note);
+        item.note = payload.note.slice(0, 500);
+      }
+      return { ok: true, result: item || null };
+    }
+
+    case 'library.add': {
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      const item = library.addItem({
+        url: payload?.url,
+        author: payload?.author,
+        title: payload?.title,
+        time: payload?.time,
+        note: payload?.note,
+        queue: payload?.queue === true,
+        silent: payload?.silent === true,
+      });
+      if (!item) return hostForbidden('Нужна корректная ссылка TikTok');
+      return { ok: true, result: item };
+    }
+
+    case 'library.remove':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      library.remove(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'library.setNote':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      library.setNote(String(payload?.id || ''), String(payload?.note || ''));
+      return { ok: true };
+
+    case 'library.toggleQueue':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      library.toggleQueue(String(payload?.id || ''));
+      return { ok: true };
+
+    case 'library.clearQueue':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      library.clearQueue();
+      return { ok: true };
+
+    case 'library.open':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      return { ok: true, result: Boolean(library.openItem(String(payload?.id || ''))) };
+
+    case 'notes.list':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      return {
+        ok: true,
+        result: (ctx.creatorNotes || []).map((item) => ({ ...item, tags: [...item.tags] })),
+      };
+
+    case 'notes.get': {
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      const author = creatorNotes.normalizeAuthor(payload?.author);
+      if (!author) return { ok: true, result: null };
+      const found = (ctx.creatorNotes || []).find((item) => item.author === author) || null;
+      return { ok: true, result: found ? { ...found, tags: [...found.tags] } : null };
+    }
+
+    case 'notes.set': {
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      const ok = creatorNotes.set(payload?.author, {
+        note: payload?.note,
+        tags: payload?.tags,
+      });
+      if (!ok) return hostForbidden('Некорректный автор (например, @username)');
+      const author = creatorNotes.normalizeAuthor(payload?.author);
+      const saved = (ctx.creatorNotes || []).find((item) => item.author === author) || null;
+      return { ok: true, result: saved };
+    }
+
+    case 'notes.remove':
+      if (!hasPermission(entry, 'library')) return hostForbidden('Нет разрешения library');
+      return { ok: true, result: Boolean(creatorNotes.remove(payload?.author)) };
+
+    case 'history.list': {
+      if (!hasPermission(entry, 'history')) return hostForbidden('Нет разрешения history');
+      let list = Array.isArray(ctx.history) ? ctx.history : [];
+      const query = typeof payload?.query === 'string' ? payload.query.trim().toLowerCase() : '';
+      const author = typeof payload?.author === 'string' ? payload.author.trim().toLowerCase() : '';
+      if (author) {
+        list = list.filter((item) =>
+          String(item.author || '')
+            .toLowerCase()
+            .includes(author),
+        );
+      }
+      if (query) {
+        list = list.filter(
+          (item) =>
+            String(item.title || '')
+              .toLowerCase()
+              .includes(query) ||
+            String(item.author || '')
+              .toLowerCase()
+              .includes(query) ||
+            String(item.url || '')
+              .toLowerCase()
+              .includes(query),
+        );
+      }
+      const limit = Math.min(300, Math.max(1, Number(payload?.limit) || 100));
+      return { ok: true, result: list.slice(0, limit).map((item) => ({ ...item })) };
+    }
+
+    case 'history.remove':
+      if (!hasPermission(entry, 'history')) return hostForbidden('Нет разрешения history');
+      return { ok: true, result: Boolean(history.remove(String(payload?.id || ''))) };
+
+    case 'history.clear':
+      if (!hasPermission(entry, 'history')) return hostForbidden('Нет разрешения history');
+      history.clear();
+      return { ok: true };
+
+    case 'history.open':
+      if (!hasPermission(entry, 'history')) return hostForbidden('Нет разрешения history');
+      return { ok: true, result: Boolean(history.open(String(payload?.id || ''))) };
+
+    case 'capture.frame': {
+      if (!hasPermission(entry, 'capture')) return hostForbidden('Нет разрешения capture');
+      if (rateLimited(entry, 'captureCalls', 30, 60_000)) {
+        return hostForbidden('Слишком много снимков кадра');
       }
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
-      const wcForDownload = wc;
-      try {
-        wcForDownload.downloadURL(url.href);
-      } catch (err) {
-        return hostForbidden(`Загрузка не началась: ${err.message}`);
+      let rect;
+      if (payload?.rect && typeof payload.rect === 'object') {
+        const x = Math.max(0, Math.round(Number(payload.rect.x) || 0));
+        const y = Math.max(0, Math.round(Number(payload.rect.y) || 0));
+        const width = Math.max(1, Math.round(Number(payload.rect.width) || 0));
+        const height = Math.max(1, Math.round(Number(payload.rect.height) || 0));
+        if (width > 0 && height > 0) rect = { x, y, width, height };
       }
-      return { ok: true, result: { url: url.href } };
+      const image = rect ? await wc.capturePage(rect) : await wc.capturePage();
+      if (!image || image.isEmpty()) {
+        return hostForbidden('Не удалось захватить кадр');
+      }
+      const format = payload?.format === 'jpeg' ? 'jpeg' : 'png';
+      const quality = Math.min(100, Math.max(10, Math.round(Number(payload?.quality) || 90)));
+      const buf = format === 'jpeg' ? image.toJPEG(quality) : image.toPNG();
+      const mimeType = format === 'jpeg' ? 'image/jpeg' : 'image/png';
+      const size = image.getSize();
+      const encoding = ['dataUrl', 'base64', 'bytes'].includes(payload?.encoding)
+        ? payload.encoding
+        : 'dataUrl';
+
+      const out = {
+        width: size.width,
+        height: size.height,
+        format,
+        mimeType,
+      };
+      if (encoding === 'bytes') out.bytes = new Uint8Array(buf);
+      else if (encoding === 'base64') out.base64 = buf.toString('base64');
+      else out.dataUrl = `data:${mimeType};base64,${buf.toString('base64')}`;
+
+      if (payload?.save === true) {
+        const dir = screenshot.outputDir();
+        fs.mkdirSync(dir, { recursive: true });
+        const ext = format === 'jpeg' ? 'jpg' : 'png';
+        const filePath = downloads.uniquePath(
+          path.join(dir, `plugin-frame-${screenshot.timestamp()}.${ext}`),
+        );
+        fs.writeFileSync(filePath, buf);
+        out.savedPath = filePath;
+      }
+      return { ok: true, result: out };
+    }
+
+    case 'ui.window.open':
+      return panelWindow.open(entry, payload, {
+        hasPermissionFn: hasPermission,
+        createSessionFn: createSession,
+        sendFn: send,
+      });
+
+    case 'ui.window.close':
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      return panelWindow.close(entry, payload?.id);
+
+    case 'ui.window.postMessage':
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      return panelWindow.postMessage(entry, payload?.id, payload?.data);
+
+    case 'ui.window.list':
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      return { ok: true, result: panelWindow.list(entry.id) };
+
+    case 'ui.window.isOpen':
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      return { ok: true, result: panelWindow.isOpen(entry.id, payload?.id) };
+
+    case 'ui.toolbar.add': {
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      const id = typeof payload?.id === 'string' ? payload.id : '';
+      const title = typeof payload?.title === 'string' ? payload.title.trim().slice(0, 60) : '';
+      if (!LOCAL_ID_RE.test(id) || !title) {
+        return hostForbidden('toolbar.add: нужны id и title');
+      }
+      if (!entry.toolbarButtons.has(id) && entry.toolbarButtons.size >= LIMITS.maxToolbarButtons) {
+        return hostForbidden(`Максимум ${LIMITS.maxToolbarButtons} кнопки полосы для плагина`);
+      }
+      const resolvedIcon = resolveToolbarIcon(entry, payload?.icon);
+      entry.toolbarButtons.set(id, {
+        id,
+        title,
+        ...resolvedIcon,
+        badge: typeof payload?.badge === 'string' ? payload.badge.trim().slice(0, 12) : '',
+        active: payload?.active === true,
+      });
+      notifyChange();
+      return { ok: true, result: `plugin:${entry.id}:toolbar:${id}` };
+    }
+
+    case 'ui.toolbar.update': {
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      const id = typeof payload?.id === 'string' ? payload.id : '';
+      const existing = entry.toolbarButtons.get(id);
+      if (!existing) return hostForbidden('Кнопка полосы не найдена');
+      const next = { ...existing };
+      if (typeof payload?.title === 'string' && payload.title.trim()) {
+        next.title = payload.title.trim().slice(0, 60);
+      }
+      if (typeof payload?.icon === 'string') {
+        Object.assign(next, resolveToolbarIcon(entry, payload.icon));
+      }
+      if (typeof payload?.badge === 'string') {
+        next.badge = payload.badge.trim().slice(0, 12);
+      }
+      if (typeof payload?.active === 'boolean') {
+        next.active = payload.active;
+      }
+      entry.toolbarButtons.set(id, next);
+      notifyChange();
+      return { ok: true };
+    }
+
+    case 'ui.toolbar.remove':
+      if (!hasPermission(entry, 'ui:window')) return hostForbidden('Нет разрешения ui:window');
+      entry.toolbarButtons.delete(String(payload?.id || ''));
+      notifyChange();
+      return { ok: true };
+
+    case 'app.getState': {
+      const wc = await pageContents(entry);
+      const language = i18n.currentLanguage();
+      return {
+        ok: true,
+        result: {
+          version: require('electron').app.getVersion(),
+          electron: process.versions.electron,
+          platform: process.platform,
+          locale: language,
+          dir: findAppLanguage(language).dir,
+          focused: Boolean(ctx.win && !ctx.win.isDestroyed() && ctx.win.isFocused()),
+          fullscreen: Boolean(
+            ctx.htmlFullscreen || (ctx.win && !ctx.win.isDestroyed() && ctx.win.isFullScreen()),
+          ),
+          pip: Boolean(ctx.pipActive),
+          chatOpen: Boolean(ctx.chatOpen),
+          playing: Boolean(ctx.playing),
+          profile: ctx.profiles?.active || 'default',
+          pageUrl: wc ? wc.getURL() : '',
+        },
+      };
     }
 
     case 'overlay.show': {
       if (!hasPermission(entry, 'overlay')) {
         return hostForbidden('Нет разрешения overlay');
       }
-      if (rateLimited(entry, 'systemCalls', 60, 60_000)) {
+      if (rateLimited(entry, 'systemCalls', 120, 60_000)) {
         return hostForbidden('Слишком много вызовов API');
       }
       const text = String(payload?.text || '')
         .trim()
         .slice(0, 200);
-      const timeout = Math.min(15000, Math.max(500, Number(payload?.timeoutMs) || 2500));
+      const subtext =
+        typeof payload?.subtext === 'string' ? payload.subtext.trim().slice(0, 120) : '';
+      const hasProgress =
+        payload?.progress !== undefined &&
+        payload?.progress !== null &&
+        Number.isFinite(Number(payload.progress));
+      const progress = hasProgress ? Math.min(100, Math.max(0, Number(payload.progress))) : null;
+      const position = ['top', 'bottom', 'top-right', 'bottom-right'].includes(payload?.position)
+        ? payload.position
+        : 'top';
+      const tone = ['default', 'success', 'error'].includes(payload?.tone)
+        ? payload.tone
+        : 'default';
+      const rawTimeout = payload?.timeoutMs;
+      const sticky = rawTimeout === 0;
+      const timeout = sticky ? 0 : Math.min(15000, Math.max(500, Number(rawTimeout) || 2500));
       if (!text) return hostForbidden('Нужен текст плашки');
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
-      const id = `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+      const rawId = typeof payload?.id === 'string' ? payload.id.trim() : '';
+      const id = LOCAL_ID_RE.test(rawId)
+        ? rawId
+        : `ov-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
       const nodeId = `octo-plugin-overlay-${id}`;
       evalInPage(wc, [
         `(() => {
            const ID = ${JSON.stringify(nodeId)};
            let node = document.getElementById(ID);
+           const pos = ${JSON.stringify(position)};
+           const tone = ${JSON.stringify(tone)};
            if (!node) {
              node = document.createElement('div');
              node.id = ID;
              node.setAttribute('role', 'status');
              const set = (name, value) => node.style.setProperty(name, value, 'important');
              set('position', 'fixed');
-             set('top', '24px');
-             set('left', '50%');
-             set('transform', 'translate(-50%, 0)');
              set('z-index', '2147483647');
              set('padding', '10px 18px');
-             set('border-radius', '999px');
-             set('background', 'rgba(24, 24, 27, 0.92)');
+             set('border-radius', '18px');
              set('color', '#ffffff');
-             set('font', '500 14px/1.2 system-ui, -apple-system, sans-serif');
+             set('font', '500 14px/1.25 system-ui, -apple-system, sans-serif');
              set('pointer-events', 'none');
+             set('max-width', '360px');
+             set('box-shadow', '0 8px 24px rgba(0,0,0,0.35)');
+             const titleEl = document.createElement('div');
+             titleEl.dataset.octoOvTitle = '1';
+             const subEl = document.createElement('div');
+             subEl.dataset.octoOvSub = '1';
+             subEl.style.setProperty('font-size', '12px', 'important');
+             subEl.style.setProperty('opacity', '0.82', 'important');
+             subEl.style.setProperty('margin-top', '2px', 'important');
+             const barWrap = document.createElement('div');
+             barWrap.dataset.octoOvBar = '1';
+             barWrap.style.setProperty('height', '3px', 'important');
+             barWrap.style.setProperty('border-radius', '999px', 'important');
+             barWrap.style.setProperty('background', 'rgba(255,255,255,0.2)', 'important');
+             barWrap.style.setProperty('margin-top', '6px', 'important');
+             barWrap.style.setProperty('overflow', 'hidden', 'important');
+             const barFill = document.createElement('div');
+             barFill.dataset.octoOvFill = '1';
+             barFill.style.setProperty('height', '100%', 'important');
+             barFill.style.setProperty('background', '#ffffff', 'important');
+             barWrap.appendChild(barFill);
+             node.append(titleEl, subEl, barWrap);
              document.documentElement.appendChild(node);
            }
-           node.textContent = ${JSON.stringify(text)};
+           const set = (name, value) => node.style.setProperty(name, value, 'important');
+           set('top', pos.startsWith('top') ? '24px' : 'auto');
+           set('bottom', pos.startsWith('bottom') ? '24px' : 'auto');
+           set('left', pos.endsWith('right') ? 'auto' : '50%');
+           set('right', pos.endsWith('right') ? '24px' : 'auto');
+           set('transform', pos.endsWith('right') ? 'none' : 'translate(-50%, 0)');
+           set(
+             'background',
+             tone === 'error'
+               ? 'rgba(147, 24, 34, 0.94)'
+               : tone === 'success'
+                 ? 'rgba(22, 101, 52, 0.94)'
+                 : 'rgba(24, 24, 27, 0.92)',
+           );
+           const titleEl = node.querySelector('[data-octo-ov-title]');
+           const subEl = node.querySelector('[data-octo-ov-sub]');
+           const barWrap = node.querySelector('[data-octo-ov-bar]');
+           const barFill = node.querySelector('[data-octo-ov-fill]');
+           if (titleEl) titleEl.textContent = ${JSON.stringify(text)};
+           if (subEl) {
+             const sub = ${JSON.stringify(subtext)};
+             subEl.textContent = sub;
+             subEl.style.setProperty('display', sub ? 'block' : 'none', 'important');
+           }
+           if (barWrap && barFill) {
+             const pct = ${JSON.stringify(progress)};
+             barWrap.style.setProperty('display', pct === null ? 'none' : 'block', 'important');
+             if (pct !== null) barFill.style.setProperty('width', pct + '%', 'important');
+           }
            clearTimeout(node.__octoTimer);
-           node.__octoTimer = setTimeout(() => node.remove(), ${timeout});
+           if (${timeout} > 0) {
+             node.__octoTimer = setTimeout(() => node.remove(), ${timeout});
+           }
          })()`,
       ]);
       return { ok: true, result: { id } };
@@ -1947,7 +3178,7 @@ async function handleApi(entry, method, payload) {
         return hostForbidden('Нет разрешения overlay');
       }
       const id = String(payload?.id || '');
-      if (!/^ov-[a-z0-9-]{4,40}$/.test(id)) return hostForbidden('Некорректный id плашки');
+      if (!LOCAL_ID_RE.test(id)) return hostForbidden('Некорректный id плашки');
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
       evalInPage(wc, [
@@ -1977,10 +3208,63 @@ async function handleApi(entry, method, payload) {
       if (rateLimited(entry, 'systemCalls', 30, 60_000)) {
         return hostForbidden('Слишком часто копируете');
       }
-      const text = typeof payload?.text === 'string' ? payload.text.slice(0, 10000) : '';
+      const text = typeof payload?.text === 'string' ? payload.text.slice(0, 100000) : '';
       if (!text) return hostForbidden('Нужен текст');
-      clipboard.writeText(text);
+      await clipboard.writeText(text);
       return { ok: true, result: { length: text.length } };
+    }
+
+    case 'clipboard.writeImage': {
+      if (!hasPermission(entry, 'clipboard')) {
+        return hostForbidden('Нет разрешения clipboard');
+      }
+      if (rateLimited(entry, 'systemCalls', 20, 60_000)) {
+        return hostForbidden('Слишком часто копируете');
+      }
+      const input = payload?.image;
+      let image = null;
+      if (typeof input === 'string' && input.startsWith('data:image/')) {
+        if (input.length > 24 * 1024 * 1024) return hostForbidden('Картинка слишком большая');
+        image = nativeImage.createFromDataURL(input);
+      } else if (
+        Buffer.isBuffer(input) ||
+        input instanceof Uint8Array ||
+        ArrayBuffer.isView(input) ||
+        input instanceof ArrayBuffer
+      ) {
+        const buf = Buffer.isBuffer(input)
+          ? input
+          : input instanceof ArrayBuffer
+            ? Buffer.from(input)
+            : Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+        if (buf.length > 16 * 1024 * 1024) return hostForbidden('Картинка больше 16 МБ');
+        image = nativeImage.createFromBuffer(buf);
+      } else {
+        return hostForbidden('Нужен data URL или Uint8Array картинки');
+      }
+      if (!image || image.isEmpty()) return hostForbidden('Некорректная картинка');
+      if (typeof clipboard.writeImage === 'function') {
+        clipboard.writeImage(image);
+      } else if (ClipboardItem && typeof clipboard.write === 'function') {
+        const png = image.toPNG();
+        await clipboard.write([
+          new ClipboardItem({ 'image/png': new Blob([png], { type: 'image/png' }) }),
+        ]);
+      } else {
+        return hostForbidden('Запись изображения в буфер не поддерживается');
+      }
+      return { ok: true, result: image.getSize() };
+    }
+
+    case 'clipboard.readText': {
+      if (!hasPermission(entry, 'clipboard:read')) {
+        return hostForbidden('Нет разрешения clipboard:read');
+      }
+      if (rateLimited(entry, 'systemCalls', 30, 60_000)) {
+        return hostForbidden('Слишком часто читаете буфер обмена');
+      }
+      const text = await Promise.resolve(clipboard.readText());
+      return { ok: true, result: String(text || '').slice(0, 100000) };
     }
 
     case 'os.notify': {
@@ -2006,7 +3290,17 @@ async function handleApi(entry, method, payload) {
         }
       }
       try {
-        if (Notification.isSupported()) new Notification(note).show();
+        // Во время E2E не спамим системными уведомлениями на экран пользователя.
+        if (
+          !process.env.OCTO_NOTIFY_LOG &&
+          process.env.OCTO_E2E !== '1' &&
+          Notification.isSupported()
+        ) {
+          new Notification({
+            ...note,
+            icon: path.join(__dirname, '../../../build/icon.png'),
+          }).show();
+        }
       } catch {
         toast(`${entry.manifest.name}: ${body || title}`);
       }
@@ -2050,21 +3344,35 @@ function updateSettings(record) {
 async function updatePermissions(record) {
   const entry = hostWindows.get(record.id);
   if (!entry) return;
-  const hadCss = hasPermission(entry, 'page:css');
-  const hadScript = hasPermission(entry, 'page:script');
+  const prev = entry.permissionSnapshot || new Set();
+  const hadCss = prev.has('page:css');
+  const hadScript = prev.has('page:script');
+  const hadUiWindow = prev.has('ui:window');
   entry.record.permissions = [...(record.permissions || [])];
   entry.record.permissionOverrides = { ...(record.permissionOverrides || {}) };
+  entry.permissionSnapshot = new Set(effectivePermissions(entry));
   send(entry, 'permissions-changed', { permissions: [...entry.record.permissions] });
   const nowCss = hasPermission(entry, 'page:css');
   const nowScript = hasPermission(entry, 'page:script');
-  if (hadCss && !nowCss) {
+  const nowUiWindow = hasPermission(entry, 'ui:window');
+  if (!nowCss && (hadCss || entry.cssKeys.length || entry.namedCss.size)) {
     await removeCss(entry);
   } else if (!hadCss && nowCss) {
     await reapplyCss(entry);
   }
-  if (hadScript && !nowScript) {
+  if (!nowScript && (hadScript || entry.watchers.size || entry.watchingVideo)) {
     entry.watchers.clear();
+    entry.watchingVideo = false;
+    entry.lastVideoSig = '';
     syncWatchTimer();
+    syncVideoWatchTimer();
+  }
+  if (
+    !nowUiWindow &&
+    (hadUiWindow || entry.toolbarButtons.size || panelWindow.list(entry.id).length)
+  ) {
+    entry.toolbarButtons.clear();
+    panelWindow.closeAll(entry.id);
   }
   notifyChange();
 }
@@ -2096,6 +3404,7 @@ function onThemeChange(payload) {
     if (!entry.active) continue;
     send(entry, 'theme-changed', payload);
   }
+  panelWindow.broadcastTheme(payload);
 }
 
 function onPlaybackChange() {
@@ -2110,6 +3419,7 @@ function onPlaybackChange() {
   const sig = JSON.stringify(snapshot);
   for (const entry of hostWindows.values()) {
     if (!entry.active) continue;
+    if (entry.watchingVideo) pollVideoChangeFor(entry).catch(() => {});
     if (!hasPermission(entry, 'playback')) continue;
     if (entry.lastPlaybackSig === sig) continue;
     entry.lastPlaybackSig = sig;
@@ -2128,6 +3438,7 @@ function onPageReady(info) {
     reapplyCss(entry);
     send(entry, 'page-ready', info);
     if (entry.watchers.size > 0) pollWatchersFor(entry).catch(() => {});
+    if (entry.watchingVideo) pollVideoChangeFor(entry).catch(() => {});
   }
 }
 
@@ -2136,19 +3447,28 @@ function onPageNavigate(info) {
     if (!entry.active) continue;
     send(entry, 'page-navigate', info);
     if (entry.watchers.size > 0) pollWatchersFor(entry).catch(() => {});
+    if (entry.watchingVideo) pollVideoChangeFor(entry).catch(() => {});
   }
 }
 
 function runCommand(commandId, payload) {
-  const match = /^plugin:([a-z0-9.-]+):(row:)?([a-zA-Z0-9._-]+)$/.exec(String(commandId || ''));
+  const match = /^plugin:([a-z0-9.-]+):(row:|toolbar:)?([a-zA-Z0-9._-]+)$/.exec(
+    String(commandId || ''),
+  );
   if (!match) return false;
 
   const entry = hostWindows.get(match[1]);
   if (!entry || !entry.active) return false;
 
-  if (match[2]) {
+  if (match[2] === 'row:') {
     if (!entry.panelRows.has(match[3])) return false;
     send(entry, 'panel-row', { id: match[3] });
+    return true;
+  }
+
+  if (match[2] === 'toolbar:') {
+    if (!entry.toolbarButtons.has(match[3])) return false;
+    send(entry, 'toolbar', { id: match[3] });
     return true;
   }
 
@@ -2202,6 +3522,7 @@ function getLogs(id, limit = 60) {
 function summaryRows() {
   const rows = [];
   const commands = [];
+  const toolbarButtons = [];
   for (const entry of hostWindows.values()) {
     if (!entry.active) continue;
     for (const row of entry.panelRows.values()) {
@@ -2223,8 +3544,22 @@ function summaryRows() {
         pluginName: entry.manifest.name,
       });
     }
+    if (hasPermission(entry, 'ui:window')) {
+      for (const btn of entry.toolbarButtons.values()) {
+        toolbarButtons.push({
+          id: `plugin:${entry.id}:toolbar:${btn.id}`,
+          title: btn.title,
+          iconType: btn.iconType,
+          iconValue: btn.iconValue,
+          badge: btn.badge || '',
+          active: Boolean(btn.active),
+          pluginId: entry.id,
+          pluginName: entry.manifest.name,
+        });
+      }
+    }
   }
-  return { rows, commands };
+  return { rows, commands, toolbarButtons };
 }
 
 function getHost(id) {
@@ -2293,6 +3628,47 @@ function init({ onChange: changeHandler, onError: errorHandler } = {}) {
       return;
     }
     activeDialog.finish(payload.value);
+  });
+
+  ipcMain.on('octo:plugin-page-message', (event, payload) => {
+    const viewWc = ctx.view?.webContents;
+    if (!viewWc || viewWc.isDestroyed() || event.sender !== viewWc) return;
+    const worldId = Number(payload?.worldId);
+    if (!verifyBridgeToken(worldId, payload?.token)) return;
+    const pluginId = pluginIdForWorld(worldId);
+    const entry = hostWindows.get(pluginId);
+    if (!entry || !entry.active || !hasPermission(entry, 'page:script')) return;
+    if (rateLimited(entry, 'pageMessageCalls', 300, 60_000)) return;
+    const channel = typeof payload?.channel === 'string' ? payload.channel.trim().slice(0, 64) : '';
+    if (!channel) return;
+    const rawJson = typeof payload?.json === 'string' ? payload.json : 'null';
+    if (rawJson.length > 262144) return;
+    let data = null;
+    try {
+      data = JSON.parse(rawJson);
+    } catch {
+      return;
+    }
+    send(entry, 'page-message', { channel, data });
+  });
+
+  panelWindow.installIpc({ sendFn: send });
+
+  downloadsUnsub = downloads.onChange((item) => {
+    for (const entry of hostWindows.values()) {
+      if (!entry.active || !hasPermission(entry, 'downloads')) continue;
+      send(entry, 'downloads-changed', { item });
+    }
+  });
+
+  resourceUnsub = pageNetwork.onResourceEvent((ses, item) => {
+    const wc = ctx.view?.webContents;
+    if (!wc || wc.isDestroyed() || wc.session !== ses) return;
+    for (const entry of hostWindows.values()) {
+      if (!entry.active || !hasPermission(entry, 'page:network')) continue;
+      if (item.timestamp < (entry.resourceSince || 0)) continue;
+      send(entry, 'page-resource', { item });
+    }
   });
 }
 

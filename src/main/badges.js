@@ -904,7 +904,9 @@ function badgesScript() {
         },
         true,
       );
-      host.appendChild(btn);
+      const dateSibling = [...host.children].find((c) => c.classList?.contains('octo-video-date'));
+      if (dateSibling) host.insertBefore(btn, dateSibling);
+      else host.appendChild(btn);
     }
     host.setAttribute(MARK, sig);
   };
@@ -912,7 +914,9 @@ function badgesScript() {
   const findInlineHost = (el) => {
     let cur = el;
     for (let depth = 0; depth < 4; depth += 1) {
-      const children = Array.from(cur.children).filter((c) => !c.classList?.contains(CLS));
+      const children = Array.from(cur.children).filter(
+        (c) => !c.classList?.contains(CLS) && !c.classList?.contains('octo-video-date'),
+      );
       if (children.length !== 1) break;
       const only = children[0];
       if (only.querySelector('img, video, canvas')) break;
@@ -949,7 +953,12 @@ function badgesScript() {
       if (isNavOrHiddenHost(el)) return;
       const markedAncestor = el.closest('[' + MARK + ']');
       if (markedAncestor && markedAncestor !== el) return;
-      const text = (el.textContent || '').trim();
+      let text = (el.textContent || '').trim();
+      if (el.querySelector('.octo-video-date')) {
+        const clone = el.cloneNode(true);
+        clone.querySelectorAll('.octo-video-date').forEach((node) => node.remove());
+        text = (clone.textContent || '').trim();
+      }
       if (!text || text.length > 64) {
         clearHostBadges(findInlineHost(el));
         return;
@@ -1008,6 +1017,7 @@ function badgesScript() {
             node.nodeType === 1 &&
             !node.id?.startsWith('octo-') &&
             !node.classList?.contains(CLS) &&
+            !node.classList?.contains('octo-video-date') &&
             node.tagName !== 'SVG' &&
             node.tagName !== 'PATH' &&
             node.tagName !== 'VIDEO'

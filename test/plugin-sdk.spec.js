@@ -98,7 +98,7 @@ test('мок octo: команды, настройки, хранилище и х�
   expect(octo.plugin.author).toEqual({ name: 'test', url: '' });
   await octo.storage.set('alpha', 1);
   expect(await octo.storage.keys()).toEqual(['alpha']);
-  expect((await octo.storage.usage()).limit).toBe(256 * 1024);
+  expect((await octo.storage.usage()).limit).toBe(8 * 1024 * 1024);
 
   const theme = await octo.theme.get();
   expect(theme.palette).toBe('octo-lavender');
@@ -218,9 +218,9 @@ test('типы SDK описывают реальные лимиты и API', () 
   ]) {
     expect(types).toContain(api);
   }
-  expect(types).toContain('256 КБ');
+  expect(types).toContain('8 МБ');
   expect(types).toContain('10 секунд');
-  expect(LIMITS.storageBytes).toBe(256 * 1024);
+  expect(LIMITS.storageBytes).toBe(8 * 1024 * 1024);
   expect(LIMITS.maxCommands).toBe(64);
   expect(LIMITS.maxPanelRows).toBe(64);
 });

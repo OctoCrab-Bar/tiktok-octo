@@ -15,7 +15,12 @@ const arg = process.argv.find((value) => value.startsWith('--octo-plugin-id='));
 const pluginId = arg ? arg.slice('--octo-plugin-id='.length) : '';
 
 function reportError(error, { fatal = false } = {}) {
-  const message = error && error.stack ? error.stack : String(error);
+  const message =
+    error && error.stack
+      ? error.stack
+      : error && typeof error === 'object' && typeof error.message === 'string'
+        ? error.message
+        : String(error);
   ipcRenderer.invoke('octo:plugin-api', 'log', { args: [message] }).catch(() => {});
   if (fatal) ipcRenderer.send('octo:plugin-runtime-error', message);
 }
@@ -42,11 +47,18 @@ const settingsHandlers = [];
 const settingActionHandlers = [];
 const themeHandlers = [];
 const playbackHandlers = [];
+const pageMessageHandlers = [];
+const videoChangeHandlers = [];
+const resourceHandlers = [];
+const downloadChangeHandlers = [];
+const windowMessageHandlers = [];
+const windowCloseHandlers = [];
 const watchers = new Map();
 const commands = new Map();
 const panelRows = new Map();
 const contextItems = new Map();
 const shortcuts = new Map();
+const toolbarHandlers = new Map();
 
 function register(list, callback) {
   if (typeof callback !== 'function') return () => {};
@@ -73,7 +85,15 @@ function runAll(list, ...args) {
 async function call(method, payload) {
   const response = await ipcRenderer.invoke('octo:plugin-api', method, payload);
   if (!response || response.ok !== true) {
-    throw new Error(response?.error || 'Плагин: вызов API отклонён');
+    // Простой объект, а не Error: contextBridge теряет свои поля у Error,
+    // а __octo_shim.js в мире плагина собирает из него Error со status/mimeType.
+    const err = {
+      __octoError: true,
+      message: String(response?.error || 'Плагин: вызов API отклонён'),
+    };
+    if (response?.status !== undefined) err.status = response.status;
+    if (response?.mimeType !== undefined) err.mimeType = response.mimeType;
+    throw err;
   }
   return response.result;
 }
@@ -188,6 +208,66 @@ async function addShortcut(spec) {
   }
 }
 
+async function addToolbarButton(spec) {
+  if (!spec || typeof spec !== 'object') throw new Error('ui.toolbar.add: нужен объект');
+  if (typeof spec.id !== 'string' || !/^[a-zA-Z0-9._-]{1,48}$/.test(spec.id)) {
+    throw new Error('ui.toolbar.add: некорректный id');
+  }
+  if (typeof spec.title !== 'string' || !spec.title.trim()) {
+    throw new Error('ui.toolbar.add: нужен title');
+  }
+  if (typeof spec.run !== 'function') throw new Error('ui.toolbar.add: нужен run()');
+
+  toolbarHandlers.set(spec.id, spec.run);
+  try {
+    return await call('ui.toolbar.add', {
+      id: spec.id,
+      title: spec.title,
+      icon: spec.icon,
+      badge: spec.badge,
+      active: spec.active,
+    });
+  } catch (error) {
+    toolbarHandlers.delete(spec.id);
+    throw error;
+  }
+}
+
+async function updateToolbarButton(id, patch) {
+  if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,48}$/.test(id)) {
+    throw new Error('ui.toolbar.update: некорректный id');
+  }
+  const options = patch && typeof patch === 'object' ? patch : {};
+  if (typeof options.run === 'function') toolbarHandlers.set(id, options.run);
+  return call('ui.toolbar.update', {
+    id,
+    title: options.title,
+    icon: options.icon,
+    badge: options.badge,
+    active: options.active,
+  });
+}
+
+function resourceMatchesFilter(item, filter) {
+  if (!filter || typeof filter !== 'object') return true;
+  if (filter.kind && filter.kind !== 'all') {
+    if (filter.kind === 'media') {
+      if (item.kind !== 'video' && item.kind !== 'audio') return false;
+    } else if (item.kind !== filter.kind) {
+      return false;
+    }
+  }
+  if (typeof filter.mimePrefix === 'string' && filter.mimePrefix.trim()) {
+    if (!String(item.mimeType || '').startsWith(filter.mimePrefix.trim().toLowerCase())) {
+      return false;
+    }
+  }
+  if (typeof filter.urlIncludes === 'string' && filter.urlIncludes) {
+    if (!String(item.url || '').includes(filter.urlIncludes)) return false;
+  }
+  return true;
+}
+
 ipcRenderer.on('octo:plugin-event', (_event, message) => {
   if (!message || typeof message !== 'object') return;
   switch (message.type) {
@@ -237,13 +317,53 @@ ipcRenderer.on('octo:plugin-event', (_event, message) => {
     case 'page-watch': {
       const handler = watchers.get(message.id);
       if (handler) {
-        runHandler(handler, {
+        const eventPayload = {
           id: message.id,
           count: Number(message.count) || 0,
           matched: Boolean(message.matched),
           texts: Array.isArray(message.texts) ? message.texts : [],
-        });
+        };
+        if (Array.isArray(message.items)) eventPayload.items = message.items;
+        runHandler(handler, eventPayload);
       }
+      break;
+    }
+    case 'page-message': {
+      const channel = String(message.channel || '');
+      for (const entry of [...pageMessageHandlers]) {
+        if (entry.channel === null) {
+          runHandler(entry.callback, { channel, data: message.data });
+        } else if (entry.channel === channel) {
+          runHandler(entry.callback, message.data, channel);
+        }
+      }
+      break;
+    }
+    case 'video-changed':
+      runAll(videoChangeHandlers, message);
+      break;
+    case 'page-resource': {
+      const item = message.item;
+      if (!item) break;
+      for (const entry of [...resourceHandlers]) {
+        if (resourceMatchesFilter(item, entry.filter)) {
+          runHandler(entry.callback, item);
+        }
+      }
+      break;
+    }
+    case 'downloads-changed':
+      if (message.item) runAll(downloadChangeHandlers, message.item);
+      break;
+    case 'window-message':
+      runAll(windowMessageHandlers, { id: String(message.id || ''), data: message.data });
+      break;
+    case 'window-closed':
+      runAll(windowCloseHandlers, { id: String(message.id || '') });
+      break;
+    case 'toolbar': {
+      const handler = toolbarHandlers.get(message.id);
+      if (handler) runHandler(handler);
       break;
     }
     case 'command': {
@@ -296,7 +416,12 @@ const api = {
     author: init.plugin.author,
     permissions: Object.freeze([...(init.plugin.permissions || [])]),
   }),
-  app: Object.freeze({ ...init.app }),
+  app: Object.freeze({
+    ...init.app,
+    getState() {
+      return call('app.getState', {});
+    },
+  }),
   onActivate(callback) {
     const off = register(activateHandlers, callback);
     if (activated && typeof callback === 'function') runHandler(callback);
@@ -324,6 +449,9 @@ const api = {
     get() {
       return { ...settings };
     },
+    set(key, value) {
+      return call('settings.set', { key: String(key), value });
+    },
   },
   theme: {
     get() {
@@ -348,6 +476,35 @@ const api = {
     },
     usage() {
       return call('storage.usage', {});
+    },
+    getAll() {
+      return call('storage.getAll', {});
+    },
+    setMany(entries) {
+      return call('storage.setMany', { entries });
+    },
+  },
+  assets: {
+    read(relPath, encoding = 'utf8') {
+      return call('assets.read', { path: String(relPath), encoding });
+    },
+    list() {
+      return call('assets.list', {});
+    },
+    url(relPath) {
+      const clean = String(relPath || '')
+        .trim()
+        .replace(/^\/+/, '');
+      if (
+        !clean ||
+        clean.includes('\\') ||
+        clean.includes('\0') ||
+        clean.includes('..') ||
+        /^[a-zA-Z]+:/.test(clean)
+      ) {
+        throw new Error('assets.url: некорректный относительный путь');
+      }
+      return `octo-plugin://${init.plugin.id}/${clean}`;
     },
   },
   commands: {
@@ -411,12 +568,62 @@ const api = {
       show(spec) {
         const options = spec && typeof spec === 'object' ? spec : {};
         return call('overlay.show', {
+          id: options.id,
           text: String(options.text || '').slice(0, 200),
-          timeoutMs: Number(options.timeoutMs) || 2500,
+          subtext: typeof options.subtext === 'string' ? options.subtext.slice(0, 120) : undefined,
+          progress: options.progress,
+          position: options.position,
+          tone: options.tone,
+          timeoutMs: options.timeoutMs === 0 ? 0 : Number(options.timeoutMs) || 2500,
         });
       },
       hide(id) {
         return call('overlay.hide', { id: String(id) });
+      },
+    },
+    window: {
+      open(spec = {}) {
+        return call('ui.window.open', spec);
+      },
+      close(id = 'main') {
+        return call('ui.window.close', { id: String(id) });
+      },
+      postMessage(idOrData, maybeData) {
+        const hasTwo = arguments.length >= 2;
+        return call('ui.window.postMessage', {
+          id: hasTwo ? String(idOrData) : 'main',
+          data: hasTwo ? maybeData : idOrData,
+        });
+      },
+      onMessage(callback) {
+        if (!permissions.includes('ui:window')) {
+          throw new Error('Нет разрешения ui:window');
+        }
+        return register(windowMessageHandlers, callback);
+      },
+      onClose(callback) {
+        if (!permissions.includes('ui:window')) {
+          throw new Error('Нет разрешения ui:window');
+        }
+        return register(windowCloseHandlers, callback);
+      },
+      list() {
+        return call('ui.window.list', {});
+      },
+      isOpen(id = 'main') {
+        return call('ui.window.isOpen', { id: String(id) });
+      },
+    },
+    toolbar: {
+      add(spec) {
+        return addToolbarButton(spec);
+      },
+      update(id, patch) {
+        return updateToolbarButton(id, patch);
+      },
+      remove(id) {
+        toolbarHandlers.delete(String(id));
+        return call('ui.toolbar.remove', { id: String(id) });
       },
     },
   },
@@ -456,14 +663,56 @@ const api = {
     removeCSS(id) {
       return call('page.removeCSS', { id: String(id) });
     },
-    run(code) {
+    run(code, args) {
       if (typeof code !== 'string') throw new Error('page.run принимает строку кода');
-      return call('page.run', { code });
+      return call('page.run', { code, args });
+    },
+    postMessage(channel, data) {
+      return call('page.postMessage', { channel: String(channel || ''), data });
+    },
+    onMessage(channelOrCb, maybeCb) {
+      if (!permissions.includes('page:script')) {
+        throw new Error('Нет разрешения page:script');
+      }
+      const hasChannel = typeof channelOrCb === 'string';
+      const channel = hasChannel ? channelOrCb : null;
+      const callback = hasChannel ? maybeCb : channelOrCb;
+      if (typeof callback !== 'function') return () => {};
+      const entry = { channel, callback };
+      pageMessageHandlers.push(entry);
+      return () => {
+        const idx = pageMessageHandlers.indexOf(entry);
+        if (idx >= 0) pageMessageHandlers.splice(idx, 1);
+      };
+    },
+    waitFor(selector, options = {}) {
+      if (typeof selector !== 'string' || !selector.trim()) {
+        throw new Error('page.waitFor: нужен CSS-селектор');
+      }
+      const opts = options && typeof options === 'object' ? options : {};
+      return call('page.waitFor', { selector, timeoutMs: opts.timeoutMs });
     },
     getMediaInfo() {
       return call('page.getMediaInfo', {});
     },
-    async watch(id, selector, callback) {
+    onVideoChange(callback) {
+      if (!permissions.includes('page:script')) {
+        throw new Error('Нет разрешения page:script');
+      }
+      if (typeof callback !== 'function') return () => {};
+      const wasEmpty = videoChangeHandlers.length === 0;
+      const off = register(videoChangeHandlers, callback);
+      if (wasEmpty) {
+        call('page.videoWatch', { enabled: true }).catch(() => {});
+      }
+      return () => {
+        off();
+        if (videoChangeHandlers.length === 0) {
+          call('page.videoWatch', { enabled: false }).catch(() => {});
+        }
+      };
+    },
+    async watch(id, selector, callback, options = {}) {
       if (typeof id !== 'string' || !/^[a-zA-Z0-9._-]{1,48}$/.test(id)) {
         throw new Error('page.watch: некорректный id');
       }
@@ -473,9 +722,15 @@ const api = {
       if (typeof callback !== 'function') {
         throw new Error('page.watch: нужен callback');
       }
+      const opts = options && typeof options === 'object' ? options : {};
       watchers.set(id, callback);
       try {
-        await call('page.watch', { id, selector });
+        await call('page.watch', {
+          id,
+          selector,
+          attributes: opts.attributes,
+          limit: opts.limit,
+        });
       } catch (error) {
         watchers.delete(id);
         throw error;
@@ -489,10 +744,36 @@ const api = {
       watchers.delete(String(id));
       return call('page.unwatch', { id: String(id) });
     },
+    getResources(filter = {}) {
+      return call('page.getResources', filter && typeof filter === 'object' ? filter : {});
+    },
+    onResource(callback, filter = {}) {
+      if (!permissions.includes('page:network')) {
+        throw new Error('Нет разрешения page:network');
+      }
+      if (typeof callback !== 'function') return () => {};
+      const entry = {
+        callback,
+        filter: filter && typeof filter === 'object' ? filter : {},
+      };
+      resourceHandlers.push(entry);
+      return () => {
+        const idx = resourceHandlers.indexOf(entry);
+        if (idx >= 0) resourceHandlers.splice(idx, 1);
+      };
+    },
+    clearResources() {
+      return call('page.clearResources', {});
+    },
+  },
+  session: {
+    fetch(url, options = {}) {
+      return call('session.fetch', { url: String(url), ...(options || {}) });
+    },
   },
   net: {
     fetch(url, options = {}) {
-      return call('net.fetch', { url: String(url), ...options });
+      return call('net.fetch', { url: String(url), ...(options || {}) });
     },
   },
   playback: {
@@ -502,6 +783,18 @@ const api = {
     playPause() {
       return call('playback.playPause', {});
     },
+    play() {
+      return call('playback.play', {});
+    },
+    pause() {
+      return call('playback.pause', {});
+    },
+    setMuted(muted) {
+      return call('playback.setMuted', { muted: Boolean(muted) });
+    },
+    toggleMute() {
+      return call('playback.toggleMute', {});
+    },
     seek(seconds) {
       return call('playback.seek', { seconds: Number(seconds) });
     },
@@ -510,6 +803,34 @@ const api = {
     },
     setSpeed(value) {
       return call('playback.speed', { value: Number(value) });
+    },
+    setLoop(enabled) {
+      return call('playback.setLoop', { enabled: Boolean(enabled) });
+    },
+    setEqualizer(mode) {
+      return call('playback.setEqualizer', { mode: String(mode || 'off') });
+    },
+    setFit(fit) {
+      return call('playback.setFit', { fit: String(fit || 'auto') });
+    },
+    setPicture(patch = {}) {
+      return call('playback.setPicture', patch);
+    },
+    resetPicture() {
+      return call('playback.resetPicture', {});
+    },
+    setAbLoop(point) {
+      const val = point && typeof point === 'object' ? point.point : point;
+      return call('playback.setAbLoop', { point: String(val || 'a') });
+    },
+    clearAbLoop() {
+      return call('playback.clearAbLoop', {});
+    },
+    stepFrame(direction = 1) {
+      return call('playback.stepFrame', { direction: Number(direction) < 0 ? -1 : 1 });
+    },
+    togglePip() {
+      return call('playback.togglePip', {});
     },
     onChange(callback) {
       if (!permissions.includes('playback')) {
@@ -527,8 +848,112 @@ const api = {
     },
   },
   downloads: {
-    add(url) {
-      return call('downloads.add', { url: String(url) });
+    add(url, options = {}) {
+      return call('downloads.add', {
+        url: String(url),
+        ...(options && typeof options === 'object' ? options : {}),
+      });
+    },
+    download(url, options = {}) {
+      return call('downloads.download', {
+        url: String(url),
+        ...(options && typeof options === 'object' ? options : {}),
+      });
+    },
+    save(spec = {}) {
+      return call('downloads.save', spec && typeof spec === 'object' ? spec : {});
+    },
+    list() {
+      return call('downloads.list', {});
+    },
+    get(id) {
+      return call('downloads.get', { id: String(id) });
+    },
+    wait(id, timeoutMs) {
+      return call('downloads.wait', { id: String(id), timeoutMs });
+    },
+    pause(id) {
+      return call('downloads.pause', { id: String(id) });
+    },
+    resume(id) {
+      return call('downloads.resume', { id: String(id) });
+    },
+    cancel(id) {
+      return call('downloads.cancel', { id: String(id) });
+    },
+    showInFolder(id) {
+      return call('downloads.showInFolder', { id: String(id) });
+    },
+    extractAudio(id) {
+      return call('downloads.extractAudio', { id: String(id) });
+    },
+    onChange(callback) {
+      if (!permissions.includes('downloads')) {
+        throw new Error('Нет разрешения downloads');
+      }
+      return register(downloadChangeHandlers, callback);
+    },
+  },
+  library: {
+    list() {
+      return call('library.list', {});
+    },
+    addCurrent(options = {}) {
+      return call('library.addCurrent', options && typeof options === 'object' ? options : {});
+    },
+    add(item = {}) {
+      return call('library.add', item && typeof item === 'object' ? item : {});
+    },
+    remove(id) {
+      return call('library.remove', { id: String(id) });
+    },
+    setNote(id, note) {
+      return call('library.setNote', { id: String(id), note: String(note || '') });
+    },
+    toggleQueue(id) {
+      return call('library.toggleQueue', { id: String(id) });
+    },
+    clearQueue() {
+      return call('library.clearQueue', {});
+    },
+    open(id) {
+      return call('library.open', { id: String(id) });
+    },
+  },
+  notes: {
+    list() {
+      return call('notes.list', {});
+    },
+    get(author) {
+      return call('notes.get', { author: String(author || '') });
+    },
+    set(author, payload = {}) {
+      return call('notes.set', {
+        author: String(author || ''),
+        ...(payload && typeof payload === 'object' ? payload : {}),
+      });
+    },
+    remove(author) {
+      return call('notes.remove', { author: String(author || '') });
+    },
+  },
+  history: {
+    list(options = {}) {
+      return call('history.list', options && typeof options === 'object' ? options : {});
+    },
+    remove(id) {
+      return call('history.remove', { id: String(id) });
+    },
+    clear() {
+      return call('history.clear', {});
+    },
+    open(id) {
+      return call('history.open', { id: String(id) });
+    },
+  },
+  capture: {
+    frame(options = {}) {
+      return call('capture.frame', options && typeof options === 'object' ? options : {});
     },
   },
   i18n: {
@@ -539,6 +964,12 @@ const api = {
   clipboard: {
     write(text) {
       return call('clipboard.write', { text: String(text) });
+    },
+    writeImage(image) {
+      return call('clipboard.writeImage', { image });
+    },
+    readText() {
+      return call('clipboard.readText', {});
     },
   },
   os: {
@@ -572,4 +1003,4 @@ const api = {
 };
 
 Object.freeze(api);
-contextBridge.exposeInMainWorld('octo', api);
+contextBridge.exposeInMainWorld('__octoBridge', api);

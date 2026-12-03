@@ -690,6 +690,28 @@ if (config && config.locale && isTikTok) {
 // webFrame, поэтому это делает preload: сразу при загрузке документа — для всех
 // известных миров, до первого кода в них, — и по просьбе main для новых.
 // Странице ничего не отдаётся, миры вне диапазона плагинов не трогаем.
+const pluginWorldTokens = new Map();
+
+window.addEventListener(
+  '__octo_pb',
+  (event) => {
+    const detail = event && event.detail;
+    if (!detail || detail.octoPb !== true) return;
+    event.stopImmediatePropagation();
+    event.stopPropagation();
+    const worldId = Number(detail.worldId);
+    const expected = pluginWorldTokens.get(worldId);
+    if (!expected || detail.token !== expected) return;
+    ipcRenderer.send('octo:plugin-page-message', {
+      worldId,
+      token: detail.token,
+      channel: String(detail.channel || '').slice(0, 64),
+      json: typeof detail.json === 'string' ? detail.json : 'null',
+    });
+  },
+  { capture: true },
+);
+
 function applyPluginWorld(info) {
   const worldId = Number(info?.worldId);
   if (
@@ -701,6 +723,9 @@ function applyPluginWorld(info) {
     !info.origin.startsWith('octo-plugin://')
   ) {
     return false;
+  }
+  if (typeof info.bridgeToken === 'string' && info.bridgeToken) {
+    pluginWorldTokens.set(worldId, info.bridgeToken);
   }
   webFrame.setIsolatedWorldInfo(worldId, {
     securityOrigin: info.origin,

@@ -234,6 +234,7 @@ if (!gotLock) {
       rebuildMenus();
       session.applySpellChecker();
       fullscreenNav.syncLabels();
+      if (cosmetics.isEnabled('feed-publish-date')) cosmetics.scheduleScripts(0);
     });
     buildAppMenu();
     deepLinks.queueFrom(process.argv);

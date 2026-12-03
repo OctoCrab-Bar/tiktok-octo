@@ -5,6 +5,8 @@ const { readState, writeState } = require('./store');
 const { evalInPage } = require('./page-eval');
 const { isTikTokUrl } = require('./shared');
 const logger = require('./logger');
+const videoDate = require('./video-date');
+const i18n = require('./i18n');
 
 /**
  * Настройки плеера, которых нет у сайта: скорость по умолчанию, старт без
@@ -690,29 +692,75 @@ function pageScript(config) {
       node.textContent = rules.join('\\n');
     };
 
-    /** Дата публикации: сайт показывает её не везде, поэтому несколько вариантов. */
-    const publishDate = () => {
+    const extractVideoTimestamp = (${videoDate.EXTRACT_TIMESTAMP_FN_SRC});
+
+    /** Дата публикации: сначала читаем из карточки или метаданных, затем с документа. */
+    const publishDateInfo = (video) => {
+      const CLASSIC_CARD_SELECTOR =
+        '[data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [data-e2e="browse-video"], article, [class*="DivItemContainerV2"], [class*="DivVideoDetailContainer"]';
+      const AUTHOR_PROBE_SELECTOR =
+        '[data-e2e="cinema-creator-identity"], [data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], [data-e2e="anchoring-description-layer"], [data-e2e="like-icon"], a[href*="/@"]';
+      const ACTION_PROBE_SELECTOR =
+        '[data-e2e="like-icon"], [data-e2e="comment-icon"], [data-e2e="share-icon"], [data-e2e="cinema-creator-identity"], [data-e2e="video-author-uniqueid"]';
       const selectors = [
         '[data-e2e="browse-video-date"]',
         '[data-e2e*="publish-date"]',
         '[data-e2e*="date"]',
         'time',
       ];
-      for (const selector of selectors) {
-        let list = [];
-        try {
-          list = [...document.querySelectorAll(selector)];
-        } catch (err) {
-          continue;
+      const readDomDate = (root) => {
+        if (!root || !root.querySelectorAll) return '';
+        for (const selector of selectors) {
+          let list = [];
+          try {
+            list = [...root.querySelectorAll(selector)];
+          } catch (err) {
+            continue;
+          }
+          for (const node of list) {
+            if (node.matches && node.matches('.octo-video-date')) continue;
+            if (node.closest && node.closest('[data-e2e*="comment"], [class*="Comment"]')) continue;
+            const datetime = node.getAttribute ? node.getAttribute('datetime') : '';
+            const text = (node.textContent || '').trim();
+            if (datetime) return datetime;
+            if (text) return text.slice(0, 40);
+          }
         }
-        for (const node of list) {
-          const datetime = node.getAttribute ? node.getAttribute('datetime') : '';
-          const text = (node.textContent || '').trim();
-          if (datetime) return datetime;
-          if (text) return text.slice(0, 40);
+        return '';
+      };
+
+      const findScope = (vid) => {
+        if (!vid) return null;
+        const classic = vid.closest ? vid.closest(CLASSIC_CARD_SELECTOR) : null;
+        if (classic) return classic;
+        let cur = vid.parentElement;
+        let lastMain = null;
+        for (let depth = 0; depth < 20 && cur && cur !== document.documentElement; depth += 1) {
+          if (cur.matches && cur.matches('main, [role="main"]')) {
+            lastMain = cur;
+            if (cur.querySelector && cur.querySelector(AUTHOR_PROBE_SELECTOR)) return cur;
+          }
+          if (cur.querySelector && cur.querySelector(AUTHOR_PROBE_SELECTOR)) return cur;
+          cur = cur.parentElement;
+        }
+        return lastMain;
+      };
+
+      const card = findScope(video);
+      const cardDom = card ? readDomDate(card) : '';
+      if (cardDom) return { date: cardDom, dateTs: 0 };
+
+      const scope = card || document;
+      let ts = extractVideoTimestamp(scope, true, video);
+      if (!ts && scope.querySelectorAll) {
+        for (const probe of scope.querySelectorAll(ACTION_PROBE_SELECTOR)) {
+          ts = extractVideoTimestamp(scope, true, probe);
+          if (ts > 0) break;
         }
       }
-      return '';
+      if (ts > 0) return { date: '', dateTs: ts };
+
+      return { date: readDomDate(document), dateTs: 0 };
     };
 
     // --- Диагностика качества ----------------------------------------------
@@ -1164,6 +1212,7 @@ function pageScript(config) {
       },
       status() {
         const video = activeVideo();
+        const dateInfo = publishDateInfo(video);
         return {
           blocked: Boolean(state.blocked),
           graphs: state.graphs,
@@ -1173,7 +1222,8 @@ function pageScript(config) {
           time: video ? Number(video.currentTime) || 0 : 0,
           duration: video && Number.isFinite(video.duration) ? video.duration : 0,
           volume: video ? video.volume : 0,
-          date: publishDate(),
+          date: dateInfo.date,
+          dateTs: dateInfo.dateTs,
           width: video ? Number(video.videoWidth) || 0 : 0,
           height: video ? Number(video.videoHeight) || 0 : 0,
           bitrate: video ? bitrateOf(video) : 0,
@@ -1385,7 +1435,14 @@ function watchPanel(active) {
     if (!info) return;
     let changed = false;
 
-    const date = typeof info.date === 'string' ? info.date : '';
+    const rawDate = typeof info.date === 'string' ? info.date : '';
+    const dateTs = Number(info.dateTs) || 0;
+    const date =
+      rawDate || (dateTs > 0 ? videoDate.formatFullDate(dateTs, i18n.currentLanguage()) : '');
+    logger.throttled('player-video-date', 15000, 'DEBUG', 'player', 'videoDate', {
+      hasDomDate: Boolean(rawDate),
+      hasTs: dateTs > 0,
+    });
     if (date !== ctx.videoDate) {
       ctx.videoDate = date;
       changed = true;

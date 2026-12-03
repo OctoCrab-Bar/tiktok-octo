@@ -34,6 +34,55 @@ const items = new Map();
 const queued = [];
 /** Целевые пути текущей сессии: файла может ещё не быть, а имя уже занято. */
 const usedPaths = new Set();
+/** Внешние управляемые загрузки (например, из плагинов через stream fetch). */
+const managedControllers = new Map();
+/** Подписчики на изменения списка загрузок. */
+const listeners = new Set();
+
+function serializeEntry(entry) {
+  return {
+    id: entry.id,
+    name: entry.name,
+    filename: entry.name,
+    percent: Number(entry.percent) || 0,
+    state: entry.state,
+    path: entry.path || '',
+    totalBytes: Number(entry.totalBytes) || 0,
+    receivedBytes: Number(entry.receivedBytes) || 0,
+    url: entry.url || '',
+    mimeType: entry.mimeType || '',
+    status: Number(entry.status) || 0,
+    error: entry.error || '',
+    pluginId: entry.pluginId || '',
+  };
+}
+
+function emitChange(entry) {
+  if (!entry || listeners.size === 0) return;
+  const payload = serializeEntry(entry);
+  for (const listener of [...listeners]) {
+    try {
+      listener(payload);
+    } catch {
+      /* ошибка подписчика не ломает менеджер загрузок */
+    }
+  }
+}
+
+function onChange(listener) {
+  if (typeof listener !== 'function') return () => {};
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function list() {
+  return ctx.downloads.map(serializeEntry);
+}
+
+function get(id) {
+  const entry = entryOf(id);
+  return entry ? serializeEntry(entry) : null;
+}
 
 /**
  * Свободный путь: `clip.mp4` → `clip (1).mp4`. Без этого два ролика с
@@ -146,6 +195,7 @@ function patch(id, changes) {
   if (!entry) return;
   Object.assign(entry, changes);
   refresh();
+  emitChange(entry);
 }
 
 function entryOf(id) {
@@ -236,6 +286,7 @@ function handle(item, source) {
   }
 
   refresh();
+  emitChange(entry);
 
   if (overLimit) {
     try {
@@ -292,9 +343,71 @@ function handle(item, source) {
   });
 }
 
+function registerManaged(initial = {}, controller = null) {
+  const id = `dl-${(sequence += 1)}`;
+  const entry = {
+    id,
+    name: String(initial.name || 'download'),
+    percent: Number(initial.percent) || 0,
+    state: initial.state || 'progressing',
+    path: initial.path || '',
+    totalBytes: Number(initial.totalBytes) || 0,
+    receivedBytes: Number(initial.receivedBytes) || 0,
+    url: initial.url || '',
+    mimeType: initial.mimeType || '',
+    status: Number(initial.status) || 0,
+    error: initial.error || '',
+    pluginId: initial.pluginId || '',
+  };
+  if (entry.path) usedPaths.add(entry.path);
+  ctx.downloads.push(entry);
+  if (
+    controller &&
+    (entry.state === 'progressing' || entry.state === 'paused' || entry.state === 'queued')
+  ) {
+    managedControllers.set(id, controller);
+  }
+  refresh();
+  emitChange(entry);
+
+  return {
+    id,
+    update(changes = {}) {
+      patch(id, changes);
+    },
+    finish(finalState, changes = {}, { silent = false } = {}) {
+      managedControllers.delete(id);
+      const next = {
+        ...changes,
+        state: finalState,
+        ...(finalState === 'completed' ? { percent: 100 } : {}),
+      };
+      patch(id, next);
+      if (finalState !== 'completed' && entry.path && !fs.existsSync(entry.path)) {
+        usedPaths.delete(entry.path);
+      }
+      if (!silent) {
+        if (finalState === 'completed') toast('Загрузка завершена');
+        else if (finalState === 'cancelled') toast('Загрузка отменена');
+        else toast('Загрузка прервана');
+      }
+    },
+  };
+}
+
 function cancel(id) {
   const item = items.get(id);
-  if (!item) return;
+  if (!item) {
+    const ctrl = managedControllers.get(id);
+    if (ctrl && typeof ctrl.cancel === 'function') {
+      try {
+        ctrl.cancel();
+      } catch {
+        /* уже завершилась */
+      }
+    }
+    return;
+  }
   const index = queued.indexOf(id);
   if (index !== -1) queued.splice(index, 1);
   try {
@@ -307,7 +420,19 @@ function cancel(id) {
 function pause(id) {
   const item = items.get(id);
   const entry = entryOf(id);
-  if (!item || !entry || entry.state !== 'progressing') return;
+  if (!item) {
+    const ctrl = managedControllers.get(id);
+    if (ctrl && typeof ctrl.pause === 'function' && entry && entry.state === 'progressing') {
+      try {
+        ctrl.pause();
+        patch(id, { state: 'paused' });
+      } catch {
+        /* уже завершилась */
+      }
+    }
+    return;
+  }
+  if (!entry || entry.state !== 'progressing') return;
   try {
     item.pause();
     patch(id, { state: 'paused' });
@@ -320,7 +445,19 @@ function pause(id) {
 function resume(id) {
   const item = items.get(id);
   const entry = entryOf(id);
-  if (!item || !entry || (entry.state !== 'paused' && entry.state !== 'queued')) return;
+  if (!item) {
+    const ctrl = managedControllers.get(id);
+    if (ctrl && typeof ctrl.resume === 'function' && entry && entry.state === 'paused') {
+      try {
+        ctrl.resume();
+        patch(id, { state: 'progressing' });
+      } catch {
+        /* уже завершилась */
+      }
+    }
+    return;
+  }
+  if (!entry || (entry.state !== 'paused' && entry.state !== 'queued')) return;
   const active = ctx.downloads.filter((candidate) => candidate.state === 'progressing').length;
   if (active >= settings.limit) {
     if (!queued.includes(id)) queued.push(id);
@@ -396,7 +533,10 @@ function clearFinished() {
     (entry) =>
       entry.state !== 'progressing' && entry.state !== 'paused' && entry.state !== 'queued',
   );
-  for (const entry of finished) items.delete(entry.id);
+  for (const entry of finished) {
+    items.delete(entry.id);
+    managedControllers.delete(entry.id);
+  }
   ctx.downloads = ctx.downloads.filter(
     (entry) =>
       entry.state === 'progressing' || entry.state === 'paused' || entry.state === 'queued',
@@ -408,6 +548,7 @@ sync();
 
 module.exports = {
   handle,
+  registerManaged,
   cancel,
   pause,
   resume,
@@ -419,4 +560,10 @@ module.exports = {
   toggleFolder,
   setLimit,
   sync,
+  list,
+  get,
+  onChange,
+  uniquePath,
+  cleanTitle,
+  readSettings,
 };
