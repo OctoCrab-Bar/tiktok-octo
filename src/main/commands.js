@@ -595,6 +595,7 @@ function handleCommand(command, payload) {
     case 'mute': {
       const next = !wc.isAudioMuted();
       wc.setAudioMuted(next);
+      require('./document-pip').setMuted(next);
       // Пользователь сам распорядился звуком под мастером — на закрытии не
       // возвращаем прежнее состояние.
       if (ctx.welcome.open) ctx.welcome.muteTouched = true;

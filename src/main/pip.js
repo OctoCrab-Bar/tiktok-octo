@@ -14,6 +14,7 @@ const { readState, writeState } = require('./store');
 const { evalInPage } = require('./page-eval');
 const { refreshTrayMenu } = require('./tray');
 const find = require('./find');
+const documentPip = require('./document-pip');
 
 /**
  * Картинка в картинке — собственный мини-плеер.
@@ -705,6 +706,10 @@ async function enter() {
   if (!wc || wc.isDestroyed()) return;
 
   entering = true;
+  if (documentPip.isOpen()) {
+    documentPip.close();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
   const info = await videoInfo(wc);
   if (!info) {
     entering = false;

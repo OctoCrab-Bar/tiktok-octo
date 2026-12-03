@@ -31,6 +31,7 @@ const ads = require('./ads');
 const player = require('./player');
 const media = require('./media');
 const pip = require('./pip');
+const documentPip = require('./document-pip');
 const fullscreenNav = require('./fullscreen-nav');
 const feedKeys = require('./feed-keys');
 const qr = require('./qr');
@@ -89,15 +90,6 @@ function authWindowOptions() {
       sandbox: true,
     },
   };
-}
-
-/**
- * Запрос окна Document Picture-in-Picture: Electron передаёт его в
- * setWindowOpenHandler как about:blank с disposition 'other' (у window.open
- * это 'new-window' / 'foreground-tab' / 'background-tab').
- */
-function isDocumentPipRequest(url, disposition) {
-  return disposition === 'other' && (!url || /^about:blank$/i.test(String(url).trim()));
 }
 
 function attachOAuthChrome(childWin) {
@@ -368,6 +360,7 @@ function createView(urlOverride) {
   });
 
   const wc = view.webContents;
+  documentPip.install(wc);
   // Окно пересоздали, пока открыт мастер: новый view тоже должен молчать.
   if (ctx.welcome.open) applyWelcomeAudio(true, wc);
   const setOffline = (next) => {
@@ -431,6 +424,7 @@ function createView(urlOverride) {
   });
 
   wc.setWindowOpenHandler(({ url, frameName, disposition }) => {
+    documentPip.clearPending(wc);
     // Внутренние ссылки TikTok с target=_blank открываем в том же окне.
     if (isTikTokUrl(url)) {
       logger.info('view', 'windowOpen same-view TikTok', {
@@ -442,13 +436,11 @@ function createView(urlOverride) {
     }
     // «Плавающий видеоплеер» TikTok — Document Picture-in-Picture:
     // documentPictureInPicture.requestWindow() открывает about:blank с
-    // disposition 'other'. Раньше такое окно уходило в ветку «внешняя ссылка»:
-    // deny + openExternal(about:blank), и сайт получал DOMException.
-    if (isDocumentPipRequest(url, disposition)) {
+    // disposition 'other'. Electron по умолчанию закрывает такое окно до
+    // показа, поэтому продвигаем его через document-pip.js в своё окно поверх всех.
+    if (documentPip.isDocumentPipRequest(url, disposition)) {
       logger.info('view', 'windowOpen allow document PiP', { disposition });
-      // Окно PiP создаёт и держит поверх всех сам Chromium (это не BrowserWindow,
-      // did-create-window для него не приходит), опции окна здесь не нужны.
-      return { action: 'allow' };
+      return documentPip.windowOpenResponse(wc);
     }
     // Окна OAuth (Google/Apple/Facebook/X) — безрамочные popup'ы поверх приложения.
     // Часть SDK открывает окно на about:blank и тут же перенаправляет его на провайдера;
@@ -878,6 +870,7 @@ function recreateView() {
   if (!ctx.win || ctx.win.isDestroyed()) return;
   logger.info('view', 'recreateView', { profile: profiles.activeProfile()?.id });
   if (ctx.pipActive) pip.exit({ silent: true });
+  documentPip.close();
   fullscreenNav.cancelSwitch();
   ctx.htmlFullscreen = false;
   ctx.offline = false;

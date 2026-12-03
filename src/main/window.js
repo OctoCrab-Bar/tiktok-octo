@@ -11,6 +11,7 @@ const { refreshTrayMenu } = require('./tray');
 const player = require('./player');
 const media = require('./media');
 const pip = require('./pip');
+const documentPip = require('./document-pip');
 const barOnly = require('./bar-only');
 const ambient = require('./ambient');
 const plugins = require('./plugins');
@@ -193,6 +194,7 @@ function createWindow() {
     contextMenu.dispose();
     chat.dispose();
     pip.reset();
+    documentPip.close();
     barOnly.reset();
     ambient.reset();
     ctx.win = null;

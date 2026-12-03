@@ -1616,6 +1616,9 @@ const COMPONENT_CSS = `
 
   [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] {
     overflow: visible !important;
+    touch-action: none !important;
+    -webkit-user-drag: none !important;
+    cursor: pointer;
   }
 
   [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-rel="1"] {
@@ -1624,6 +1627,27 @@ const COMPONENT_CSS = `
 
   [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] *:not(.octo-md3-seek-canvas) {
     opacity: 0 !important;
+  }
+
+  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] * {
+    -webkit-user-drag: none !important;
+  }
+
+  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"]::before {
+    content: '' !important;
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: 50% !important;
+    height: 20px !important;
+    transform: translateY(-50%) !important;
+    background: transparent !important;
+    pointer-events: auto !important;
+  }
+
+  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-drag="1"],
+  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-drag="1"]::before {
+    cursor: grabbing !important;
   }
 
   .octo-md3-seek-canvas {
@@ -5434,6 +5458,7 @@ function syncScript(dark = true, amoled = false) {
 
     const SEEK_WAVE_ATTR = 'data-octo-md3-seek-wave';
     const SEEK_REL_ATTR = 'data-octo-md3-seek-rel';
+    const SEEK_DRAG_ATTR = 'data-octo-md3-seek-drag';
     const activeSeekbars = new Set();
     const seekbarState = new WeakMap();
     const SEEK_FRAME_MS = 32;
@@ -5443,77 +5468,203 @@ function syncScript(dark = true, amoled = false) {
     let seekLastDrawAt = 0;
     let seekWakeBound = false;
     let seekScrollTimer = null;
+    let activeSeekDrag = null;
+    let suppressSeekClick = null;
+    let seekCommitTimer = null;
+    let seekDragListenersBound = null;
+
+    const clamp01 = (v) => Math.min(1, Math.max(0, v));
 
     const seekSmoothstep = (edge0, edge1, x) => {
-      const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0 || 1)));
+      const t = clamp01((x - edge0) / (edge1 - edge0 || 1));
       return t * t * (3 - 2 * t);
     };
 
-    const pickBestVideo = (videos) => {
+    const seekProgressFromClientX = (sb, clientX) => {
+      if (!sb || !Number.isFinite(clientX)) return null;
+      const rect = sb.getBoundingClientRect();
+      if (!(rect.width > 0)) return null;
+      return clamp01((clientX - rect.left) / rect.width);
+    };
+
+    const isVolumeSlider = (sb) => {
+      if (!(sb instanceof Element)) return false;
+      const info =
+        String(sb.className || '') +
+        ' ' +
+        String(sb.getAttribute('aria-label') || '') +
+        ' ' +
+        String(sb.getAttribute('data-e2e') || '');
+      return /(?:volume|sound|audio|mute|громкост|звук)/i.test(info);
+    };
+
+    const applyVideoSeek = (video, progress) => {
+      if (!video || !video.isConnected || !Number.isFinite(video.duration) || video.duration <= 0) {
+        return false;
+      }
+      const duration = video.duration;
+      let minStart = 0;
+      let maxEnd = duration;
+      try {
+        const seekable = video.seekable;
+        if (seekable && seekable.length > 0) {
+          const s = seekable.start(0);
+          const e = seekable.end(seekable.length - 1);
+          if (Number.isFinite(s) && s >= 0) minStart = s;
+          if (Number.isFinite(e) && e > minStart) maxEnd = Math.min(duration, e);
+        }
+      } catch {
+        /* ignore */
+      }
+      let target = Math.max(minStart, Math.min(maxEnd, duration * clamp01(progress)));
+      if (progress >= 0.999 && duration > 0.2) {
+        target = Math.min(target, Math.max(minStart, maxEnd - 0.05));
+      }
+      const tolerance = Math.max(0.35, duration * 0.015);
+      if (Math.abs((Number(video.currentTime) || 0) - target) <= tolerance) {
+        return false;
+      }
+      try {
+        video.currentTime = target;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const pickBestVideo = (videos, sb) => {
       if (!videos || !videos.length) return null;
       if (videos.length === 1) return videos[0];
+      const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 900;
-      let visibleFallback = null;
+      const sbRect =
+        sb && typeof sb.getBoundingClientRect === 'function' ? sb.getBoundingClientRect() : null;
+      const hasSbRect = Boolean(sbRect && sbRect.width > 0);
+      const visible = [];
       for (const v of videos) {
         const vr = v.getBoundingClientRect();
-        if (vr.width > 80 && vr.height > 80 && vr.bottom > 0 && vr.top < vh) {
-          if (!v.paused && !v.ended) return v;
-          if (!visibleFallback) visibleFallback = v;
+        if (vr.width <= 80 || vr.height <= 80) continue;
+        const overlapW = Math.max(0, Math.min(vr.right, vw) - Math.max(vr.left, 0));
+        const overlapH = Math.max(0, Math.min(vr.bottom, vh) - Math.max(vr.top, 0));
+        const area = overlapW * overlapH;
+        if (area <= 0) continue;
+        const horizOverlap =
+          hasSbRect && Math.min(vr.right, sbRect.right) - Math.max(vr.left, sbRect.left) > 0;
+        const nearSb =
+          horizOverlap && vr.bottom >= sbRect.top - 160 && vr.top <= sbRect.bottom + 80;
+        visible.push({ v, area, nearSb });
+      }
+      if (visible.length) {
+        const nearPool = hasSbRect ? visible.filter((item) => item.nearSb) : [];
+        const pool = nearPool.length ? nearPool : visible;
+        let bestArea = 0;
+        for (const item of pool) {
+          if (item.area > bestArea) bestArea = item.area;
         }
+        let bestVisible = null;
+        for (const item of pool) {
+          if (item.area >= bestArea * 0.5 && !item.v.paused && !item.v.ended) {
+            return item.v;
+          }
+          if (!bestVisible || item.area > bestVisible.area) {
+            bestVisible = item;
+          }
+        }
+        if (bestVisible) return bestVisible.v;
       }
       for (const v of videos) {
         if (!v.paused && !v.ended) return v;
       }
-      return visibleFallback || videos[0];
+      return videos[0];
     };
 
     const findSeekVideo = (sb) => {
       let cur = sb.parentElement;
       for (let depth = 0; depth < 7 && cur && cur !== document.body; depth += 1) {
         const videos = cur.querySelectorAll('video');
-        if (videos.length) return pickBestVideo(videos);
+        if (videos.length) return pickBestVideo(videos, sb);
         cur = cur.parentElement;
       }
-      return pickBestVideo(document.querySelectorAll('video'));
+      return pickBestVideo(document.querySelectorAll('video'), sb);
     };
 
-    const readSeekProgress = (sb, cachedVideo) => {
+    const readSeekProgress = (sb, cachedVideo, meta) => {
+      if (activeSeekDrag && activeSeekDrag.sb === sb) {
+        return activeSeekDrag.progress;
+      }
+      const video = cachedVideo && cachedVideo.isConnected ? cachedVideo : findSeekVideo(sb);
+      if (meta && meta.settledUntil > performance.now()) {
+        if (
+          video &&
+          Number.isFinite(video.duration) &&
+          video.duration > 0 &&
+          Math.abs(video.currentTime / video.duration - meta.settledProgress) < 0.03
+        ) {
+          meta.settledUntil = 0;
+        } else {
+          return meta.settledProgress;
+        }
+      }
       const sbRect = sb.getBoundingClientRect();
       if (!sbRect.width) return 0;
-      const thumb = sb.querySelector('[' + SURFACE + '="player-seekbar-thumb"]');
       const readThumb = () => {
+        const thumb =
+          sb.querySelector('[' + SURFACE + '="player-seekbar-thumb"]') ||
+          sb.querySelector('[class*="Circle"], [class*="Dot"], [class*="Thumb"]');
         if (!thumb) return null;
         const tr = thumb.getBoundingClientRect();
         if (tr.width > 0 && tr.width <= 28) {
           const cx = tr.left + tr.width / 2;
-          return Math.min(1, Math.max(0, (cx - sbRect.left) / sbRect.width));
+          return clamp01((cx - sbRect.left) / sbRect.width);
         }
         return null;
       };
-      const vmax = Number(sb.getAttribute('aria-valuemax'));
-      const vnow = Number(sb.getAttribute('aria-valuenow'));
+      const readAria = () => {
+        const host = sb.hasAttribute('aria-valuenow')
+          ? sb
+          : sb.querySelector('[role="slider"][aria-valuenow], [aria-valuenow]') ||
+            sb.closest('[role="slider"][aria-valuenow]');
+        if (!host) return null;
+        const vminRaw = Number(host.getAttribute('aria-valuemin'));
+        const vmin = Number.isFinite(vminRaw) ? vminRaw : 0;
+        const vmax = Number(host.getAttribute('aria-valuemax'));
+        const vnow = Number(host.getAttribute('aria-valuenow'));
+        if (Number.isFinite(vmax) && vmax > vmin && Number.isFinite(vnow)) {
+          return clamp01((vnow - vmin) / (vmax - vmin));
+        }
+        return null;
+      };
+      const readFill = () => {
+        const fill =
+          sb.querySelector('[' + ACCENT + '="progress"]') ||
+          sb.querySelector('[class*="Progress"], [class*="Played"], [class*="Fill"]');
+        if (!fill) return null;
+        const fr = fill.getBoundingClientRect();
+        if (fr.left < sbRect.left - 1) {
+          return clamp01((fr.right - sbRect.left) / sbRect.width);
+        }
+        if (fr.width >= 0 && fr.width < sbRect.width - 1) {
+          return clamp01(fr.width / sbRect.width);
+        }
+        return null;
+      };
       if (sb.matches(':active')) {
         const tp = readThumb();
         if (tp !== null) return tp;
-        if (vmax > 0 && Number.isFinite(vnow)) return Math.min(1, Math.max(0, vnow / vmax));
+        const ap = readAria();
+        if (ap !== null) return ap;
+        const fp = readFill();
+        if (fp !== null) return fp;
       }
-      const video = cachedVideo && cachedVideo.isConnected ? cachedVideo : findSeekVideo(sb);
       if (video && Number.isFinite(video.duration) && video.duration > 0) {
-        return Math.min(1, Math.max(0, video.currentTime / video.duration));
+        return clamp01(video.currentTime / video.duration);
       }
-      if (vmax > 0 && Number.isFinite(vnow)) return Math.min(1, Math.max(0, vnow / vmax));
+      const ap = readAria();
+      if (ap !== null) return ap;
       const tp = readThumb();
       if (tp !== null) return tp;
-      const fill = sb.querySelector('[' + ACCENT + '="progress"]');
-      if (fill) {
-        const fr = fill.getBoundingClientRect();
-        if (fr.left < sbRect.left - 1) {
-          return Math.min(1, Math.max(0, (fr.right - sbRect.left) / sbRect.width));
-        }
-        if (fr.width >= 0 && fr.width < sbRect.width - 1) {
-          return Math.min(1, Math.max(0, fr.width / sbRect.width));
-        }
-      }
+      const fp = readFill();
+      if (fp !== null) return fp;
       return 0;
     };
 
@@ -5531,16 +5682,18 @@ function syncScript(dark = true, amoled = false) {
         }
       }
 
-      if (!meta.video || !meta.video.isConnected || meta.video.paused) {
+      const dragging = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
+      if (!meta.video || !meta.video.isConnected || (!dragging && meta.video.paused)) {
         meta.video = findSeekVideo(sb);
       }
       const video = meta.video;
       const isPlaying = Boolean(video && !video.paused && !video.ended);
       const hovered =
+        dragging ||
         sb.matches(':hover') ||
         sb.matches(':active') ||
         Boolean(sb.closest('[' + SURFACE + '="player-controls-wrap"]:hover'));
-      const progress = readSeekProgress(sb, video);
+      const progress = readSeekProgress(sb, video, meta);
       const width = Math.round(rect.width);
       const { primary, onSurface } = themeColors;
 
@@ -5572,7 +5725,7 @@ function syncScript(dark = true, amoled = false) {
       ctx.clearRect(0, 0, width, height);
 
       const wavelength = 26;
-      if (!reduced && isPlaying) {
+      if (!reduced && isPlaying && !dragging) {
         meta.phase = (meta.phase + dt * 32) % wavelength;
       }
 
@@ -5714,8 +5867,181 @@ function syncScript(dark = true, amoled = false) {
       seekRafId = requestAnimationFrame(tickSeekbars);
     };
 
-    const onSeekVideoEvent = () => {
+    const onSeekVideoEvent = (event) => {
+      if (event?.type === 'seeked') {
+        const target = event.target;
+        for (const sb of activeSeekbars) {
+          const meta = seekbarState.get(sb);
+          if (!meta || !(meta.settledUntil > 0)) continue;
+          if (!(target instanceof HTMLVideoElement) || !meta.video || meta.video === target) {
+            meta.settledUntil = 0;
+          }
+        }
+      }
       if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const detachSeekDragListeners = () => {
+      if (!seekDragListenersBound) return;
+      if (seekDragListenersBound === 'pointer') {
+        window.removeEventListener('pointermove', updateSeekDrag, true);
+        window.removeEventListener('pointerup', finishSeekDrag, true);
+        window.removeEventListener('pointercancel', cancelSeekDrag, true);
+      } else if (seekDragListenersBound === 'mouse') {
+        window.removeEventListener('mousemove', updateSeekDrag, true);
+        window.removeEventListener('mouseup', finishSeekDrag, true);
+      }
+      window.removeEventListener('blur', cancelSeekDrag);
+      seekDragListenersBound = null;
+    };
+
+    const cancelSeekDrag = () => {
+      if (!activeSeekDrag) {
+        detachSeekDragListeners();
+        return;
+      }
+      const drag = activeSeekDrag;
+      activeSeekDrag = null;
+      detachSeekDragListeners();
+      delAttrIfSet(drag.sb, SEEK_DRAG_ATTR);
+      if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const finishSeekDrag = (event) => {
+      if (!activeSeekDrag) return;
+      if (
+        activeSeekDrag.source === 'pointer' &&
+        event?.pointerId !== undefined &&
+        event.pointerId !== activeSeekDrag.pointerId
+      ) {
+        return;
+      }
+      if (event && Number.isFinite(event.clientX) && activeSeekDrag.sb.isConnected) {
+        const finalProgress = seekProgressFromClientX(activeSeekDrag.sb, event.clientX);
+        if (finalProgress !== null) activeSeekDrag.progress = finalProgress;
+        if (Math.abs(event.clientX - activeSeekDrag.startX) >= 3) activeSeekDrag.moved = true;
+      }
+      const drag = activeSeekDrag;
+      activeSeekDrag = null;
+      detachSeekDragListeners();
+      delAttrIfSet(drag.sb, SEEK_DRAG_ATTR);
+      if (drag.moved) {
+        suppressSeekClick = { sb: drag.sb, until: performance.now() + 250 };
+      }
+      const meta = seekbarState.get(drag.sb);
+      const resolvedVideo =
+        drag.video && drag.video.isConnected ? drag.video : findSeekVideo(drag.sb);
+      if (
+        meta &&
+        !drag.isVolume &&
+        resolvedVideo &&
+        Number.isFinite(resolvedVideo.duration) &&
+        resolvedVideo.duration > 0
+      ) {
+        meta.settledProgress = drag.progress;
+        meta.settledUntil = performance.now() + 350;
+      }
+      clearTimeout(seekCommitTimer);
+      seekCommitTimer = setTimeout(() => {
+        seekCommitTimer = null;
+        const targetVideo =
+          drag.video && drag.video.isConnected ? drag.video : findSeekVideo(drag.sb);
+        if (!drag.isVolume && targetVideo) {
+          applyVideoSeek(targetVideo, drag.progress);
+        }
+        if (activeSeekbars.size) scheduleSeekLoop(true);
+      }, 0);
+      if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const updateSeekDrag = (event) => {
+      if (!activeSeekDrag) return;
+      if (
+        activeSeekDrag.source === 'pointer' &&
+        event?.pointerId !== undefined &&
+        event.pointerId !== activeSeekDrag.pointerId
+      ) {
+        return;
+      }
+      if (typeof event?.buttons === 'number' && (event.buttons & 1) === 0) {
+        finishSeekDrag(event);
+        return;
+      }
+      if (!activeSeekDrag.sb.isConnected) {
+        cancelSeekDrag();
+        return;
+      }
+      const progress = seekProgressFromClientX(activeSeekDrag.sb, event.clientX);
+      if (progress === null) return;
+      activeSeekDrag.lastX = event.clientX;
+      activeSeekDrag.progress = progress;
+      if (Math.abs(event.clientX - activeSeekDrag.startX) >= 3) {
+        activeSeekDrag.moved = true;
+      }
+      if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const startSeekDrag = (sb, event, source) => {
+      if (event.button !== 0 || activeSeekDrag) return;
+      const progress = seekProgressFromClientX(sb, event.clientX);
+      if (progress === null) return;
+      clearTimeout(seekCommitTimer);
+      seekCommitTimer = null;
+      const meta = seekbarState.get(sb);
+      if (meta) meta.settledUntil = 0;
+      activeSeekDrag = {
+        sb,
+        video: findSeekVideo(sb),
+        source,
+        pointerId: source === 'pointer' ? event.pointerId : null,
+        startX: event.clientX,
+        lastX: event.clientX,
+        progress,
+        moved: false,
+        isVolume: isVolumeSlider(sb),
+      };
+      setAttrIfDiff(sb, SEEK_DRAG_ATTR, '1');
+      if (source === 'pointer') {
+        window.addEventListener('pointermove', updateSeekDrag, true);
+        window.addEventListener('pointerup', finishSeekDrag, true);
+        window.addEventListener('pointercancel', cancelSeekDrag, true);
+      } else {
+        window.addEventListener('mousemove', updateSeekDrag, true);
+        window.addEventListener('mouseup', finishSeekDrag, true);
+      }
+      window.addEventListener('blur', cancelSeekDrag);
+      seekDragListenersBound = source;
+      if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const onSeekPointerDown = (event) => {
+      if (!activeSeekbars.size || event.button !== 0) return;
+      const t = event?.target;
+      if (!(t instanceof Element)) return;
+      const sb = t.closest('[' + SURFACE + '="player-seekbar"]');
+      if (sb) startSeekDrag(sb, event, 'pointer');
+    };
+
+    const onSeekMouseDown = (event) => {
+      if (!activeSeekbars.size || event.button !== 0) return;
+      const t = event?.target;
+      if (!(t instanceof Element)) return;
+      const sb = t.closest('[' + SURFACE + '="player-seekbar"]');
+      if (sb) startSeekDrag(sb, event, 'mouse');
+    };
+
+    const onSeekClickGuard = (event) => {
+      if (!suppressSeekClick) return;
+      const pending = suppressSeekClick;
+      if (performance.now() > pending.until) {
+        suppressSeekClick = null;
+        return;
+      }
+      const t = event?.target;
+      if (t instanceof Element && pending.sb.contains(t)) return;
+      suppressSeekClick = null;
+      event.preventDefault();
+      event.stopPropagation();
     };
 
     const onSeekPointerEvent = (event) => {
@@ -5745,10 +6071,16 @@ function syncScript(dark = true, amoled = false) {
       document.addEventListener('playing', onSeekVideoEvent, true);
       document.addEventListener('pause', onSeekVideoEvent, true);
       document.addEventListener('ended', onSeekVideoEvent, true);
+      document.addEventListener('seeking', onSeekVideoEvent, true);
       document.addEventListener('seeked', onSeekVideoEvent, true);
+      document.addEventListener('loadedmetadata', onSeekVideoEvent, true);
+      document.addEventListener('durationchange', onSeekVideoEvent, true);
       document.addEventListener('timeupdate', onSeekVideoEvent, true);
       document.addEventListener('pointerover', onSeekPointerEvent, true);
       document.addEventListener('pointerout', onSeekPointerEvent, true);
+      document.addEventListener('pointerdown', onSeekPointerDown, true);
+      document.addEventListener('mousedown', onSeekMouseDown, true);
+      document.addEventListener('click', onSeekClickGuard, true);
       window.addEventListener('scroll', onSeekScrollOrResize, { passive: true, capture: true });
       window.addEventListener('resize', onSeekScrollOrResize, { passive: true });
     };
@@ -5762,10 +6094,16 @@ function syncScript(dark = true, amoled = false) {
       document.removeEventListener('playing', onSeekVideoEvent, true);
       document.removeEventListener('pause', onSeekVideoEvent, true);
       document.removeEventListener('ended', onSeekVideoEvent, true);
+      document.removeEventListener('seeking', onSeekVideoEvent, true);
       document.removeEventListener('seeked', onSeekVideoEvent, true);
+      document.removeEventListener('loadedmetadata', onSeekVideoEvent, true);
+      document.removeEventListener('durationchange', onSeekVideoEvent, true);
       document.removeEventListener('timeupdate', onSeekVideoEvent, true);
       document.removeEventListener('pointerover', onSeekPointerEvent, true);
       document.removeEventListener('pointerout', onSeekPointerEvent, true);
+      document.removeEventListener('pointerdown', onSeekPointerDown, true);
+      document.removeEventListener('mousedown', onSeekMouseDown, true);
+      document.removeEventListener('click', onSeekClickGuard, true);
       window.removeEventListener('scroll', onSeekScrollOrResize, { capture: true });
       window.removeEventListener('resize', onSeekScrollOrResize);
     };
@@ -5789,6 +6127,8 @@ function syncScript(dark = true, amoled = false) {
           video: null,
           drawnOnce: false,
           dirty: true,
+          settledProgress: 0,
+          settledUntil: 0,
           lastWidth: -1,
           lastProgress: -1,
           lastHovered: false,
@@ -5814,11 +6154,16 @@ function syncScript(dark = true, amoled = false) {
         cancelAnimationFrame(seekRafId);
         seekRafId = 0;
       }
+      clearTimeout(seekCommitTimer);
+      seekCommitTimer = null;
+      suppressSeekClick = null;
+      cancelSeekDrag();
       unbindSeekWakeEvents();
       activeSeekbars.clear();
       document.querySelectorAll('canvas.octo-md3-seek-canvas').forEach((el) => el.remove());
       document.querySelectorAll('[' + SEEK_WAVE_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_WAVE_ATTR));
       document.querySelectorAll('[' + SEEK_REL_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_REL_ATTR));
+      document.querySelectorAll('[' + SEEK_DRAG_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_DRAG_ATTR));
     };
 
     const syncPlayerControls = (root, bgCache, mediaRects) => {
@@ -6007,7 +6352,8 @@ function syncScript(dark = true, amoled = false) {
         }
         if (parentHasSeek) continue;
         const r = sb.getBoundingClientRect();
-        if (r.width < 80 || r.height < 1 || r.height > 48) continue;
+        const isDraggingThis = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
+        if (r.width < 80 || r.height < 1 || (!isDraggingThis && r.height > 48)) continue;
         markPlayerSurface(sb, 'player-seekbar');
         if (
           sb.parentElement &&
@@ -7003,6 +7349,9 @@ const CLEANUP_JS = `(() => {
   document
     .querySelectorAll('[data-octo-md3-seek-rel]')
     .forEach((el) => el.removeAttribute('data-octo-md3-seek-rel'));
+  document
+    .querySelectorAll('[data-octo-md3-seek-drag]')
+    .forEach((el) => el.removeAttribute('data-octo-md3-seek-drag'));
 })()`;
 
 module.exports = {

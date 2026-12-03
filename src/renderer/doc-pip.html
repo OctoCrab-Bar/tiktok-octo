@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:;"
+    />
+    <title>Плавающий плеер</title>
+    <link rel="icon" href="assets/octo-logo-mark.png" />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="win-chrome.css" />
+    <link rel="stylesheet" href="doc-pip.css" />
+  </head>
+  <body class="doc-pip">
+    <div class="octo-winbar" data-maximizable="false">
+      <div class="octo-winbar-brand">
+        <img class="octo-winbar-icon" src="assets/octo-logo-mark.png" alt="" draggable="false" />
+        <span class="octo-winbar-title">Плавающий плеер</span>
+      </div>
+      <div class="octo-winbar-controls">
+        <button
+          type="button"
+          class="octo-winbar-btn"
+          id="btnReturn"
+          title="Вернуться к окну"
+          aria-label="Вернуться к окну"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3.5" y="4.5" width="13" height="11" rx="2" />
+            <path d="M12.5 11.5L7.5 8M7.5 8h3.2M7.5 8v3.2" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="octo-winbar-btn octo-winbar-btn--close"
+          data-win-act="close"
+          title="Закрыть"
+          aria-label="Закрыть"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            stroke="currentColor"
+            stroke-width="1.5"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <script src="i18n-dom.js"></script>
+    <script src="theme-sync.js"></script>
+    <script src="ui-custom-core.js"></script>
+    <script src="win-chrome.js"></script>
+    <script src="doc-pip.js"></script>
+  </body>
+</html>

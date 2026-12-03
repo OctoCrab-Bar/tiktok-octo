@@ -1629,6 +1629,7 @@ function unhalt() {
 /** Пауза при потере фокуса/сворачивании — только если включено. */
 function pauseForBackground() {
   if (!ctx.player.pauseOnBlur) return;
+  if (require('./document-pip').isOpen()) return;
   const wc = contents();
   if (!wc) return;
   evalInPage(wc, [`document.querySelectorAll('video, audio').forEach((media) => media.pause())`]);

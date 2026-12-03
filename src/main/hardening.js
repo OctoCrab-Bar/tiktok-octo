@@ -2,7 +2,7 @@
 
 const { app } = require('electron');
 const { ctx } = require('./app-context');
-const { isOAuthPopupUrl } = require('./shared');
+const { isOAuthPopupUrl, isTikTokUrl } = require('./shared');
 const { openExternal } = require('./links');
 const docsWindow = require('./plugins/docs-window');
 const logger = require('./logger');
@@ -18,9 +18,26 @@ const logger = require('./logger');
  */
 
 const oauthPopups = new WeakSet();
+const documentPipContents = new WeakSet();
 
 function registerOAuthPopup(wc) {
   if (wc && !wc.isDestroyed()) oauthPopups.add(wc);
+}
+
+function registerDocumentPip(wc) {
+  if (wc && !wc.isDestroyed()) documentPipContents.add(wc);
+}
+
+function forwardToMainView(url) {
+  const mainWc = ctx.view?.webContents;
+  if (mainWc && !mainWc.isDestroyed() && /^https:/i.test(url || '')) {
+    mainWc.loadURL(url).catch(() => {});
+  }
+  if (ctx.win && !ctx.win.isDestroyed()) {
+    if (ctx.win.isMinimized()) ctx.win.restore();
+    ctx.win.show();
+    ctx.win.focus();
+  }
 }
 
 function isManagedContents(wc) {
@@ -54,6 +71,24 @@ function installWebContentsGuards() {
     // а сторонние ссылки — в системный браузер. Остальным окнам/плагинам запрещаем.
     wc.setWindowOpenHandler(({ url }) => {
       if (isManagedContents(wc)) return { action: 'deny' };
+      if (documentPipContents.has(wc)) {
+        if (isTikTokUrl(url)) {
+          logger.info('hardening', 'doc-pip windowOpen -> main view', {
+            url: logger.sanitizeUrl(url),
+          });
+          forwardToMainView(url);
+        } else if (/^https:/i.test(url || '')) {
+          logger.info('hardening', 'doc-pip windowOpen -> external', {
+            url: logger.sanitizeUrl(url),
+          });
+          openExternal(url);
+        } else {
+          logger.warn('hardening', 'doc-pip windowOpen blocked', {
+            url: logger.sanitizeUrl(url),
+          });
+        }
+        return { action: 'deny' };
+      }
       if (oauthPopups.has(wc)) {
         const allowed = isPopupUrl(url);
         logger.info('hardening', 'popup windowOpen intercepted', {
@@ -75,6 +110,20 @@ function installWebContentsGuards() {
 
     wc.on('will-navigate', (event, url, _isInPlace, isMainFrame) => {
       if (wc.isDestroyed() || isManagedContents(wc)) return;
+      if (documentPipContents.has(wc)) {
+        event.preventDefault();
+        if (isMainFrameNav(wc, event, isMainFrame) && isTikTokUrl(url)) {
+          logger.info('hardening', 'doc-pip will-navigate -> main view', {
+            url: logger.sanitizeUrl(url),
+          });
+          forwardToMainView(url);
+        } else {
+          logger.warn('hardening', 'doc-pip will-navigate blocked', {
+            url: logger.sanitizeUrl(url),
+          });
+        }
+        return;
+      }
       if (oauthPopups.has(wc)) {
         if (!isMainFrameNav(wc, event, isMainFrame) || isPopupUrl(url)) return;
         logger.warn('hardening', 'popup will-navigate blocked -> external', {
@@ -92,6 +141,20 @@ function installWebContentsGuards() {
 
     wc.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
       if (wc.isDestroyed() || isManagedContents(wc)) return;
+      if (documentPipContents.has(wc)) {
+        event.preventDefault();
+        if (isMainFrameNav(wc, event, isMainFrame) && isTikTokUrl(url)) {
+          logger.info('hardening', 'doc-pip will-redirect -> main view', {
+            url: logger.sanitizeUrl(url),
+          });
+          forwardToMainView(url);
+        } else {
+          logger.warn('hardening', 'doc-pip will-redirect blocked', {
+            url: logger.sanitizeUrl(url),
+          });
+        }
+        return;
+      }
       if (oauthPopups.has(wc)) {
         if (!isMainFrameNav(wc, event, isMainFrame) || isPopupUrl(url)) return;
         logger.warn('hardening', 'popup will-redirect blocked -> external', {
@@ -109,4 +172,4 @@ function installWebContentsGuards() {
   });
 }
 
-module.exports = { installWebContentsGuards, registerOAuthPopup };
+module.exports = { installWebContentsGuards, registerOAuthPopup, registerDocumentPip };

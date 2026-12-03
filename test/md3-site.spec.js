@@ -2687,3 +2687,231 @@ test('MD3 аудит: палитра, подгруппы, узкий рельс 
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('волновой ползунок плеера: перетаскивание назад/вперёд и зона клика', async () => {
+  test.setTimeout(60_000);
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Seek Test</title>
+      <style>
+        body { margin: 0; background: #000; color: #fff; font-family: system-ui, sans-serif; }
+        .DivItemContainerV2 { position: relative; width: 760px; height: 520px; margin: 20px auto; }
+        .DivBasicPlayerWrapper { position: relative; width: 480px; height: 440px; background: #111; }
+        video { width: 100%; height: 100%; display: block; }
+        .DivPlayerProgressWrap { position: absolute; left: 0; right: 0; bottom: 52px; }
+        .DivSeekBar { position: relative; width: 100%; height: 4px; cursor: pointer; }
+        .DivSeekBarBackground { width: 100%; height: 100%; background: rgba(255,255,255,0.2); }
+        .DivSeekBarProgress { width: 62.5%; height: 100%; background: #fe2c55; }
+        .DivSeekBarCircle { position: absolute; left: 62.5%; top: -3px; width: 10px; height: 10px; }
+        .DivVideoControlBottom { position: absolute; left: 0; right: 0; bottom: 0; height: 44px; display: flex; align-items: center; padding: 0 12px; }
+        .NeighborCard { width: 480px; height: 420px; margin: 16px auto 0; position: relative; }
+      </style></head><body>
+      <div class="DivItemContainerV2">
+        <div class="DivBasicPlayerWrapper" id="playerWrap">
+          <video id="mainVideo"></video>
+          <div class="DivPlayerProgressWrap">
+            <div class="DivSeekBar" id="seekBar">
+              <div class="DivSeekBarBackground"></div>
+              <div class="DivSeekBarProgress" id="seekFill"></div>
+              <div class="DivSeekBarCircle" id="seekDot"></div>
+            </div>
+          </div>
+          <div class="DivVideoControlBottom" id="ctrlBar">
+            <span id="timeLabel">00:15 / 00:24</span>
+          </div>
+        </div>
+      </div>
+      <div class="NeighborCard">
+        <video id="neighborVideo"></video>
+      </div>
+      <script>
+        (() => {
+          window.__wrapClicks = 0;
+          const setupVideo = (el, initialTime, paused) => {
+            let t = initialTime;
+            let isPaused = paused;
+            Object.defineProperty(el, 'duration', { value: 24, configurable: true });
+            Object.defineProperty(el, 'paused', { get: () => isPaused, configurable: true });
+            Object.defineProperty(el, 'ended', { value: false, configurable: true });
+            Object.defineProperty(el, 'currentTime', {
+              get: () => t,
+              set: (val) => {
+                t = Math.max(0, Math.min(24, Number(val) || 0));
+                el.dispatchEvent(new Event('seeking'));
+                setTimeout(() => el.dispatchEvent(new Event('seeked')), 10);
+              },
+              configurable: true,
+            });
+            el.pause = () => { isPaused = true; el.dispatchEvent(new Event('pause')); };
+            el.play = () => { isPaused = false; el.dispatchEvent(new Event('play')); return Promise.resolve(); };
+          };
+
+          const v = document.getElementById('mainVideo');
+          const neighbor = document.getElementById('neighborVideo');
+          setupVideo(v, 15, false);
+          setupVideo(neighbor, 0, false);
+
+          const wrap = document.getElementById('playerWrap');
+          const sb = document.getElementById('seekBar');
+          wrap.addEventListener('click', () => {
+            window.__wrapClicks += 1;
+          });
+
+          // Имитируем поведение плеера TikTok: при нажатии ставит на паузу и ждёт
+          // mouseup строго внутри полосы; при уходе курсора за пределы полосы сбрасывает drag.
+          let nativeDragging = false;
+          let nativeFrac = 0.625;
+          sb.addEventListener('mousedown', (e) => {
+            nativeDragging = true;
+            const r = sb.getBoundingClientRect();
+            nativeFrac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+            v.pause();
+          });
+          sb.addEventListener('mousemove', (e) => {
+            if (!nativeDragging) return;
+            const r = sb.getBoundingClientRect();
+            nativeFrac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+          });
+          sb.addEventListener('mouseleave', () => {
+            nativeDragging = false;
+          });
+          sb.addEventListener('mouseup', () => {
+            if (!nativeDragging) return;
+            nativeDragging = false;
+            v.currentTime = nativeFrac * 24;
+          });
+          sb.addEventListener('click', (e) => {
+            e.stopPropagation();
+          });
+        })();
+      </script>
+      </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-seek-drag-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+    });
+    await app.firstWindow();
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith(url),
+      'страница с видео',
+    );
+
+    await expect(site.locator('#seekBar')).toHaveAttribute('data-octo-md3-seek-wave', '1');
+    await expect(site.locator('#seekBar .octo-md3-seek-canvas')).toBeVisible();
+
+    const box = await site.locator('#seekBar').boundingBox();
+    const midY = box.y + box.height / 2;
+
+    const pillVisibleAt = (frac) =>
+      site.evaluate((targetFrac) => {
+        const canvas = document.querySelector('#seekBar .octo-md3-seek-canvas');
+        if (!canvas || !canvas.width || !canvas.height) return false;
+        const ctx = canvas.getContext('2d');
+        const dpr = Math.max(1, window.devicePixelRatio || 1);
+        const startX = Math.max(0, Math.round(canvas.width * (targetFrac - 0.035)));
+        const bandW = Math.max(2, Math.round(canvas.width * 0.07));
+        const topBand = ctx.getImageData(
+          startX,
+          Math.round(1.5 * dpr),
+          bandW,
+          Math.max(1, Math.round(1.5 * dpr)),
+        ).data;
+        for (let i = 3; i < topBand.length; i += 4) {
+          if (topBand[i] > 40) return true;
+        }
+        return false;
+      }, frac);
+
+    // 1. Во время удержания и перетаскивания (даже на паузе) бегунок на canvas двигается в реальном времени.
+    await site.mouse.move(box.x + box.width * 0.5, midY);
+    await site.mouse.down();
+    await site.mouse.move(box.x + box.width * 0.25, midY, { steps: 6 });
+
+    await expect(site.locator('#seekBar')).toHaveAttribute('data-octo-md3-seek-drag', '1');
+    await expect.poll(() => pillVisibleAt(0.25)).toBe(true);
+    expect(await pillVisibleAt(0.5)).toBe(false);
+    expect(await pillVisibleAt(0.625)).toBe(false);
+
+    await site.mouse.up();
+    await expect(site.locator('#seekBar')).not.toHaveAttribute('data-octo-md3-seek-drag', '1');
+    await expect
+      .poll(() => site.evaluate(() => document.getElementById('mainVideo').currentTime))
+      .toBeCloseTo(6, 0);
+
+    // 2. Вертикальный уход курсора с тонкой полосы при перетаскивании назад и вперёд не теряет перемотку
+    // и не вызывает лишний клик по плееру (паузу/плей).
+    await site.evaluate(() => {
+      window.__wrapClicks = 0;
+      document.getElementById('mainVideo').currentTime = 11;
+    });
+    await site.mouse.move(box.x + box.width * 0.46, midY);
+    await site.mouse.down();
+    await site.mouse.move(box.x + box.width * 0.2, midY + 24, { steps: 8 });
+    await expect.poll(() => pillVisibleAt(0.2)).toBe(true);
+    await site.mouse.up();
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          main: Number(document.getElementById('mainVideo').currentTime.toFixed(1)),
+          neighbor: document.getElementById('neighborVideo').currentTime,
+          clicks: window.__wrapClicks,
+        })),
+      )
+      .toEqual({ main: 4.8, neighbor: 0, clicks: 0 });
+
+    await site.mouse.move(box.x + box.width * 0.2, midY);
+    await site.mouse.down();
+    await site.mouse.move(box.x + box.width * 0.75, midY - 24, { steps: 8 });
+    await expect.poll(() => pillVisibleAt(0.75)).toBe(true);
+    await site.mouse.up();
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          main: Number(document.getElementById('mainVideo').currentTime.toFixed(1)),
+          neighbor: document.getElementById('neighborVideo').currentTime,
+          clicks: window.__wrapClicks,
+        })),
+      )
+      .toEqual({ main: 18, neighbor: 0, clicks: 0 });
+
+    // 3. Зона наведения и клика совпадает с 20px высотой волны (7px выше центра 4px полосы).
+    await site.mouse.move(box.x + box.width * 0.8, midY - 7);
+    await expect
+      .poll(() => site.evaluate(() => document.getElementById('seekBar').matches(':hover')))
+      .toBe(true);
+    await site.mouse.click(box.x + box.width * 0.8, midY - 7);
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          main: Number(document.getElementById('mainVideo').currentTime.toFixed(1)),
+          clicks: window.__wrapClicks,
+        })),
+      )
+      .toEqual({ main: 19.2, clicks: 0 });
+
+    // 4. Очистка при выключении MD3 убирает canvas и все атрибуты ползунка.
+    await site.evaluate(() => window.__octoMd3.stop());
+    expect(
+      await site.evaluate(() => ({
+        canvas: document.querySelectorAll('#seekBar .octo-md3-seek-canvas').length,
+        wave: document.getElementById('seekBar').getAttribute('data-octo-md3-seek-wave'),
+        drag: document.getElementById('seekBar').getAttribute('data-octo-md3-seek-drag'),
+      })),
+    ).toEqual({ canvas: 0, wave: null, drag: null });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
