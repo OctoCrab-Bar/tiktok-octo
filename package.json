@@ -1,7 +1,7 @@
 {
   "name": "tiktok-octo",
   "productName": "TikTok Octo",
-  "version": "2.3.3",
+  "version": "2.4.0",
   "description": "Неофициальный десктоп-клиент TikTok: официальный веб-сайт в нативной оболочке Electron",
   "main": "src/main/main.js",
   "desktopName": "tiktok-octo.desktop",

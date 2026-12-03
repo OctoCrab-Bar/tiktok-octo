@@ -28,7 +28,7 @@ const PERMISSIONS = {
     label: 'Сеть',
     risk: 'high',
     description:
-      'Может отправлять запросы только на хосты, перечисленные в манифесте (networkHosts). ' +
+      'Может отправлять https-запросы (на хосты из манифеста или любые внешние, если список не задан). ' +
       'Печенья приложения и сессия TikTok не передаются.',
   },
   navigation: {
@@ -136,6 +136,8 @@ const RISK_LABELS = {
 
 const RISK_RANK = { low: 0, medium: 1, high: 2 };
 
+const ALL_PERMISSION_IDS = Object.keys(PERMISSIONS);
+
 function isKnownPermission(id) {
   return Object.prototype.hasOwnProperty.call(PERMISSIONS, id);
 }
@@ -150,9 +152,45 @@ function normalizePermissions(list) {
   return result;
 }
 
+function resolvePermissions(manifestPermissions, overrides) {
+  const set = new Set(normalizePermissions(manifestPermissions));
+  if (overrides && typeof overrides === 'object') {
+    for (const [id, value] of Object.entries(overrides)) {
+      if (!isKnownPermission(id) || typeof value !== 'boolean') continue;
+      if (value) set.add(id);
+      else set.delete(id);
+    }
+  }
+  return normalizePermissions([...set]);
+}
+
 function describePermissions(list) {
   const normalized = normalizePermissions(list);
   return normalized.map((id) => ({ ...PERMISSIONS[id] }));
+}
+
+function describeAllPermissions(activeList, requestedList) {
+  const activeSet = new Set(normalizePermissions(activeList));
+  const requestedSet = new Set(normalizePermissions(requestedList));
+  const ordered = [
+    ...ALL_PERMISSION_IDS.filter((id) => requestedSet.has(id)),
+    ...ALL_PERMISSION_IDS.filter((id) => !requestedSet.has(id)),
+  ];
+  return ordered.map((id) => ({
+    ...PERMISSIONS[id],
+    enabled: activeSet.has(id),
+    requested: requestedSet.has(id),
+  }));
+}
+
+function hasPermissionOverrides(activeList, requestedList) {
+  const activeSet = new Set(normalizePermissions(activeList));
+  const requestedSet = new Set(normalizePermissions(requestedList));
+  if (activeSet.size !== requestedSet.size) return true;
+  for (const id of activeSet) {
+    if (!requestedSet.has(id)) return true;
+  }
+  return false;
 }
 
 function baselinePermissions() {
@@ -173,11 +211,15 @@ function riskLabel(risk) {
 
 module.exports = {
   PERMISSIONS,
+  ALL_PERMISSION_IDS,
   BASELINE,
   RISK_LABELS,
   isKnownPermission,
   normalizePermissions,
+  resolvePermissions,
   describePermissions,
+  describeAllPermissions,
+  hasPermissionOverrides,
   baselinePermissions,
   highestRisk,
   riskLabel,

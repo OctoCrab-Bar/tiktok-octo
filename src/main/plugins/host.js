@@ -14,7 +14,6 @@ const path = require('node:path');
 const { ctx, toast, setPluginDialogOpen } = require('../app-context');
 const { openExternal } = require('../links');
 const { isSafeRelativePath, isCompatible, isAllowedNetworkHost } = require('./manifest');
-const { scanPageScript, validateCss } = require('./security');
 const {
   registerWorld,
   prepareWorld,
@@ -444,6 +443,7 @@ function totalCssBytes(entry) {
 
 async function reapplyCss(entry) {
   await removeCss(entry);
+  if (!hasPermission(entry, 'page:css')) return;
   const wc = ctx.view?.webContents;
   if (!hasCommittedPage(wc)) return;
   for (const css of entry.cssBlocks) {
@@ -465,6 +465,15 @@ async function reapplyCss(entry) {
   }
 }
 
+function effectivePermissions(entry) {
+  if (Array.isArray(entry?.record?.permissions)) return entry.record.permissions;
+  return entry?.manifest?.permissions || [];
+}
+
+function hasPermission(entry, permission) {
+  return effectivePermissions(entry).includes(permission);
+}
+
 async function load(record) {
   if (!initialized) return false;
   if (unloadingPlugins.has(record.id)) await unloadingPlugins.get(record.id);
@@ -481,12 +490,6 @@ async function load(record) {
   }
   if (!isCompatible(manifest, require('electron').app.getVersion())) {
     if (onError) onError(record.id, `Нужен TikTok Octo ${manifest.minAppVersion} или новее`);
-    return false;
-  }
-
-  if (record.scan?.verdict === 'blocked') {
-    logger.warn('plugins', 'host.load refused blocked plugin', { id: record.id });
-    if (onError) onError(record.id, 'Проверка безопасности запретила запуск этого плагина');
     return false;
   }
 
@@ -738,7 +741,9 @@ function syncWatchTimer() {
 }
 
 async function pollWatchersFor(entry) {
-  if (!entry || !entry.active || !entry.watchers.size) return;
+  if (!entry || !entry.active || !entry.watchers.size || !hasPermission(entry, 'page:script')) {
+    return;
+  }
   const wc = ctx.view?.webContents;
   if (!hasCommittedPage(wc)) return;
   const specs = [...entry.watchers.entries()].map(([id, item]) => ({
@@ -968,7 +973,7 @@ function hostAllowed(host, allowed, allowDevHosts = false) {
 }
 
 async function handleNetwork(entry, payload) {
-  if (!entry.manifest.permissions.includes('network')) {
+  if (!hasPermission(entry, 'network')) {
     return hostForbidden('Нет разрешения network');
   }
   if (rateLimited(entry, 'networkCalls', 30, 60_000)) {
@@ -993,7 +998,14 @@ async function handleNetwork(entry, payload) {
     });
     return hostForbidden('Разрешён только https');
   }
-  if (!hostAllowed(url.hostname, entry.manifest.networkHosts, allowLocal)) {
+  const allowedHosts = entry.record?.networkHosts?.length
+    ? entry.record.networkHosts
+    : entry.manifest.networkHosts || [];
+  const isHostPermitted = (hostname) =>
+    allowedHosts.length
+      ? hostAllowed(hostname, allowedHosts, allowLocal)
+      : isAllowedNetworkHost(hostname, { allowDevHosts: allowLocal });
+  if (!isHostPermitted(url.hostname)) {
     logger.warn('plugin-net', 'blocked disallowed host', {
       id: entry.id,
       url: logger.sanitizeUrl(url.href),
@@ -1059,7 +1071,7 @@ async function handleNetwork(entry, payload) {
           });
           return hostForbidden('Редирект увёл на небезопасный протокол');
         }
-        if (!hostAllowed(nextUrl.hostname, entry.manifest.networkHosts, allowLocal)) {
+        if (!isHostPermitted(nextUrl.hostname)) {
           logger.warn('plugin-net', 'blocked redirect to disallowed host', {
             id: entry.id,
             url: logger.sanitizeUrl(nextUrl.href),
@@ -1082,7 +1094,7 @@ async function handleNetwork(entry, payload) {
       });
       return hostForbidden('Редирект увёл на небезопасный протокол');
     }
-    if (!hostAllowed(finalUrl.hostname, entry.manifest.networkHosts, allowLocal)) {
+    if (!isHostPermitted(finalUrl.hostname)) {
       logger.warn('plugin-net', 'blocked final response disallowed host', {
         id: entry.id,
         url: logger.sanitizeUrl(finalUrl.href),
@@ -1331,7 +1343,7 @@ async function handleApi(entry, method, payload) {
       return { ok: true };
 
     case 'shortcuts.add': {
-      if (!entry.manifest.permissions.includes('shortcuts')) {
+      if (!hasPermission(entry, 'shortcuts')) {
         return hostForbidden('Нет разрешения shortcuts');
       }
       const id = typeof payload?.id === 'string' ? payload.id : '';
@@ -1357,7 +1369,7 @@ async function handleApi(entry, method, payload) {
       return { ok: true };
 
     case 'navigate': {
-      if (!entry.manifest.permissions.includes('navigation')) {
+      if (!hasPermission(entry, 'navigation')) {
         return hostForbidden('Нет разрешения navigation');
       }
       const url = normalizeTikTokUrl(payload?.url);
@@ -1521,7 +1533,7 @@ async function handleApi(entry, method, payload) {
       return { ok: true, result: { ...entry.record.settings } };
 
     case 'page.css': {
-      if (!entry.manifest.permissions.includes('page:css')) {
+      if (!hasPermission(entry, 'page:css')) {
         return hostForbidden('Нет разрешения page:css');
       }
       if (rateLimited(entry, 'cssCalls', 30, 60_000)) {
@@ -1530,8 +1542,9 @@ async function handleApi(entry, method, payload) {
       const wc = await pageContents(entry);
       if (!wc) return hostForbidden('Страница ещё не готова');
       const css = typeof payload?.css === 'string' ? payload.css : '';
-      const validation = validateCss(css);
-      if (!validation.ok) return hostForbidden(validation.error);
+      if (css.length > LIMITS.cssBytes) {
+        return hostForbidden(`CSS больше ${Math.round(LIMITS.cssBytes / 1024)} КБ`);
+      }
       if (totalCssBytes(entry) + css.length > LIMITS.cssBytes * 2) {
         return hostForbidden('Слишком много CSS для одного плагина');
       }
@@ -1546,7 +1559,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.setCSS': {
-      if (!entry.manifest.permissions.includes('page:css')) {
+      if (!hasPermission(entry, 'page:css')) {
         return hostForbidden('Нет разрешения page:css');
       }
       if (rateLimited(entry, 'cssCalls', 60, 60_000)) {
@@ -1559,8 +1572,9 @@ async function handleApi(entry, method, payload) {
       }
       if (!(await pageContents(entry))) return hostForbidden('Страница ещё не готова');
       const css = typeof payload?.css === 'string' ? payload.css : '';
-      const validation = validateCss(css);
-      if (!validation.ok) return hostForbidden(validation.error);
+      if (css.length > LIMITS.cssBytes) {
+        return hostForbidden(`CSS больше ${Math.round(LIMITS.cssBytes / 1024)} КБ`);
+      }
       const prevLen = entry.namedCss.get(id)?.css.length || 0;
       if (totalCssBytes(entry) - prevLen + css.length > LIMITS.cssBytes * 2) {
         return hostForbidden('Слишком много CSS для одного плагина');
@@ -1570,7 +1584,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.removeCSS': {
-      if (!entry.manifest.permissions.includes('page:css')) {
+      if (!hasPermission(entry, 'page:css')) {
         return hostForbidden('Нет разрешения page:css');
       }
       const id = typeof payload?.id === 'string' ? payload.id : '';
@@ -1580,7 +1594,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.getMediaInfo': {
-      if (!entry.manifest.permissions.includes('page:script')) {
+      if (!hasPermission(entry, 'page:script')) {
         return hostForbidden('Нет разрешения page:script');
       }
       if (rateLimited(entry, 'pageCalls', 120, 60_000)) {
@@ -1654,7 +1668,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.watch': {
-      if (!entry.manifest.permissions.includes('page:script')) {
+      if (!hasPermission(entry, 'page:script')) {
         return hostForbidden('Нет разрешения page:script');
       }
       const id = typeof payload?.id === 'string' ? payload.id : '';
@@ -1698,7 +1712,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.unwatch': {
-      if (!entry.manifest.permissions.includes('page:script')) {
+      if (!hasPermission(entry, 'page:script')) {
         return hostForbidden('Нет разрешения page:script');
       }
       entry.watchers.delete(String(payload?.id || ''));
@@ -1707,7 +1721,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'page.run': {
-      if (!entry.manifest.permissions.includes('page:script')) {
+      if (!hasPermission(entry, 'page:script')) {
         return hostForbidden('Нет разрешения page:script');
       }
       if (rateLimited(entry, 'pageCalls', 120, 60_000)) {
@@ -1720,10 +1734,8 @@ async function handleApi(entry, method, payload) {
       }
       const code = typeof payload?.code === 'string' ? payload.code : '';
       if (!code.trim()) return hostForbidden('Пустой скрипт');
-      const scan = scanPageScript(code);
-      if (!scan.ok) {
-        const first = scan.findings.find((item) => item.severity === 'block');
-        return hostForbidden(first?.message || 'Скрипт не прошёл проверку');
+      if (code.length > LIMITS.pageScriptBytes) {
+        return hostForbidden('Скрипт для страницы слишком большой');
       }
       // Граница — CSP мира и замки в нём (page-world.js), а не только сканер:
       // без них код плагина на страницу не попадает.
@@ -1768,7 +1780,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'playback.status': {
-      if (!entry.manifest.permissions.includes('playback')) {
+      if (!hasPermission(entry, 'playback')) {
         return hostForbidden('Нет разрешения playback');
       }
       const info = await player.status();
@@ -1787,7 +1799,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'playback.playPause': {
-      if (!entry.manifest.permissions.includes('playback')) {
+      if (!hasPermission(entry, 'playback')) {
         return hostForbidden('Нет разрешения playback');
       }
       if (rateLimited(entry, 'systemCalls', 120, 60_000)) {
@@ -1798,7 +1810,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'playback.seek': {
-      if (!entry.manifest.permissions.includes('playback')) {
+      if (!hasPermission(entry, 'playback')) {
         return hostForbidden('Нет разрешения playback');
       }
       if (rateLimited(entry, 'systemCalls', 120, 60_000)) {
@@ -1813,7 +1825,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'playback.volume': {
-      if (!entry.manifest.permissions.includes('playback')) {
+      if (!hasPermission(entry, 'playback')) {
         return hostForbidden('Нет разрешения playback');
       }
       const value = Number(payload?.value);
@@ -1825,7 +1837,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'playback.speed': {
-      if (!entry.manifest.permissions.includes('playback')) {
+      if (!hasPermission(entry, 'playback')) {
         return hostForbidden('Нет разрешения playback');
       }
       const value = Number(payload?.value);
@@ -1838,7 +1850,7 @@ async function handleApi(entry, method, payload) {
 
     case 'feed.next':
     case 'feed.prev': {
-      if (!entry.manifest.permissions.includes('feed')) {
+      if (!hasPermission(entry, 'feed')) {
         return hostForbidden('Нет разрешения feed');
       }
       if (rateLimited(entry, 'systemCalls', 120, 60_000)) {
@@ -1849,7 +1861,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'downloads.add': {
-      if (!entry.manifest.permissions.includes('downloads')) {
+      if (!hasPermission(entry, 'downloads')) {
         return hostForbidden('Нет разрешения downloads');
       }
       const raw = typeof payload?.url === 'string' ? payload.url.trim() : '';
@@ -1885,7 +1897,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'overlay.show': {
-      if (!entry.manifest.permissions.includes('overlay')) {
+      if (!hasPermission(entry, 'overlay')) {
         return hostForbidden('Нет разрешения overlay');
       }
       if (rateLimited(entry, 'systemCalls', 60, 60_000)) {
@@ -1931,7 +1943,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'overlay.hide': {
-      if (!entry.manifest.permissions.includes('overlay')) {
+      if (!hasPermission(entry, 'overlay')) {
         return hostForbidden('Нет разрешения overlay');
       }
       const id = String(payload?.id || '');
@@ -1948,7 +1960,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'i18n.get': {
-      if (!entry.manifest.permissions.includes('i18n')) {
+      if (!hasPermission(entry, 'i18n')) {
         return hostForbidden('Нет разрешения i18n');
       }
       const language = i18n.currentLanguage();
@@ -1959,7 +1971,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'clipboard.write': {
-      if (!entry.manifest.permissions.includes('clipboard')) {
+      if (!hasPermission(entry, 'clipboard')) {
         return hostForbidden('Нет разрешения clipboard');
       }
       if (rateLimited(entry, 'systemCalls', 30, 60_000)) {
@@ -1972,7 +1984,7 @@ async function handleApi(entry, method, payload) {
     }
 
     case 'os.notify': {
-      if (!entry.manifest.permissions.includes('os:notify')) {
+      if (!hasPermission(entry, 'os:notify')) {
         return hostForbidden('Нет разрешения os:notify');
       }
       if (rateLimited(entry, 'systemCalls', 10, 60_000)) {
@@ -2005,7 +2017,7 @@ async function handleApi(entry, method, payload) {
       return handleNetwork(entry, payload);
 
     case 'openExternal': {
-      if (!entry.manifest.permissions.includes('links')) {
+      if (!hasPermission(entry, 'links')) {
         return hostForbidden('Нет разрешения links');
       }
       const raw = typeof payload?.url === 'string' ? payload.url : '';
@@ -2033,6 +2045,28 @@ function updateSettings(record) {
   if (!entry) return;
   entry.record.settings = { ...(record.settings || {}) };
   send(entry, 'settings-changed', { settings: { ...entry.record.settings } });
+}
+
+async function updatePermissions(record) {
+  const entry = hostWindows.get(record.id);
+  if (!entry) return;
+  const hadCss = hasPermission(entry, 'page:css');
+  const hadScript = hasPermission(entry, 'page:script');
+  entry.record.permissions = [...(record.permissions || [])];
+  entry.record.permissionOverrides = { ...(record.permissionOverrides || {}) };
+  send(entry, 'permissions-changed', { permissions: [...entry.record.permissions] });
+  const nowCss = hasPermission(entry, 'page:css');
+  const nowScript = hasPermission(entry, 'page:script');
+  if (hadCss && !nowCss) {
+    await removeCss(entry);
+  } else if (!hadCss && nowCss) {
+    await reapplyCss(entry);
+  }
+  if (hadScript && !nowScript) {
+    entry.watchers.clear();
+    syncWatchTimer();
+  }
+  notifyChange();
 }
 
 function updateSecrets(id, secrets) {
@@ -2076,7 +2110,7 @@ function onPlaybackChange() {
   const sig = JSON.stringify(snapshot);
   for (const entry of hostWindows.values()) {
     if (!entry.active) continue;
-    if (!entry.manifest.permissions.includes('playback')) continue;
+    if (!hasPermission(entry, 'playback')) continue;
     if (entry.lastPlaybackSig === sig) continue;
     entry.lastPlaybackSig = sig;
     send(entry, 'playback-changed', snapshot);
@@ -2125,7 +2159,7 @@ function runCommand(commandId, payload) {
 
 function handleShortcut(input) {
   for (const entry of hostWindows.values()) {
-    if (!entry.active) continue;
+    if (!entry.active || !hasPermission(entry, 'shortcuts')) continue;
     for (const shortcut of entry.shortcuts.values()) {
       if (!matchesInput(shortcut.parsed, input)) continue;
       send(entry, 'shortcut', { id: shortcut.id });
@@ -2216,7 +2250,7 @@ function init({ onChange: changeHandler, onError: errorHandler } = {}) {
         name: entry.manifest.name,
         version: entry.manifest.version,
         author: entry.manifest.author,
-        permissions: entry.manifest.permissions,
+        permissions: effectivePermissions(entry),
       },
       app: {
         version: require('electron').app.getVersion(),
@@ -2280,6 +2314,7 @@ module.exports = {
   contextMenuItems,
   getLogs,
   updateSettings,
+  updatePermissions,
   updateSecrets,
   summaryRows,
   getHost,

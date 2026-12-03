@@ -200,48 +200,6 @@
 
             <div class="settings">
               <div class="settings-group">
-                <h3>Безопасность</h3>
-                <label class="setting-row">
-                  <span>
-                    <strong id="labelAllowUnsigned">Разрешать неподписанные плагины</strong>
-                    <small
-                      >Подписанные плагины помечаются как проверенные. Неподписанные ставятся только
-                      после подтверждения.</small
-                    >
-                  </span>
-                  <span
-                    class="switch"
-                    id="switchAllowUnsigned"
-                    role="switch"
-                    tabindex="0"
-                    aria-checked="false"
-                    aria-labelledby="labelAllowUnsigned"
-                  ></span>
-                </label>
-                <label class="setting-row" id="rowRequireSignatures" hidden>
-                  <span>
-                    <strong id="labelRequireSignatures">Только подписанные плагины</strong>
-                    <small
-                      >Строгий режим: установка и обновление плагинов без действительной подписи
-                      запрещены.</small
-                    >
-                  </span>
-                  <span
-                    class="switch"
-                    id="switchRequireSignatures"
-                    role="switch"
-                    tabindex="0"
-                    aria-checked="false"
-                    aria-labelledby="labelRequireSignatures"
-                  ></span>
-                </label>
-                <p class="hint">
-                  Даже в мягком режиме статическая проверка блокирует Node, eval, прямой сетевой
-                  доступ, cookie, нативные бинарники и обфускацию.
-                </p>
-              </div>
-
-              <div class="settings-group">
                 <h3>Файлы</h3>
                 <div class="path-row">
                   <code id="pluginDir"></code>

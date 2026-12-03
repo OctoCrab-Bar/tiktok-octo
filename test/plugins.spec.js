@@ -112,9 +112,14 @@ test('плагин, команды, панель и менеджер', async () 
     await page.locator('#panelPlugins [data-plugin-toggle]').click();
     await expect(page.locator('#panelPluginActions .panel-row')).toHaveCount(1);
 
-    // Быстрое меню показывает только активные плагины и их действия.
+    // Быстрое меню — узкая боковая панель справа без сдвига полосы и ленты.
     await page.click('#btnPluginsActive');
+    await expect(page.locator('#popover')).toHaveClass(/is-plugins-drawer/);
     await expect(page.locator('#pluginsPopover')).toBeVisible();
+    const drawerBox = await page.locator('#pluginsPopover').boundingBox();
+    const chromeBox = await page.locator('#chrome').boundingBox();
+    expect(drawerBox?.width).toBeLessThanOrEqual(360);
+    expect(chromeBox?.height).toBeLessThanOrEqual(60);
     await expect(page.locator('#pluginsPopoverList')).toContainText('Hello octo');
     const quickRow = page
       .locator('#pluginsPopoverList .active-plugin-action')
@@ -122,19 +127,26 @@ test('плагин, команды, панель и менеджер', async () 
     await expect(quickRow).toBeVisible();
     await quickRow.click();
     await expect(page.locator('#pageTitle')).toContainText('Hello octo: Видео на странице: 0');
+
+    // Тумблер в быстрой панели выключает и включает плагин без перехода в менеджер.
+    const quickSwitch = page.locator('[data-quick-plugin-toggle="app.octo.hello"]');
+    await expect(quickSwitch).toHaveAttribute('aria-checked', 'true');
+    await quickSwitch.click();
+    await expect(quickSwitch).toHaveAttribute('aria-checked', 'false');
+    await expect(quickRow).toHaveCount(0);
+    await quickSwitch.click();
+    await expect(quickSwitch).toHaveAttribute('aria-checked', 'true');
+    await expect(quickRow).toBeVisible();
+
     await page.click('#btnPluginsPopoverClose');
     await expect(page.locator('#popover')).toBeHidden();
 
-    // Менеджер плагинов открывается оверлеем, как меню функций.
+    // Менеджер плагинов открывается оверлеем сразу на списке установленных.
     await page.evaluate(() => window.octo.cmd('plugins'));
     const manager = page.locator('#pluginsPanel');
     await expect(manager).toBeVisible();
 
-    // Каталог заменён ссылкой на Telegram-канал, кнопка уводит в него.
-    await expect(manager.locator('[data-page="catalog"]')).toBeVisible();
-    await expect(manager.locator('#telegramPanel')).toContainText('t.me/octo_plugins');
-    await expect(manager.locator('#catalogList')).toHaveCount(0);
-
+    // Кнопка Telegram-канала в шапке открывает t.me/octo_plugins.
     await app.evaluate(({ shell }) => {
       global.__openedUrls = [];
       shell.openExternal = async (url) => {
@@ -146,25 +158,16 @@ test('плагин, команды, панель и менеджер', async () 
       .poll(() => app.evaluate(() => global.__openedUrls))
       .toEqual(['https://t.me/octo_plugins']);
 
-    await manager.locator('[data-tab="installed"]').click();
     await expect(manager.locator('#installedList')).toContainText('Hello octo');
-    await expect(manager.locator('#installedList')).toContainText('Скрипты на странице');
-    await expect(manager.locator('#installedList')).toContainText('замечаний нет');
-    await expect(manager.locator('#installedList .plugin-logs')).toContainText('активирован');
-    await expect(manager.locator('#installedList')).toContainText('Хранилище:');
-    await expect(manager.locator('#installedList')).toContainText('Команды: 1 из 64');
+    await expect(manager.locator('#pluginDetail')).toContainText('Скрипты на странице');
+    await expect(manager.locator('#pluginDetail')).toContainText('Хранилище:');
+    await expect(manager.locator('#pluginDetail')).toContainText('Команды: 1 из 64');
 
-    await manager.locator('[data-tab="settings"]').click();
-    // Пока в trusted-keys нет публичных ключей, строгий режим подписей скрыт и не включается.
-    await expect(manager.locator('#rowRequireSignatures')).toBeHidden();
-    await manager.evaluate(() =>
-      window.octoPlugins.action('setSettings', { patch: { requireSignatures: true } }),
-    );
-    await expect(manager.locator('#switchRequireSignatures')).toHaveAttribute(
-      'aria-checked',
-      'false',
-    );
-    await expect(manager.locator('#rowRequireSignatures')).toBeHidden();
+    await manager.locator('[data-detail-tab="logs"]').click();
+    await expect(manager.locator('#pluginDetail .plugin-logs')).toContainText('активирован');
+
+    await expect(manager.locator('#rowRequireSignatures')).toHaveCount(0);
+    await expect(manager.locator('#switchAllowUnsigned')).toHaveCount(0);
 
     await page.evaluate(() => {
       window.octoPlugins.action('close').catch(() => {});
@@ -229,7 +232,7 @@ test('плагин, команды, панель и менеджер', async () 
   }
 });
 
-test('обновление файлом показывает смену издателя, новые права и хосты', async () => {
+test('обновление файлом показывает новые права и хосты и сохраняет данные', async () => {
   test.setTimeout(60_000);
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-plugin-update-'));
   const pack = (version, author, extra = {}) => {
@@ -324,25 +327,16 @@ test('обновление файлом показывает смену изда
     expect(await install(v1, ['Установить'])).toMatchObject({ ok: true });
     expect(savedVersion()).toBe('1.0.0');
 
-    // Чужой автор: сначала отдельное предупреждение, «Отмена» оставляет 1.0.0.
+    // Короткий диалог обновления от любого автора: показывает новые права и хосты без блокировок.
     capturedDialogs.length = 0;
-    expect(await install(v2, ['Отмена'])).toMatchObject({ cancelled: true });
-    expect(capturedDialogs).toHaveLength(1);
-    expect(capturedDialogs[0].eyebrow).toBe('Другой издатель');
-    expect(capturedDialogs[0].body).toContain('«mallory»');
-    expect(capturedDialogs[0].body).toContain('не передадутся');
-    expect(savedVersion()).toBe('1.0.0');
-
-    // Согласие: второй диалог показывает новые права и хосты, данные не переходят.
-    capturedDialogs.length = 0;
-    expect(await install(v2, ['Продолжить без данных', 'Обновить'])).toMatchObject({ ok: true });
+    expect(await install(v2, ['Обновить'])).toMatchObject({ ok: true });
     expect(savedVersion()).toBe('1.1.0');
-    expect(capturedDialogs).toHaveLength(2);
-    expect(capturedDialogs[1].body).toContain('Обновление с версии 1.0.0 до 1.1.0.');
-    expect(capturedDialogs[1].body).toContain('Издатель сменился');
-    expect(capturedDialogs[1].body).toContain('Новые разрешения');
-    expect(capturedDialogs[1].body).toContain('Новые сетевые хосты');
-    expect(capturedDialogs[1].body).toContain('api.example.com');
+    expect(capturedDialogs).toHaveLength(1);
+    expect(capturedDialogs[0].body).toContain('Обновление с версии 1.0.0 до 1.1.0.');
+    expect(capturedDialogs[0].body).toContain('Новые разрешения');
+    expect(capturedDialogs[0].body).toContain('Новые сетевые хосты');
+    expect(capturedDialogs[0].body).toContain('api.example.com');
+    expect(capturedDialogs[0].body).not.toContain('Проверка безопасности');
 
     // Просмотр кода плагина доступен прямо в диалоге установки/обновления.
     const v3 = pack('1.2.0', 'mallory');
@@ -580,6 +574,8 @@ octo.onPageReady(async ({ url }) => {
 
     await third.page.click('#btnPluginsActive');
     await expect(third.page.locator('#pluginsPopover')).toBeVisible();
+    await expect(third.page.locator('#pluginsPopoverList .plugins-safe-banner')).toHaveCount(1);
+    await expect(third.page.locator('[data-safe-mode-exit]')).toBeVisible();
     await expect(third.page.locator('#pluginsPopoverList')).toContainText(
       'Безопасный режим: плагины и свой код отключены',
     );
@@ -588,6 +584,193 @@ octo.onPageReady(async ({ url }) => {
     if (app) await app.close();
     server.closeAllConnections?.();
     server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('плагин ставится без сканера и позволяет включать и отключать все разрешения в карточке', async () => {
+  test.setTimeout(90_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-plugin-perms-'));
+  const pkgFile = path.join(userData, 'flexible.octoplugin');
+  fs.writeFileSync(
+    pkgFile,
+    createZip(
+      new Map([
+        [
+          'plugin.json',
+          JSON.stringify({
+            id: 'app.octo.flexible',
+            name: 'Flexible plugin',
+            version: '1.0.0',
+            apiVersion: 1,
+            minAppVersion: '0.5.0',
+            description: 'Проверка установки без сканера и управления разрешениями',
+            author: { name: 'octo' },
+            license: 'MIT',
+            main: 'index.js',
+            permissions: ['page:css', 'page:script'],
+          }),
+        ],
+        [
+          'index.js',
+          `'use strict';
+octo.onActivate(async () => {
+  // Конструкции, которые раньше резал сканер (atob, innerHTML, img, незаявленный clipboard):
+  const label = atob('Y2xpcC1vaw==');
+  await octo.page.setCSS('flex-css', 'body { border-top: 4px solid rgb(10, 20, 30); }');
+  await octo.commands.add({
+    id: 'run-script',
+    title: 'Run page script',
+    run: async () => {
+      try {
+        const res = await octo.page.run(\`
+          const box = document.createElement('div');
+          box.id = 'flex-box';
+          box.innerHTML = '<span>' + ${JSON.stringify('html-ok')} + '</span>';
+          const img = document.createElement('img');
+          img.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+          box.append(img);
+          document.body.append(box);
+          return box.querySelector('span')?.textContent || '';
+        \`);
+        octo.notify('script:' + res);
+      } catch (err) {
+        octo.notify('script-err:' + err.message);
+      }
+    },
+  });
+  await octo.commands.add({
+    id: 'write-clip',
+    title: 'Write clipboard',
+    run: async () => {
+      try {
+        await octo.clipboard.write(label);
+        octo.notify('clip:ok');
+      } catch (err) {
+        octo.notify('clip-err:' + err.message);
+      }
+    },
+  });
+});
+`,
+        ],
+      ]),
+    ),
+  );
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'полоса заголовка',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === 'about:blank',
+      'страница сайта',
+    );
+    await page.waitForLoadState('load');
+    await expect(page.locator('#titlebar')).toBeVisible();
+
+    await app.evaluate(({ dialog }, file) => {
+      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+    }, pkgFile);
+    const installPending = page.evaluate(() => window.octoPlugins.action('installFile'));
+    await expect(page.locator('#appDialog')).toBeVisible();
+    await page.locator('#appDialogActions button', { hasText: 'Установить' }).click();
+    await expect(page.locator('#appDialog')).toBeHidden();
+    expect(await installPending).toMatchObject({ ok: true });
+
+    await expect
+      .poll(() => site.evaluate(() => getComputedStyle(document.body).borderTopColor))
+      .toBe('rgb(10, 20, 30)');
+
+    // Открываем менеджер: плагин уже выбран слева, открываем вкладку «Разрешения».
+    await page.evaluate(() => window.octo.cmd('plugins'));
+    const manager = page.locator('#pluginsPanel');
+    await expect(manager).toBeVisible();
+
+    const listRow = manager.locator('.plugin-row').filter({ hasText: 'Flexible plugin' });
+    await expect(listRow).toHaveCount(1);
+    const listRowBox = await listRow.boundingBox();
+    expect(listRowBox?.height).toBeLessThan(72);
+    await listRow.locator('.plugin-row-btn').click();
+
+    await manager.locator('[data-detail-tab="permissions"]').click();
+    const detail = manager.locator('#pluginDetail');
+    const permSwitch = (perm) => detail.locator(`[data-perm-toggle][data-perm="${perm}"]`);
+    await expect(detail.locator('[data-perm-toggle]')).toHaveCount(13);
+    const firstRowBox = await detail.locator('.permission-toggle-row').first().boundingBox();
+    expect(firstRowBox?.height).toBeLessThan(110);
+    await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'true');
+    await expect(permSwitch('page:script')).toHaveAttribute('aria-checked', 'true');
+    await expect(permSwitch('clipboard')).toHaveAttribute('aria-checked', 'false');
+
+    // 1. Отключаем page:css — стиль пропадает со страницы сразу; включаем обратно — возвращается.
+    await permSwitch('page:css').click();
+    await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'false');
+    await expect
+      .poll(() => site.evaluate(() => getComputedStyle(document.body).borderTopColor))
+      .not.toBe('rgb(10, 20, 30)');
+    await permSwitch('page:css').click();
+    await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'true');
+    await expect
+      .poll(() => site.evaluate(() => getComputedStyle(document.body).borderTopColor))
+      .toBe('rgb(10, 20, 30)');
+
+    // 2. Отключаем page:script — page.run запрещён; включаем — работает даже с innerHTML.
+    await permSwitch('page:script').click();
+    await expect(permSwitch('page:script')).toHaveAttribute('aria-checked', 'false');
+    await page.evaluate(() => window.octo.cmd('plugin:app.octo.flexible:run-script'));
+    await expect(page.locator('#pageTitle')).toContainText('script-err:Нет разрешения page:script');
+
+    await permSwitch('page:script').click();
+    await expect(permSwitch('page:script')).toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => window.octo.cmd('plugin:app.octo.flexible:run-script'));
+    await expect(page.locator('#pageTitle')).toContainText('script:html-ok');
+
+    // 3. Незаявленный в манифесте clipboard: выключен -> ошибка, включаем -> записывает в буфер.
+    await page.evaluate(() => window.octo.cmd('plugin:app.octo.flexible:write-clip'));
+    await expect(page.locator('#pageTitle')).toContainText('clip-err:Нет разрешения clipboard');
+
+    await permSwitch('clipboard').click();
+    await expect(permSwitch('clipboard')).toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => window.octo.cmd('plugin:app.octo.flexible:write-clip'));
+    await expect(page.locator('#pageTitle')).toContainText('clip:ok');
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('clip-ok');
+
+    // Проверяем сохранение переопределений в plugins-state.json.
+    const savedBeforeReset = JSON.parse(
+      fs.readFileSync(path.join(userData, 'plugins-state.json'), 'utf8'),
+    );
+    expect(savedBeforeReset.plugins['app.octo.flexible'].permissions).toContain('clipboard');
+    expect(savedBeforeReset.plugins['app.octo.flexible'].permissionOverrides.clipboard).toBe(true);
+
+    // 4. Сброс по умолчанию возвращает права к манифесту.
+    await detail.locator('[data-act="resetPermissions"]').click();
+    await expect(permSwitch('clipboard')).toHaveAttribute('aria-checked', 'false');
+    await expect(detail.locator('[data-act="resetPermissions"]')).toHaveCount(0);
+    const savedAfterReset = JSON.parse(
+      fs.readFileSync(path.join(userData, 'plugins-state.json'), 'utf8'),
+    );
+    expect(savedAfterReset.plugins['app.octo.flexible'].permissions).toEqual([
+      'page:css',
+      'page:script',
+    ]);
+    expect(savedAfterReset.plugins['app.octo.flexible'].permissionOverrides).toEqual({});
+  } finally {
+    if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });

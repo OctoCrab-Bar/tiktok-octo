@@ -12,6 +12,7 @@ const logger = require('./logger');
 const {
   TITLEBAR_H,
   MAX_CHROME_H,
+  PLUGINS_DRAWER_W,
   PANEL_W,
   SIDENAV_W,
   SIDENAV_COLLAPSED_W,
@@ -351,11 +352,36 @@ function sideNavWidth() {
   return Math.round(css * (ctx.uiScale || 1));
 }
 
+/** Фактическая ширина правой быстрой панели плагинов в DIP. */
+function pluginsDrawerWidth() {
+  if (
+    ctx.popover !== 'plugins' ||
+    ctx.htmlFullscreen ||
+    ctx.ambient ||
+    ctx.pipActive ||
+    ctx.barOnly ||
+    ctx.offline ||
+    ctx.welcome.open ||
+    ctx.paletteOpen ||
+    ctx.panelOpen ||
+    ctx.pluginsOpen ||
+    ctx.pluginDialogOpen ||
+    ctx.appDialogOpen
+  ) {
+    return 0;
+  }
+  const winWidth = ctx.win && !ctx.win.isDestroyed() ? ctx.win.getContentSize()[0] : 1280;
+  return Math.min(
+    Math.round(PLUGINS_DRAWER_W * (ctx.uiScale || 1)),
+    Math.max(0, Math.round(winWidth * 0.45)),
+  );
+}
+
 /** Ширина, доступная сайту и док-панели чата. */
 function contentWidth() {
   if (!ctx.win || ctx.win.isDestroyed()) return 0;
   const [width] = ctx.win.getContentSize();
-  return Math.max(0, width - sideNavWidth());
+  return Math.max(0, width - sideNavWidth() - pluginsDrawerWidth());
 }
 
 /**
@@ -424,7 +450,8 @@ function layout() {
     const [width, height] = ctx.win.getContentSize();
     const top = ctx.htmlFullscreen || ctx.ambient ? 0 : ctx.chromeHeight;
     const sideW = sideNavWidth();
-    const available = Math.max(0, width - sideW);
+    const rightW = pluginsDrawerWidth();
+    const available = Math.max(0, width - sideW - rightW);
 
     // Чат виден только в обычном окне; в PiP, полном экране и оверлеях он спрятан.
     const chat = ctx.chatView;
@@ -652,18 +679,22 @@ function setPluginsOpen(open) {
  * из меню/трея закрывали его так же, как настройки.
  */
 function setPopover(id, { toggle = true } = {}) {
+  const prev = ctx.popover;
   let next = id === 'stickers' || id === 'plugins' ? id : null;
   // Повторный клик по той же кнопке закрывает меню, а команда «добавить»
   // должна только открыть его, даже если оно уже открыто.
-  if (toggle && next && next === ctx.popover) next = null;
-  if (next === ctx.popover) return;
+  if (toggle && next && next === prev) next = null;
+  if (next === prev) return;
   ctx.popover = next;
+  logger.info('ui', 'popover toggle', { popover: next });
 
+  let needLayout = prev === 'plugins' || next === 'plugins';
   if (next && (ctx.panelOpen || ctx.pluginsOpen)) {
     ctx.panelOpen = false;
     ctx.pluginsOpen = false;
-    layoutSoon();
+    needLayout = true;
   }
+  if (needLayout) layoutSoon();
 
   pushState();
 }

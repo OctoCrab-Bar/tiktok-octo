@@ -32,6 +32,7 @@ if (!init || !init.ok) {
 }
 
 let settings = { ...(init.settings || {}) };
+let permissions = [...(init.plugin.permissions || [])];
 let activated = false;
 const activateHandlers = [];
 const deactivateHandlers = [];
@@ -208,6 +209,9 @@ ipcRenderer.on('octo:plugin-event', (_event, message) => {
     case 'settings-changed':
       settings = { ...(message.settings || {}) };
       runAll(settingsHandlers, { ...settings });
+      break;
+    case 'permissions-changed':
+      permissions = Array.isArray(message.permissions) ? [...message.permissions] : [];
       break;
     case 'setting-action':
       runAll(settingActionHandlers, String(message.key || ''));
@@ -508,7 +512,7 @@ const api = {
       return call('playback.speed', { value: Number(value) });
     },
     onChange(callback) {
-      if (!(init.plugin.permissions || []).includes('playback')) {
+      if (!permissions.includes('playback')) {
         throw new Error('Нет разрешения playback');
       }
       return register(playbackHandlers, callback);

@@ -7,7 +7,6 @@ const {
   compareVersions,
   isSafeRelativePath,
 } = require('../src/main/plugins/manifest');
-const { scanFiles } = require('../src/main/plugins/security');
 const { createZip } = require('../src/main/plugins/zip');
 const {
   sha256,
@@ -187,21 +186,6 @@ function main() {
     process.exit(1);
   }
 
-  const report = scanFiles(files, manifest);
-  if (report.verdict === 'blocked') {
-    console.error('Статическая проверка запретила публикацию:');
-    for (const finding of report.findings.filter((item) => item.severity === 'block')) {
-      console.error(`  • ${finding.file}:${finding.line} — ${finding.message}`);
-    }
-    process.exit(1);
-  }
-  if (report.verdict === 'review') {
-    console.warn('Предупреждения статической проверки:');
-    for (const finding of report.findings.filter((item) => item.severity === 'warn')) {
-      console.warn(`  • ${finding.file}:${finding.line} — ${finding.message}`);
-    }
-  }
-
   const keySource = args.key || process.env.OCTO_PLUGIN_SIGNING_KEY || '';
   let signature = '';
   let privateKey = '';
@@ -273,7 +257,6 @@ function main() {
         'как неподписанный. Добавьте публичный ключ: node scripts/plugin-keygen.js --trust',
     );
   }
-  if (report.verdict === 'review') console.log(`Предупреждений проверки: ${report.warnings}`);
   console.log('\nЗапись для registry.json:\n');
   console.log(JSON.stringify(release, null, 2));
   if (args.registry) console.log(`\nКаталог обновлён: ${path.resolve(args.registry)}`);

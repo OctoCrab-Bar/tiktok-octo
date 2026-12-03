@@ -8,45 +8,30 @@ const { PROTOCOL } = require('./constants');
  * Изолированный мир страницы, где выполняются скрипты плагинов
  * (octo.page.run, getMediaInfo, watch).
  *
- * Статическая проверка scanPageScript ловит только очевидное: `const f = fetch`
- * или `[].constructor.constructor` она не видит. Поэтому граница проводится в
- * самом Chromium:
+ * Граница проводится в самом Chromium:
  *
- *  1. Миру выдаётся своя строгая CSP через webFrame.setIsolatedWorldInfo
+ *  1. Миру выдаётся своя CSP через webFrame.setIsolatedWorldInfo
  *     (это умеет только preload страницы, см. region-preload.js). Она
- *     запрещает fetch/XHR/WebSocket/sendBeacon/EventSource, картинки, шрифты,
- *     скрипты и import() с чужих адресов, а без 'unsafe-eval' — eval, Function
- *     и constructor.constructor.
+ *     запрещает fetch/XHR/WebSocket/sendBeacon/EventSource и import() с чужих
+ *     адресов, а без 'unsafe-eval' — eval, Function и constructor.constructor.
+ *     Картинки, медиа и шрифты разрешены с origin страницы ('self'), data: и blob:.
  *  2. Перед первым скриптом в документе в мир ставятся замки
- *     (hardenPageWorld): cookie и хранилища сайта, парсеры HTML, iframe/object/
- *     script/base/meta, window.open. Это прототипы именно этого мира: сайт и
- *     другие плагины их не видят.
+ *     (hardenPageWorld): cookie и хранилища сайта, iframe/object/script/base/
+ *     meta/link, window.open и атрибуты on*. DOM, innerHTML и стили свободны.
  *  3. Признак готовности мира ставится только если CSP действительно
  *     работает (проба fetch('data:') отклонена), а обёртка page.run
- *     (wrapPageRun) проверяет его в том же вызове. Если политика не применилась (preload не ответил),
- *     скрипт плагина не выполняется вовсе.
- *
- * CSP выдаётся до первого кода в мире: preload берёт список миров при каждой
- * загрузке документа (octo:plugin-worlds), а для мира, появившегося позже,
- * main просит об этом отдельно и ждёт ответа (prepareWorld). Порядок важен:
- * fetch и картинки Chromium проверяет в момент запроса, а запрет eval V8
- * фиксирует при создании контекста мира.
- *
- * Чего это не закрывает (честно описано в docs/plugins/README.md): загрузки,
- * которые Chromium приписывает самой странице — url() в стилях, <audio>/<video>,
- * переход уже существующих фреймов, — подчиняются CSP сайта, а не нашей.
+ *     (wrapPageRun) проверяет его в том же вызове. Если политика не применилась
+ *     (preload не ответил), скрипт плагина не выполняется вовсе.
  */
 
 const PAGE_WORLD_CSP = [
   "default-src 'none'",
   // Без 'unsafe-eval': eval, Function и [].constructor.constructor падают.
   "script-src 'none'",
-  // Стили, которые скрипт вешает на элементы, и безопасный <style> оставляем: их
-  // используют плагины, а внешние адреса в CSS и <link> режутся замками в мире.
   "style-src 'unsafe-inline'",
-  'img-src data: blob:',
-  'media-src data: blob:',
-  'font-src data:',
+  "img-src 'self' data: blob:",
+  "media-src 'self' data: blob:",
+  "font-src 'self' data: blob:",
   "object-src 'none'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -63,7 +48,7 @@ const STARTUP_ACK_TIMEOUT_MS = 8000;
  * переименует свойство, остальные всё равно встанут.
  */
 function hardenPageWorld() {
-  const { Document, Element, Attr, Node } = window;
+  const { Document, Element, Attr } = window;
   const apply = Reflect.apply;
   const define = Object.defineProperty;
   const describe = Object.getOwnPropertyDescriptor;
@@ -123,90 +108,6 @@ function hardenPageWorld() {
       return false;
     }
   };
-  const isStyleElement = (node) => {
-    try {
-      return Boolean(node) && lower(node.localName) === 'style';
-    } catch {
-      return false;
-    }
-  };
-  const isStyleAttr = (attr) => {
-    try {
-      return Boolean(attr) && lower(attr.name).split(':').pop() === 'style';
-    } catch {
-      return false;
-    }
-  };
-  const nodeText = (node) => {
-    if (node == null) return '';
-    if (typeof node === 'string') return node;
-    return typeof node.textContent === 'string' ? node.textContent : '';
-  };
-  const decodeCss = (text) =>
-    String(text)
-      .replace(/\/\*[\s\S]*?\*\//g, ' ')
-      .replace(
-        /\\(?:([0-9a-fA-F]{1,6})(?:\r\n|[ \t\n\r\f])?|(\r\n|[\n\r\f])|([\s\S]))/g,
-        (_m, hex, newline, ch) => {
-          if (hex) {
-            const code = parseInt(hex, 16);
-            return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
-              ? String.fromCodePoint(code)
-              : '\uFFFD';
-          }
-          return newline ? '' : ch;
-        },
-      );
-  const isRemoteCssUrl = (raw) => {
-    const val = String(raw || '')
-      .replace(/[\t\n\r]/g, '')
-      .replace(/^[\u0000-\u0020]+/, '')
-      .replace(/\\/g, '/');
-    if (val.startsWith('//')) return true;
-    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(val);
-    return Boolean(scheme) && !['data', 'blob'].includes(scheme[1].toLowerCase());
-  };
-  const checkCssSafe = (rawText) => {
-    if (rawText == null) return;
-    const raw = String(rawText);
-    const decoded = decodeCss(raw);
-    for (const candidate of [raw, decoded]) {
-      if (/@import\b/i.test(candidate)) fail('@import в стилях');
-      if (/\bexpression\s*\(/i.test(candidate)) fail('expression() в стилях');
-      if (/\bbehavior\s*:/i.test(candidate)) fail('behavior: в стилях');
-      if (/javascript\s*:/i.test(candidate)) fail('javascript: в стилях');
-      const urlRe = /(?:^|[^\w-])(?:url|src)\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))/gi;
-      let match;
-      while ((match = urlRe.exec(candidate)) !== null) {
-        if (isRemoteCssUrl(match[1] ?? match[2] ?? match[3] ?? '')) {
-          fail('Внешние url() в стилях');
-        }
-      }
-      const setRe = /(?:-webkit-)?image-set\s*\(/gi;
-      while ((match = setRe.exec(candidate)) !== null) {
-        let depth = 1;
-        let end = setRe.lastIndex;
-        while (end < candidate.length && depth > 0) {
-          if (candidate[end] === '(') depth += 1;
-          else if (candidate[end] === ')') depth -= 1;
-          end += 1;
-        }
-        const body = candidate.slice(setRe.lastIndex, end);
-        const strRe = /"([^"]*)"|'([^']*)'/g;
-        let item;
-        while ((item = strRe.exec(body)) !== null) {
-          if (isRemoteCssUrl(item[1] ?? item[2] ?? '')) fail('Внешние image-set() в стилях');
-        }
-      }
-    }
-  };
-  const combinedStyleText = (parent, targetNode, replacement) => {
-    let text = '';
-    for (const child of parent.childNodes) {
-      text += child === targetNode ? replacement : nodeText(child);
-    }
-    return text;
-  };
   for (const ctor of ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement']) {
     const proto = window[ctor]?.prototype;
     lock(proto, 'contentWindow', { get: () => null });
@@ -245,7 +146,7 @@ function hardenPageWorld() {
     },
   });
 
-  // Атрибуты: обработчики on*, внешние адреса в style и атрибуты фреймов/скриптов/base/meta/link.
+  // Атрибуты: обработчики on* и атрибуты фреймов/скриптов/base/meta/link.
   const riskyAttr = (element, name) => {
     const attr = lower(name).split(':').pop();
     return attr.startsWith('on') || (isFrameLike(element) && attr !== 'class' && attr !== 'id');
@@ -259,10 +160,6 @@ function hardenPageWorld() {
         const nameIndex = key === 'setAttributeNS' ? 1 : 0;
         const attrName = String(args[nameIndex]);
         if (riskyAttr(this, attrName)) fail(`Атрибут ${lower(attrName)}`);
-        const attr = lower(attrName).split(':').pop();
-        if (attr === 'style' && key !== 'toggleAttribute') {
-          checkCssSafe(key === 'setAttributeNS' ? args[2] : args[1]);
-        }
         const nextArgs = args.slice();
         nextArgs[nameIndex] = attrName;
         if (key === 'setAttributeNS' && nextArgs[0] !== null && nextArgs[0] !== undefined) {
@@ -283,7 +180,6 @@ function hardenPageWorld() {
             ? String(apply(attrNameGet, attr, []))
             : String(attr?.name || '');
         if (riskyAttr(this, attrName)) fail('Атрибут');
-        if (isStyleAttr(attr)) checkCssSafe(attr.value);
         return apply(original, this, [attr]);
       },
     });
@@ -291,240 +187,18 @@ function hardenPageWorld() {
   for (const key of ['setNamedItem', 'setNamedItemNS']) {
     deny(window.NamedNodeMap?.prototype, key, 'NamedNodeMap');
   }
-  for (const key of ['value', 'nodeValue', 'textContent']) {
-    const proto = key === 'value' ? Attr.prototype : Node.prototype;
-    const original = describe(proto, key);
-    if (!original || !original.set) continue;
-    lock(proto, key, {
-      get: original.get,
+  const attrValueDesc = describe(Attr.prototype, 'value');
+  if (attrValueDesc?.set) {
+    lock(Attr.prototype, 'value', {
+      get: attrValueDesc.get,
       set(next) {
-        if (this instanceof Attr) {
-          const owner = attrOwnerGet ? apply(attrOwnerGet, this, []) : this.ownerElement;
-          const attrName = attrNameGet ? apply(attrNameGet, this, []) : this.name;
-          if (riskyAttr(owner, attrName)) fail('Атрибут');
-          if (isStyleAttr(this)) checkCssSafe(next);
-        }
-        if (key !== 'value') {
-          if (isStyleElement(this)) checkCssSafe(next);
-          if (this.parentElement && isStyleElement(this.parentElement)) {
-            checkCssSafe(combinedStyleText(this.parentElement, this, String(next ?? '')));
-          }
-        }
-        return apply(original.set, this, [next]);
+        const owner = attrOwnerGet ? apply(attrOwnerGet, this, []) : this.ownerElement;
+        const attrName = attrNameGet ? apply(attrNameGet, this, []) : this.name;
+        if (riskyAttr(owner, attrName)) fail('Атрибут');
+        return apply(attrValueDesc.set, this, [next]);
       },
     });
   }
-  for (const key of ['innerText', 'outerText']) {
-    const original = describe(window.HTMLElement?.prototype || {}, key);
-    if (!original || !original.set) continue;
-    lock(window.HTMLElement.prototype, key, {
-      get: original.get,
-      set(next) {
-        if (isStyleElement(this)) checkCssSafe(next);
-        return apply(original.set, this, [next]);
-      },
-    });
-  }
-  if (window.CharacterData?.prototype) {
-    const dataDesc = describe(window.CharacterData.prototype, 'data');
-    if (dataDesc?.set) {
-      lock(window.CharacterData.prototype, 'data', {
-        get: dataDesc.get,
-        set(next) {
-          if (this.parentElement && isStyleElement(this.parentElement)) {
-            checkCssSafe(combinedStyleText(this.parentElement, this, String(next ?? '')));
-          }
-          return apply(dataDesc.set, this, [next]);
-        },
-      });
-    }
-    for (const method of ['appendData', 'insertData', 'replaceData']) {
-      const orig = window.CharacterData.prototype[method];
-      if (typeof orig !== 'function') continue;
-      lock(window.CharacterData.prototype, method, {
-        writable: false,
-        value: function guardedCharData(...args) {
-          if (this.parentElement && isStyleElement(this.parentElement)) {
-            const cur = String(this.data || '');
-            let nextText = cur;
-            if (method === 'appendData') nextText = cur + String(args[0] ?? '');
-            else if (method === 'insertData') {
-              const off = Number(args[0]) || 0;
-              nextText = cur.slice(0, off) + String(args[1] ?? '') + cur.slice(off);
-            } else {
-              const off = Number(args[0]) || 0;
-              const cnt = Number(args[1]) || 0;
-              nextText = cur.slice(0, off) + String(args[2] ?? '') + cur.slice(off + cnt);
-            }
-            checkCssSafe(combinedStyleText(this.parentElement, this, nextText));
-          }
-          return apply(orig, this, args);
-        },
-      });
-    }
-  }
-  for (const key of ['appendChild', 'insertBefore', 'replaceChild']) {
-    const orig = Node.prototype[key];
-    if (typeof orig !== 'function') continue;
-    lock(Node.prototype, key, {
-      writable: false,
-      value: function guardedNodeInsert(node, ...rest) {
-        if (isStyleElement(this)) {
-          const added = nodeText(node);
-          checkCssSafe(added);
-          checkCssSafe(String(this.textContent || '') + added);
-        }
-        return apply(orig, this, [node, ...rest]);
-      },
-    });
-  }
-  for (const key of ['append', 'prepend', 'replaceChildren']) {
-    const orig = Element.prototype[key];
-    if (typeof orig !== 'function') continue;
-    lock(Element.prototype, key, {
-      writable: false,
-      value: function guardedElementInsert(...nodes) {
-        if (isStyleElement(this)) {
-          const added = nodes.map(nodeText).join('');
-          checkCssSafe(added);
-          const base = key === 'replaceChildren' ? '' : String(this.textContent || '');
-          const next = key === 'prepend' ? added + base : base + added;
-          checkCssSafe(next);
-        }
-        return apply(orig, this, nodes);
-      },
-    });
-  }
-
-  // Встроенные стили (el.style) и CSSStyleSheet / CSSRule: те же запреты на внешние url().
-  // Свойства вроде el.style.backgroundImage в Chromium идут через interceptor на экземпляре,
-  // а не через дескрипторы прототипа, поэтому оборачиваем сам getter `.style` в Proxy.
-  const wrappedStyles = new WeakMap();
-  const wrapStyleDeclaration = (style) => {
-    if (!style || typeof style !== 'object') return style;
-    const cached = wrappedStyles.get(style);
-    if (cached) return cached;
-    const proxy = new Proxy(style, {
-      get(target, prop) {
-        if (prop === 'setProperty') {
-          return (name, value, priority) => {
-            checkCssSafe(value);
-            checkCssSafe(`${name}:${value}`);
-            return target.setProperty(name, value, priority);
-          };
-        }
-        const value = Reflect.get(target, prop, target);
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-      set(target, prop, value) {
-        if (typeof prop === 'string') checkCssSafe(value);
-        target[prop] = value;
-        return true;
-      },
-    });
-    wrappedStyles.set(style, proxy);
-    return proxy;
-  };
-  for (const ctor of ['HTMLElement', 'SVGElement', 'MathMLElement', 'CSSStyleRule']) {
-    const proto = window[ctor]?.prototype;
-    const desc = describe(proto || {}, 'style');
-    if (!desc?.get) continue;
-    lock(proto, 'style', {
-      get() {
-        return wrapStyleDeclaration(apply(desc.get, this, []));
-      },
-      ...(desc.set ? { set: desc.set } : {}),
-    });
-  }
-  if (window.CSSStyleDeclaration?.prototype) {
-    const cssProto = window.CSSStyleDeclaration.prototype;
-    const cssTextDesc = describe(cssProto, 'cssText');
-    if (cssTextDesc?.set) {
-      lock(cssProto, 'cssText', {
-        get: cssTextDesc.get,
-        set(next) {
-          checkCssSafe(next);
-          return apply(cssTextDesc.set, this, [next]);
-        },
-      });
-    }
-    const setProp = cssProto.setProperty;
-    if (typeof setProp === 'function') {
-      lock(cssProto, 'setProperty', {
-        writable: false,
-        value: function guardedSetProperty(prop, value, priority) {
-          checkCssSafe(value);
-          checkCssSafe(`${prop}:${value}`);
-          return apply(setProp, this, [prop, value, priority]);
-        },
-      });
-    }
-  }
-  if (window.CSSStyleSheet?.prototype) {
-    const sheetProto = window.CSSStyleSheet.prototype;
-    for (const method of ['insertRule', 'replace', 'replaceSync']) {
-      const orig = sheetProto[method];
-      if (typeof orig !== 'function') continue;
-      lock(sheetProto, method, {
-        writable: false,
-        value: function guardedSheet(cssText, ...rest) {
-          checkCssSafe(cssText);
-          return apply(orig, this, [cssText, ...rest]);
-        },
-      });
-    }
-    if (typeof sheetProto.addRule === 'function') {
-      const origAdd = sheetProto.addRule;
-      lock(sheetProto, 'addRule', {
-        writable: false,
-        value: function guardedAddRule(selector, style, ...rest) {
-          checkCssSafe(`${selector || ''}{${style || ''}}`);
-          return apply(origAdd, this, [selector, style, ...rest]);
-        },
-      });
-    }
-  }
-  if (window.CSSRule?.prototype) {
-    const ruleText = describe(window.CSSRule.prototype, 'cssText');
-    if (ruleText?.set) {
-      lock(window.CSSRule.prototype, 'cssText', {
-        get: ruleText.get,
-        set(next) {
-          checkCssSafe(next);
-          return apply(ruleText.set, this, [next]);
-        },
-      });
-    }
-  }
-  if (window.CSS && typeof window.CSS.registerProperty === 'function') {
-    const origReg = window.CSS.registerProperty;
-    lock(window.CSS, 'registerProperty', {
-      writable: false,
-      value: function guardedRegisterProperty(def) {
-        if (def && typeof def === 'object' && def.initialValue != null) {
-          checkCssSafe(def.initialValue);
-        }
-        return apply(origReg, this, [def]);
-      },
-    });
-  }
-
-  // Парсеры HTML: через них в DOM попадают те же iframe, script и on*.
-  const html = 'Вставка HTML';
-  for (const proto of [Element.prototype, window.ShadowRoot?.prototype]) {
-    lockSetter(proto, 'innerHTML', html);
-    deny(proto, 'setHTMLUnsafe', html);
-  }
-  lockSetter(Element.prototype, 'outerHTML', html);
-  deny(Element.prototype, 'insertAdjacentHTML', html);
-  deny(Document.prototype, 'write', html);
-  deny(Document.prototype, 'writeln', html);
-  deny(Document.prototype, 'execCommand', html);
-  deny(window.Document, 'parseHTMLUnsafe', html);
-  deny(window.DOMParser?.prototype, 'parseFromString', html);
-  deny(window.Range?.prototype, 'createContextualFragment', html);
-  deny(window.XSLTProcessor?.prototype, 'transformToFragment', html);
-  deny(window.XSLTProcessor?.prototype, 'transformToDocument', html);
 }
 
 /**

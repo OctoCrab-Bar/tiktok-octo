@@ -559,10 +559,10 @@ octo.onActivate(async () => {
     // Менеджер: описание настроек, secret, action и кнопка DevTools.
     await page.evaluate(() => window.octo.cmd('plugins'));
     const manager = page.locator('#pluginsPanel');
-    await manager.locator('[data-tab="installed"]').click();
-    await expect(manager.locator('#installedList')).toContainText('DevTools');
-    await manager.locator('#installedList details summary').first().click();
-    await expect(manager.locator('#installedList')).toContainText('Выбирает цвет выделения');
+    await expect(manager).toBeVisible();
+    await expect(manager.locator('#pluginDetail')).toContainText('DevTools');
+    await manager.locator('[data-detail-tab="settings"]').click();
+    await expect(manager.locator('#pluginDetail')).toContainText('Выбирает цвет выделения');
 
     // Сохранение secret в настройках (в headless Xvfb без keyring safeStorage может быть недоступен).
     const secretInput = manager.locator('[data-secret-input="api_token"]');

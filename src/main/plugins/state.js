@@ -4,13 +4,12 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DEFAULT_REGISTRY_URL, LIMITS } = require('./constants');
-const { PUBLIC_KEYS } = require('./plugin-trust');
 
 /**
  * Состояние плагинов.
  *
- * Отдельный файл, а не octo-state.json: установленные плагины, их отчёты
- * безопасности и настройки не должны теряться при сбросе настроек окна.
+ * Отдельный файл, а не octo-state.json: установленные плагины, их разрешения
+ * и настройки не должны теряться при сбросе настроек окна.
  */
 
 const SCHEMA = 1;
@@ -21,8 +20,6 @@ const PLUGINS_DIR = 'plugins';
 const DEFAULT_SETTINGS = {
   autoUpdate: true,
   updateIntervalHours: 6,
-  allowUnsigned: true,
-  requireSignatures: false,
   registryUrl: DEFAULT_REGISTRY_URL,
   // Дополнительные каталоги рядом с официальным (до трёх).
   registryUrls: [],
@@ -108,10 +105,10 @@ function normalizeState(raw) {
     ...DEFAULT_SETTINGS,
     ...(raw && typeof raw.settings === 'object' && raw.settings ? raw.settings : {}),
   };
+  delete settings.allowUnsigned;
+  delete settings.requireSignatures;
 
   settings.autoUpdate = settings.autoUpdate === true;
-  settings.allowUnsigned = settings.allowUnsigned !== false;
-  settings.requireSignatures = PUBLIC_KEYS.length > 0 && settings.requireSignatures === true;
   const interval = Number(settings.updateIntervalHours);
   settings.updateIntervalHours = [0, 1, 6, 24].includes(interval)
     ? interval
@@ -163,7 +160,6 @@ function getSettings() {
 function saveSettings(patch) {
   const state = read();
   state.settings = { ...state.settings, ...patch };
-  if (PUBLIC_KEYS.length === 0) state.settings.requireSignatures = false;
   write(state);
   return getSettings();
 }

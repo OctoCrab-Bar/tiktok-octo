@@ -145,6 +145,7 @@ const el = {
   pluginsPopoverEmpty: $('pluginsPopoverEmpty'),
   pluginsPopoverCount: $('pluginsPopoverCount'),
   btnPluginsManager: $('btnPluginsManager'),
+  btnPluginsQuickInstall: $('btnPluginsQuickInstall'),
   btnPluginsPopoverClose: $('btnPluginsPopoverClose'),
   btnPanelClose: $('btnPanelClose'),
   panelHeadTitle: $('panelHeadTitle'),
@@ -706,8 +707,25 @@ el.stickerPopover.addEventListener('click', (event) => {
 });
 
 el.pluginsPopover.addEventListener('click', (event) => {
+  const safeExit = event.target.closest('[data-safe-mode-exit]');
+  if (safeExit) {
+    api.cmd('safeModeExit');
+    return;
+  }
+  const toggle = event.target.closest('[data-quick-plugin-toggle]');
+  if (toggle) {
+    api.cmd('pluginToggle', toggle.dataset.quickPluginToggle);
+    return;
+  }
   const action = event.target.closest('[data-plugin-action]');
   if (action) api.cmd(action.dataset.pluginAction);
+});
+el.pluginsPopover.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const toggle = event.target.closest('[data-quick-plugin-toggle]');
+  if (!toggle) return;
+  event.preventDefault();
+  toggle.click();
 });
 
 el.btnStickerAdd.addEventListener('click', () => api.cmd('stickerAdd'));
@@ -715,6 +733,7 @@ el.btnStickerFolder.addEventListener('click', () => api.cmd('stickerFolder'));
 el.btnNativeStickers.addEventListener('click', () => api.cmd('nativeStickers'));
 el.btnStickerPopoverClose.addEventListener('click', () => api.cmd('stickerPanel'));
 el.btnPluginsManager.addEventListener('click', () => api.cmd('plugins'));
+el.btnPluginsQuickInstall?.addEventListener('click', () => api.cmd('pluginInstallFile'));
 el.btnPluginsPopoverClose.addEventListener('click', () => api.cmd('pluginsActive'));
 
 // Громкость: ползунок живёт в панели и меняет громкость аудио/видео сайта.
@@ -1906,22 +1925,30 @@ function renderStickerPicker(summary) {
 let activePluginsSignature = '';
 
 /**
- * Меню активных плагинов: только включённые плагины и их действия.
- * Строки панели и команды плагина запускаются тем же диспетчером, что и
- * строки в боковой панели, поэтому отдельного моста не нужно.
+ * Быстрая боковая панель плагинов справа под кнопкой в шапке:
+ * показывает установленные плагины (сначала включённые), их переключатели,
+ * быстрые действия и единый баннер безопасного режима.
  */
 function renderActivePlugins(summary) {
   const plugins = summary || state.plugins || {};
   const safeMode = state.safeMode === true;
-  const items = (Array.isArray(plugins.items) ? plugins.items : []).filter((item) => item.enabled);
+  const rawItems = Array.isArray(plugins.items) ? plugins.items : [];
+  const items = [
+    ...rawItems.filter((item) => item.enabled),
+    ...rawItems.filter((item) => !item.enabled),
+  ];
+  const enabledCount = rawItems.filter((item) => item.enabled).length;
   const rows = Array.isArray(plugins.rows) ? plugins.rows : [];
   const commands = Array.isArray(plugins.commands) ? plugins.commands : [];
 
-  el.pluginsPopoverCount.textContent = items.length ? String(items.length) : '';
+  el.pluginsPopoverCount.textContent = enabledCount ? String(enabledCount) : '';
   el.pluginsPopoverEmpty.hidden = items.length > 0;
 
   const signature = `${safeMode ? 'safe' : 'ok'}#${items
-    .map((item) => `${item.id}:${item.version}:${item.error}`)
+    .map(
+      (item) =>
+        `${item.id}:${item.enabled ? 1 : 0}:${item.dev ? 1 : 0}:${item.version}:${item.error}:${item.icon ? item.icon.length : 0}`,
+    )
     .join('|')}#${rows.map((row) => `${row.id}:${row.label}:${row.pluginId}`).join('|')}#${commands
     .map((command) => `${command.id}:${command.title}:${command.pluginId}`)
     .join('|')}`;
@@ -1929,63 +1956,115 @@ function renderActivePlugins(summary) {
   activePluginsSignature = signature;
   el.pluginsPopoverList.replaceChildren();
 
+  if (safeMode && items.length > 0) {
+    const banner = document.createElement('div');
+    banner.className = 'plugins-safe-banner';
+    const text = document.createElement('p');
+    text.className = 'plugins-safe-text';
+    text.textContent = 'Безопасный режим: плагины и свой код отключены';
+    const exitBtn = document.createElement('button');
+    exitBtn.type = 'button';
+    exitBtn.className = 'plugins-safe-btn';
+    exitBtn.dataset.safeModeExit = '1';
+    exitBtn.textContent = 'Выйти из безопасного режима';
+    banner.append(text, exitBtn);
+    el.pluginsPopoverList.append(banner);
+  }
+
   for (const item of items) {
     const card = document.createElement('section');
-    card.className = 'active-plugin';
+    card.className = `active-plugin${item.enabled ? '' : ' is-disabled'}`;
 
     const head = document.createElement('header');
     head.className = 'active-plugin-head';
+
+    const icon = document.createElement('div');
+    icon.className = 'active-plugin-icon';
+    if (typeof item.icon === 'string' && item.icon.startsWith('data:image/')) {
+      const img = document.createElement('img');
+      img.src = item.icon;
+      img.alt = '';
+      icon.append(img);
+    } else {
+      const label = String(item.name || item.id || '?').trim();
+      icon.textContent = label.slice(0, 1) || '?';
+      icon.dataset.i18nSkip = '1';
+    }
+    head.append(icon);
+
+    const meta = document.createElement('div');
+    meta.className = 'active-plugin-meta';
 
     const name = document.createElement('span');
     name.className = 'active-plugin-name';
     name.textContent = item.name;
     name.dataset.i18nSkip = '1';
-    head.append(name);
+    meta.append(name);
 
-    const badge = document.createElement('span');
-    badge.className = 'panel-row-badge';
+    const sub = document.createElement('div');
+    sub.className = 'active-plugin-sub';
     if (item.error) {
-      badge.textContent = 'ошибка';
-      badge.classList.add('is-error');
+      const errBadge = document.createElement('span');
+      errBadge.className = 'active-plugin-badge is-error';
+      errBadge.textContent = 'ошибка';
+      sub.append(errBadge);
     } else if (item.dev) {
-      badge.textContent = 'dev';
-    } else {
-      badge.textContent = item.version || '';
+      const devBadge = document.createElement('span');
+      devBadge.className = 'active-plugin-badge';
+      devBadge.textContent = 'dev';
+      devBadge.dataset.i18nSkip = '1';
+      sub.append(devBadge);
+    } else if (item.version) {
+      const ver = document.createElement('span');
+      ver.className = 'active-plugin-ver';
+      ver.textContent = `v${item.version}`;
+      ver.dataset.i18nSkip = '1';
+      sub.append(ver);
     }
-    head.append(badge);
+    meta.append(sub);
+    head.append(meta);
+
+    const toggle = document.createElement('span');
+    toggle.className = 'switch switch--sm';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('tabindex', '0');
+    toggle.setAttribute('aria-checked', String(item.enabled === true));
+    toggle.setAttribute('aria-label', `Включить или выключить «${item.name}»`);
+    toggle.dataset.quickPluginToggle = item.id;
+    head.append(toggle);
+
     card.append(head);
 
-    const actions = [
-      ...rows
-        .filter((row) => row.pluginId === item.id)
-        .map((row) => ({ id: row.id, label: row.label, description: row.description })),
-      ...commands
-        .filter((command) => command.pluginId === item.id)
-        .map((command) => ({
-          id: command.id,
-          label: command.title,
-          description: command.description,
-        })),
-    ];
+    const actions =
+      item.enabled && !safeMode
+        ? [
+            ...rows
+              .filter((row) => row.pluginId === item.id)
+              .map((row) => ({ id: row.id, label: row.label, description: row.description })),
+            ...commands
+              .filter((command) => command.pluginId === item.id)
+              .map((command) => ({
+                id: command.id,
+                label: command.title,
+                description: command.description,
+              })),
+          ]
+        : [];
 
-    if (!actions.length) {
-      const empty = document.createElement('p');
-      empty.className = 'active-plugin-empty';
-      empty.textContent = safeMode
-        ? 'Безопасный режим: плагины и свой код отключены'
-        : 'Нет действий';
-      card.append(empty);
-    }
-
-    for (const action of actions) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'active-plugin-action';
-      button.dataset.pluginAction = action.id;
-      button.dataset.i18nSkip = '1';
-      if (action.description) button.title = action.description;
-      button.textContent = action.label;
-      card.append(button);
+    if (actions.length > 0) {
+      const actionList = document.createElement('div');
+      actionList.className = 'active-plugin-actions';
+      for (const action of actions) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'active-plugin-action';
+        button.dataset.pluginAction = action.id;
+        button.dataset.i18nSkip = '1';
+        if (action.description) button.title = action.description;
+        button.textContent = action.label;
+        actionList.append(button);
+      }
+      card.append(actionList);
     }
 
     el.pluginsPopoverList.append(card);
@@ -3810,6 +3889,7 @@ function renderPopovers() {
   const hidden = !active || state.pip || state.chromeHidden;
 
   el.popover.hidden = hidden;
+  el.popover.classList.toggle('is-plugins-drawer', !hidden && active === 'plugins');
   el.stickerPopover.hidden = active !== 'stickers';
   el.pluginsPopover.hidden = active !== 'plugins';
 
@@ -3817,6 +3897,7 @@ function renderPopovers() {
   el.btnStickers.setAttribute('aria-pressed', String(active === 'stickers'));
   el.btnPluginsActive.classList.toggle('is-on', active === 'plugins');
   el.btnPluginsActive.setAttribute('aria-pressed', String(active === 'plugins'));
+  syncChromeHeight();
 }
 
 let paletteGridSignature = '';
@@ -4116,8 +4197,10 @@ function renderPluginsPanel() {
   } else if (!pluginsPanelWasOpen) {
     pluginsLastFocused = document.activeElement;
     if (!el.pluginsPanel.contains(pluginsLastFocused)) {
-      const firstTab = el.pluginsPanel.querySelector('[data-tab]');
-      firstTab?.focus({ preventScroll: true });
+      const firstFocus = el.pluginsPanel.querySelector(
+        '.plugin-row.is-selected .plugin-row-btn, .plugin-row-btn, [data-detail-tab], #btnInstallFile',
+      );
+      firstFocus?.focus({ preventScroll: true });
     }
   }
   pluginsPanelWasOpen = open;

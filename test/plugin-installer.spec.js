@@ -75,13 +75,11 @@ test('установка, обновление с сохранением нас�
 
     const inspection = installer.inspectPackage(packageBuffer('1.0.0'));
     expect(inspection.ok, inspection.error).toBe(true);
-    expect(inspection.report.verdict).toBe('safe');
 
     const installed = installer.install(inspection, { source: 'file' });
     expect(installed.ok, installed.error).toBe(true);
     expect(records[id]).toBeTruthy();
     expect(records[id].enabled).toBe(true);
-    expect(records[id].signature).toBe('unsigned');
     expect(records[id].settings.greeting).toBe('Привет');
 
     const filesPath = path.join(pluginsDir, id);
@@ -111,11 +109,13 @@ test('установка, обновление с сохранением нас�
     expect(records[id].history.map((item) => item.version)).toContain('1.0.1');
     expect(installer.verifyInstalled(records[id]).ok).toBe(true);
 
-    // Ручная правка файла ловится проверкой целостности.
-    fs.appendFileSync(path.join(filesPath, 'index.js'), '\n// tampered\n');
-    const integrity = installer.verifyInstalled(records[id]);
-    expect(integrity.ok).toBe(false);
-    expect(integrity.reason).toBe('tampered');
+    // Ручная правка файла не блокирует запуск; блокируется только отсутствие точки входа.
+    fs.appendFileSync(path.join(filesPath, 'index.js'), '\n// edited\n');
+    expect(installer.verifyInstalled(records[id]).ok).toBe(true);
+    fs.rmSync(path.join(filesPath, 'index.js'));
+    const missing = installer.verifyInstalled(records[id]);
+    expect(missing.ok).toBe(false);
+    expect(missing.reason).toBe('missing-file');
 
     installer.remove(id);
     expect(records[id]).toBeUndefined();
@@ -155,9 +155,8 @@ function trustPackage(manifest, privateKey) {
   return createZip(files);
 }
 
-test('обновление файлом: смена издателя не получает данные старой версии', () => {
-  const crypto = require('node:crypto');
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-update-trust-'));
+test('обновление файлом сохраняет настройки, хранилище, секреты и переопределённые права', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-update-persist-'));
   const pluginsDir = path.join(root, 'plugins');
   const records = {};
 
@@ -172,96 +171,41 @@ test('обновление файлом: смена издателя не пол
     records[record.id] = record;
   };
 
-  const pem = (key) => key.export({ type: 'spki', format: 'pem' });
-  const official = crypto.generateKeyPairSync('ed25519');
-  const other = crypto.generateKeyPairSync('ed25519');
-  const keys = [pem(official.publicKey), pem(other.publicKey)];
-
   try {
     const installer = require('../src/main/plugins/installer');
-    const { compareUpdate } = require('../src/main/plugins/update-trust');
     const id = 'app.octo.install-test';
-    const fill = () => {
-      records[id].settings.greeting = 'Своё';
-      records[id].storage = { counter: 7 };
-      records[id].secrets = { token: 'encrypted' };
-    };
-    const inspect = (manifest, key) => {
-      const result = installer.inspectPackage(trustPackage(manifest, key), { publicKeys: keys });
+    const inspect = (manifest) => {
+      const result = installer.inspectPackage(trustPackage(manifest));
       expect(result.ok, result.error).toBe(true);
       return result;
     };
 
-    // Старая запись без поля publisher (как у уже установленных плагинов).
     expect(installer.install(inspect(trustManifest({})), { source: 'file' }).ok).toBe(true);
-    delete records[id].publisher;
-    delete records[id].dataId;
-    fill();
+    records[id].settings.greeting = 'Своё';
+    records[id].storage = { counter: 7 };
+    records[id].secrets = { token: 'encrypted' };
+    records[id].permissionOverrides = { 'page:css': false, clipboard: true };
+    records[id].permissions = ['clipboard'];
 
-    // Тот же автор без подписи — данные переходят, как раньше; новые права и хосты видны.
-    const sameAuthor = inspect(
+    // Обновление от любого автора без подписи сохраняет данные и пользовательские права.
+    const next = inspect(
       trustManifest({
         version: '1.1.0',
+        author: 'other-author',
         permissions: ['page:css', 'network'],
         hosts: ['api.example.com'],
       }),
     );
-    const diff = compareUpdate(records[id], sameAuthor);
-    expect(diff.publisherChanged).toBe(false);
-    expect(diff.unverified).toBe(true);
-    expect(diff.addedPermissions).toEqual(['network']);
-    expect(diff.addedHosts).toEqual(['api.example.com']);
-    let result = installer.install(sameAuthor, { source: 'file' });
+    const result = installer.install(next, { source: 'file' });
+    expect(result.ok, result.error).toBe(true);
     expect(result.dataKept).toBe(true);
     expect(records[id].storage.counter).toBe(7);
     expect(records[id].secrets.token).toBe('encrypted');
-
-    // Чужой автор без подписи — ставится как новый плагин, данных нет.
-    const stranger = inspect(trustManifest({ version: '1.2.0', author: 'mallory' }));
-    expect(compareUpdate(records[id], stranger).reason).toBe('author-changed');
-    result = installer.install(stranger, { source: 'file' });
-    expect(result.ok, result.error).toBe(true);
-    expect(result.dataKept).toBe(false);
-    expect(records[id].storage).toEqual({});
-    expect(records[id].secrets).toEqual({});
-    expect(records[id].settings.greeting).toBe('Привет');
-
-    // Откат на версию прежнего издателя возвращает её данные.
-    expect(installer.rollback(id, '1.1.0').ok).toBe(true);
-    expect(records[id].storage.counter).toBe(7);
-    expect(records[id].secrets.token).toBe('encrypted');
     expect(records[id].settings.greeting).toBe('Своё');
-    expect(records[id].publisher.author).toBe('octo');
+    expect(records[id].permissionOverrides).toEqual({ 'page:css': false, clipboard: true });
+    expect(records[id].permissions).toEqual(['network', 'clipboard']);
 
-    // Переход на подпись тем же автором — данные сохраняются, ключ закрепляется.
-    const signed = inspect(trustManifest({ version: '2.0.0' }), official.privateKey);
-    expect(signed.signature).toBe('verified');
-    expect(signed.signer).toMatch(/^[0-9a-f]{64}$/);
-    expect(compareUpdate(records[id], signed).signedNow).toBe(true);
-    expect(installer.install(signed, { source: 'file' }).dataKept).toBe(true);
-    expect(records[id].publisher.key).toBe(signed.signer);
-    expect(records[id].storage.counter).toBe(7);
-
-    // Тот же ключ — данные переходят; понижение версии видно.
-    const older = inspect(trustManifest({ version: '1.9.0' }), official.privateKey);
-    expect(compareUpdate(records[id], older)).toMatchObject({
-      publisherChanged: false,
-      downgrade: true,
-    });
-
-    // Другой доверенный ключ или потеря подписи при том же имени автора — смена издателя.
-    const otherKey = inspect(trustManifest({ version: '2.1.0' }), other.privateKey);
-    expect(compareUpdate(records[id], otherKey).reason).toBe('key-changed');
-    const unsigned = inspect(trustManifest({ version: '2.1.0' }));
-    expect(compareUpdate(records[id], unsigned).reason).toBe('signature-lost');
-    result = installer.install(unsigned, { source: 'file' });
-    expect(result.dataKept).toBe(false);
-    expect(records[id].storage).toEqual({});
-    expect(records[id].secrets).toEqual({});
-
-    // Откат восстанавливает метаданные версии (имя, описание, лицензию).
-    const prevName = records[id].name;
-    const prevDesc = records[id].description;
+    // Откат восстанавливает метаданные версии и сохраняет данные и переопределения.
     const v3 = inspect({
       ...trustManifest({ version: '3.0.0' }),
       name: 'Renamed v3',
@@ -270,9 +214,10 @@ test('обновление файлом: смена издателя не пол
     expect(installer.install(v3, { source: 'file' }).ok).toBe(true);
     expect(records[id].name).toBe('Renamed v3');
     expect(records[id].description).toBe('New desc');
-    expect(installer.rollback(id, '2.0.0').ok).toBe(true);
-    expect(records[id].name).toBe(prevName);
-    expect(records[id].description).toBe(prevDesc);
+    expect(installer.rollback(id, '1.1.0').ok).toBe(true);
+    expect(records[id].name).toBe('Install test');
+    expect(records[id].storage.counter).toBe(7);
+    expect(records[id].permissions).toEqual(['network', 'clipboard']);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
@@ -333,11 +278,11 @@ test('кэш состояния плагинов возвращает копии
 
     const snapshot = freshState.read();
     snapshot.plugins['app.octo.cached'].version = '9.9.9';
-    snapshot.settings.allowUnsigned = false;
+    snapshot.settings.autoUpdate = false;
 
     // Мутация возвращённого снимка не портит кэш.
     expect(freshState.get('app.octo.cached').version).toBe('1.0.0');
-    expect(freshState.getSettings().allowUnsigned).toBe(true);
+    expect(freshState.getSettings().autoUpdate).toBe(true);
     expect(freshState.stats().installed).toBe(1);
 
     freshState.patch('app.octo.cached', { enabled: false });

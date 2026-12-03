@@ -99,19 +99,20 @@ octo.onActivate(async () => {
     await page.evaluate(() => window.octo.cmd('plugins'));
     const manager = page.locator('#pluginsPanel');
     await expect(manager).toBeVisible();
-    await manager.locator('[data-tab="installed"]').click();
 
-    const card = manager.locator('.card--wide').filter({ hasText: 'Cosmetic test' });
-    await expect(card).toHaveCount(1);
-    await expect(card).toContainText('косметика');
+    const listRow = manager.locator('.plugin-row').filter({ hasText: 'Cosmetic test' });
+    await expect(listRow).toHaveCount(1);
+    await listRow.locator('.plugin-row-btn').click();
+    const detail = manager.locator('#pluginDetail');
+    await expect(detail).toContainText('косметика');
 
-    await card.locator('[data-act="enable"]').click();
+    await listRow.locator('[data-act="enable"]').click();
     await expect
       .poll(() => site.evaluate(() => getComputedStyle(document.body).backgroundColor))
       .not.toBe('rgb(10, 20, 30)');
 
-    await expect(card.locator('[data-act="enable"]')).toHaveAttribute('aria-checked', 'false');
-    const preview = card.locator('button').filter({ hasText: 'Превью' });
+    await expect(listRow.locator('[data-act="enable"]')).toHaveAttribute('aria-checked', 'false');
+    const preview = detail.locator('button').filter({ hasText: 'Превью' });
     await expect(preview).toBeVisible();
     await preview.click();
     await expect
@@ -126,7 +127,7 @@ octo.onActivate(async () => {
         timeout: 8000,
       })
       .not.toBe('rgb(10, 20, 30)');
-    await expect(card.locator('[data-act="enable"]')).toHaveAttribute('aria-checked', 'false');
+    await expect(listRow.locator('[data-act="enable"]')).toHaveAttribute('aria-checked', 'false');
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

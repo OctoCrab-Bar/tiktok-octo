@@ -111,14 +111,24 @@ test('интерфейс: поиск настроек, масштаб, фоку�
     await expect(page.locator('#chatResize')).toHaveAttribute('role', 'separator');
     await expect(page.locator('#chatResize')).toHaveAttribute('tabindex', '0');
 
-    // Переключатели безопасности плагинов должны иметь доступное имя через aria-labelledby.
+    // Переключатели настроек панели имеют доступное имя (aria-label или aria-labelledby).
     const switchNames = await page.evaluate(() =>
-      ['switchAllowUnsigned', 'switchRequireSignatures'].map((id) => {
-        const el = document.getElementById(id);
-        const ref = el?.getAttribute('aria-labelledby');
-        return ref ? document.getElementById(ref)?.textContent?.trim() || '' : '';
-      }),
+      [
+        ...document.querySelectorAll(
+          '#panel [role="switch"], #pluginsPanel [role="switch"], #pluginsPopover [role="switch"]',
+        ),
+      ]
+        .slice(0, 6)
+        .map((el) => {
+          const direct = el.getAttribute('aria-label')?.trim() || '';
+          if (direct) return direct;
+          const ref = el.getAttribute('aria-labelledby');
+          const byId = ref ? document.getElementById(ref)?.textContent?.trim() || '' : '';
+          if (byId) return byId;
+          return el.closest('button, label')?.textContent?.trim() || '';
+        }),
     );
+    expect(switchNames.length).toBeGreaterThan(0);
     expect(switchNames.every((name) => name.length > 0)).toBe(true);
 
     // Палитра и диалог плагинов располагаются выше оверлея настроек.

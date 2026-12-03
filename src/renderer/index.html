@@ -730,14 +730,16 @@
           </div>
         </section>
 
-        <section class="quick-panel" id="pluginsPopover" aria-label="Активные плагины" hidden>
+        <section
+          class="quick-panel quick-panel--drawer"
+          id="pluginsPopover"
+          aria-label="Плагины"
+          hidden
+        >
           <header class="quick-panel-head">
-            <span class="quick-panel-title">Активные плагины</span>
-            <span class="quick-panel-count" id="pluginsPopoverCount"></span>
+            <span class="quick-panel-title">Плагины</span>
+            <span class="quick-panel-count" id="pluginsPopoverCount" data-i18n-skip></span>
             <div class="quick-panel-actions">
-              <button type="button" class="quick-panel-action-text" id="btnPluginsManager">
-                Менеджер плагинов
-              </button>
               <button
                 type="button"
                 class="quick-panel-close"
@@ -761,6 +763,32 @@
             <div class="active-plugins" id="pluginsPopoverList"></div>
             <p class="quick-panel-empty" id="pluginsPopoverEmpty">Нет активных плагинов</p>
           </div>
+          <footer class="plugins-drawer-foot">
+            <button type="button" class="plugins-drawer-manage" id="btnPluginsManager">
+              Менеджер плагинов
+            </button>
+            <button
+              type="button"
+              class="plugins-drawer-install"
+              id="btnPluginsQuickInstall"
+              title="Установить из файла"
+              aria-label="Установить из файла"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10 3.5v8" />
+                <path d="m6.8 8.4 3.2 3.2 3.2-3.2" />
+                <path d="M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+              </svg>
+            </button>
+          </footer>
         </section>
       </div>
 
@@ -4127,8 +4155,8 @@
               <div class="panel-list" id="panelPluginActions"></div>
               <p class="panel-empty" id="panelPluginsEmpty">Плагины не установлены</p>
               <p class="panel-note">
-                Плагины запускаются в песочнице и получают только разрешения из манифеста. Перед
-                установкой приложение показывает отчёт проверки.
+                Плагины запускаются в песочнице. Все их разрешения можно в любой момент включить или
+                отключить в менеджере плагинов.
               </p>
               <h3 class="panel-subhead">Справка</h3>
               <button type="button" class="panel-row" data-cmd="pluginDocs">
@@ -4650,9 +4678,28 @@
           </div>
           <div class="panel-head-text">
             <span class="panel-head-title" id="pluginsHeadTitle">Плагины</span>
-            <span class="panel-head-version" id="pluginsVersion"></span>
+            <span class="panel-head-version" id="pluginsVersion" data-i18n-skip></span>
           </div>
           <div class="plugins-head-actions">
+            <button
+              type="button"
+              class="plugins-btn plugins-btn--tonal"
+              id="btnTelegram"
+              title="Открыть t.me/octo_plugins"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <path
+                  d="m21 4-3.4 15.2c-.2.9-.8 1.1-1.6.7l-4.3-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4L16.8 7c.4-.3-.1-.5-.6-.2L7.3 12.6l-4.2-1.3c-.9-.3-.9-.9.2-1.3L19.8 3c.8-.3 1.5.2 1.2 1Z"
+                />
+              </svg>
+              <span data-i18n-skip>Telegram</span>
+            </button>
             <button type="button" class="plugins-btn plugins-btn--primary" id="btnInstallFile">
               <svg
                 viewBox="0 0 20 20"
@@ -4689,215 +4736,85 @@
           </div>
         </header>
 
-        <div class="panel-body">
-          <nav class="settings-nav plugins-nav" aria-label="Разделы плагинов">
-            <div class="plugins-nav-group">
-              <div class="panel-group">Менеджер</div>
-              <button type="button" class="panel-cat-head is-current is-active" data-tab="catalog">
-                <span class="panel-cat-icon" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <rect x="3" y="3.5" width="6" height="6" rx="1.4" />
-                    <rect x="11" y="3.5" width="6" height="6" rx="1.4" />
-                    <rect x="3" y="11" width="6" height="6" rx="1.4" />
-                    <rect x="11" y="11" width="6" height="6" rx="1.4" />
-                  </svg>
-                </span>
-                <span class="panel-cat-title">Все плагины</span>
-              </button>
-              <button type="button" class="panel-cat-head" data-tab="installed">
-                <span class="panel-cat-icon" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <path d="M4 4.5h12v11H4z" />
-                    <path d="M7 8h6M7 11h4" />
-                  </svg>
-                </span>
-                <span class="panel-cat-title">Установленные</span>
-                <span class="nav-badge" id="badgeInstalled" hidden></span>
-              </button>
-              <button type="button" class="panel-cat-head" data-tab="settings">
-                <span class="panel-cat-icon" aria-hidden="true">
-                  <svg
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="1.5"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                  >
-                    <circle cx="10" cy="10" r="2.6" />
-                    <path
-                      d="M10 3.2v1.4M10 15.4v1.4M3.2 10h1.4M15.4 10h1.4M5.2 5.2l1 1M13.8 13.8l1 1M14.8 5.2l-1 1M6.2 13.8l-1 1"
-                    />
-                  </svg>
-                </span>
-                <span class="panel-cat-title">Настройки</span>
+        <div class="plugins-body">
+          <aside class="plugins-sidebar" aria-label="Список плагинов">
+            <div class="plugins-sidebar-head">
+              <div class="plugins-sidebar-heading">
+                <span class="plugins-sidebar-title">Установленные</span>
+                <span class="nav-badge" id="badgeInstalled" data-i18n-skip hidden></span>
+              </div>
+              <button
+                type="button"
+                class="plugins-icon-btn"
+                id="btnReloadDev"
+                title="Перезагрузить dev-плагины"
+                aria-label="Перезагрузить dev-плагины"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6L16.5 7.2" />
+                  <path d="M16.5 3.6v3.6h-3.6" />
+                </svg>
               </button>
             </div>
 
-            <div class="plugins-nav-foot">
-              <div class="panel-group">Справка</div>
-              <button type="button" class="plugins-nav-link" id="btnDocs">Документация</button>
-              <button type="button" class="plugins-nav-link" id="btnRules">
-                Правила публикации
+            <div class="plugins-list" id="installedList"></div>
+            <p class="plugins-sidebar-empty" id="installedEmpty" hidden>Плагинов пока нет</p>
+
+            <div class="plugins-sidebar-foot">
+              <button type="button" class="plugins-util-btn" id="btnFolder" title="Папка плагинов">
+                Папка
               </button>
-              <button type="button" class="plugins-nav-link" id="btnFolder">Папка плагинов</button>
+              <button type="button" class="plugins-util-btn" id="btnDocs">Документация</button>
+              <button
+                type="button"
+                class="plugins-util-btn"
+                id="btnRules"
+                title="Правила публикации"
+              >
+                Публикация
+              </button>
             </div>
-          </nav>
+          </aside>
 
-          <main class="settings-content plugins-content" id="pluginsContent">
-            <section class="plugins-page" data-page="catalog">
-              <header class="plugins-page-head">
-                <div>
-                  <h2>Все плагины</h2>
-                  <p class="plugins-page-sub">Новые плагины публикуются в Telegram-канале</p>
-                </div>
-              </header>
-              <div class="telegram-panel" id="telegramPanel">
-                <div class="telegram-icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-                    <path
-                      d="m21 4-3.4 15.2c-.2.9-.8 1.1-1.6.7l-4.3-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4L16.8 7c.4-.3-.1-.5-.6-.2L7.3 12.6l-4.2-1.3c-.9-.3-.9-.9.2-1.3L19.8 3c.8-.3 1.5.2 1.2 1Z"
-                    />
-                  </svg>
-                </div>
-                <h3>Плагины — в Telegram</h3>
-                <p>
-                  Каталог внутри приложения больше не обновляется. Все плагины выкладываются в
-                  канале t.me/octo_plugins. Скачайте файл .octoplugin и установите его кнопкой
-                  «Установить из файла».
-                </p>
-                <div class="telegram-actions">
-                  <button type="button" class="plugins-btn plugins-btn--primary" id="btnTelegram">
-                    Открыть t.me/octo_plugins
-                  </button>
-                  <button
-                    type="button"
-                    class="plugins-btn plugins-btn--tonal"
-                    id="btnInstallFileInline"
-                  >
-                    Установить из файла
-                  </button>
-                </div>
+          <main class="plugins-detail" id="pluginsContent">
+            <div class="plugin-detail" id="pluginDetail" hidden></div>
+            <div class="plugins-empty-stage" id="telegramPanel" hidden>
+              <div class="telegram-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path
+                    d="m21 4-3.4 15.2c-.2.9-.8 1.1-1.6.7l-4.3-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4L16.8 7c.4-.3-.1-.5-.6-.2L7.3 12.6l-4.2-1.3c-.9-.3-.9-.9.2-1.3L19.8 3c.8-.3 1.5.2 1.2 1Z"
+                  />
+                </svg>
               </div>
-            </section>
-
-            <section class="plugins-page" data-page="installed" hidden>
-              <header class="plugins-page-head">
-                <div>
-                  <h2>Установленные</h2>
-                  <p class="plugins-page-sub" id="installedMeta">Пока ничего не установлено</p>
-                </div>
-              </header>
-              <div class="plugins-cards" id="installedList"></div>
-              <div class="plugins-empty" id="installedEmpty" hidden>
-                <div class="plugins-empty-icon">◇</div>
-                <h3>Плагинов пока нет</h3>
-                <p>
-                  Скачайте плагин из Telegram-канала t.me/octo_plugins и установите файл
-                  .octoplugin.
-                </p>
+              <h3>Плагинов пока нет</h3>
+              <p>
+                Скачайте плагин из Telegram-канала t.me/octo_plugins и установите файл .octoplugin.
+              </p>
+              <div class="telegram-actions">
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--primary"
+                  id="btnTelegramEmpty"
+                >
+                  Открыть t.me/octo_plugins
+                </button>
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--tonal"
+                  id="btnInstallFileInline"
+                >
+                  Установить из файла
+                </button>
               </div>
-            </section>
-
-            <section class="plugins-page" data-page="settings" hidden>
-              <header class="plugins-page-head">
-                <div>
-                  <h2>Настройки</h2>
-                  <p class="plugins-page-sub">Общие правила для всех плагинов</p>
-                </div>
-              </header>
-
-              <div class="plugins-settings">
-                <div class="plugins-settings-group">
-                  <h3>Безопасность</h3>
-                  <label class="plugins-setting-row">
-                    <span>
-                      <strong id="labelAllowUnsigned">Разрешать неподписанные плагины</strong>
-                      <small
-                        >Подписанные плагины помечаются как проверенные. Неподписанные ставятся
-                        только после подтверждения.</small
-                      >
-                    </span>
-                    <span
-                      class="switch"
-                      id="switchAllowUnsigned"
-                      role="switch"
-                      tabindex="0"
-                      aria-checked="false"
-                      aria-labelledby="labelAllowUnsigned"
-                    ></span>
-                  </label>
-                  <label class="plugins-setting-row" id="rowRequireSignatures" hidden>
-                    <span>
-                      <strong id="labelRequireSignatures">Только подписанные плагины</strong>
-                      <small
-                        >Строгий режим: установка и обновление плагинов без действительной подписи
-                        запрещены.</small
-                      >
-                    </span>
-                    <span
-                      class="switch"
-                      id="switchRequireSignatures"
-                      role="switch"
-                      tabindex="0"
-                      aria-checked="false"
-                      aria-labelledby="labelRequireSignatures"
-                    ></span>
-                  </label>
-                  <p class="panel-note">
-                    Даже в мягком режиме статическая проверка блокирует Node, eval, прямой сетевой
-                    доступ, cookie, нативные бинарники и обфускацию.
-                  </p>
-                </div>
-
-                <div class="plugins-settings-group">
-                  <h3>Файлы</h3>
-                  <div class="plugins-path-row">
-                    <code id="pluginDir"></code>
-                    <button
-                      type="button"
-                      class="plugins-btn plugins-btn--outlined"
-                      id="btnOpenFolder"
-                    >
-                      Открыть
-                    </button>
-                  </div>
-                  <div class="plugins-settings-actions">
-                    <button type="button" class="plugins-btn plugins-btn--tonal" id="btnReloadDev">
-                      Перезагрузить dev-плагины
-                    </button>
-                    <button
-                      type="button"
-                      class="plugins-btn plugins-btn--outlined"
-                      id="btnSettingsDocs"
-                    >
-                      Документация
-                    </button>
-                    <button
-                      type="button"
-                      class="plugins-btn plugins-btn--outlined"
-                      id="btnSettingsRules"
-                    >
-                      Правила публикации
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </section>
+            </div>
           </main>
         </div>
       </div>

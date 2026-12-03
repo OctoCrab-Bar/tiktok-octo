@@ -1,7 +1,6 @@
 'use strict';
 
 const { session, nativeImage } = require('electron');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readZip } = require('./zip');
@@ -11,31 +10,17 @@ const {
   settingsDefaults,
   isSafeRelativePath,
 } = require('./manifest');
-const { scanFiles, installDecision } = require('./security');
-const {
-  verifySignature,
-  verifyEmbeddedSignature,
-  SIGNATURE_FILES,
-  sha256,
-} = require('./signature');
+const { SIGNATURE_FILES, sha256 } = require('./signature');
 const { LIMITS } = require('./constants');
-const { PUBLIC_KEYS } = require('./plugin-trust');
+const { describePermissions, baselinePermissions, resolvePermissions } = require('./permissions');
 const state = require('./state');
-const logger = require('../logger');
-const {
-  signerFingerprint,
-  publisherOf,
-  recordPublisher,
-  compareUpdate,
-} = require('./update-trust');
 
 /**
- * Установка, проверка и удаление плагинов.
+ * Установка, проверка манифеста и удаление плагинов.
  *
- * Пакет сначала распаковывается в память, проверяется по манифесту, хешу,
- * подписи и статическому аудиту — и только потом попадает на диск. Запись
- * идёт во временную папку с атомарной заменой, чтобы прерванная установка
- * не оставила полурабочий плагин.
+ * Пакет сначала распаковывается в память, проверяется по манифесту — и
+ * затем попадает на диск. Запись идёт во временную папку с атомарной заменой,
+ * чтобы прерванная установка не оставила полурабочий плагин.
  */
 
 const MIME = {
@@ -102,12 +87,6 @@ function findManifest(files) {
   return raw;
 }
 
-function sameList(left, right) {
-  const a = [...new Set(left)].sort();
-  const b = [...new Set(right)].sort();
-  return a.length === b.length && a.every((value, index) => value === b[index]);
-}
-
 /**
  * Разбирает пакет без записи на диск.
  * @param {Buffer} buffer
@@ -115,7 +94,7 @@ function sameList(left, right) {
  */
 function inspectPackage(
   buffer,
-  { registryEntry = null, expectedId = '', publicKeys, allowDevHosts = false } = {},
+  { registryEntry = null, expectedId = '', allowDevHosts = false } = {},
 ) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     return { ok: false, error: 'Пустой файл плагина' };
@@ -168,16 +147,7 @@ function inspectPackage(
     if (!files.has(shot)) return { ok: false, error: `В пакете нет скриншота «${shot}»` };
   }
 
-  const report = scanFiles(files, manifest);
   const hash = sha256(buffer);
-  const embedded = verifyEmbeddedSignature(
-    files,
-    { id: manifest.id, version: manifest.version },
-    publicKeys,
-  );
-  let signature = embedded.status;
-  let signatureError = embedded.error || '';
-  const signatureNote = embedded.note || '';
 
   if (registryEntry) {
     if (manifest.id !== registryEntry.pluginId || manifest.version !== registryEntry.version) {
@@ -186,66 +156,13 @@ function inspectPackage(
         error: 'Содержимое пакета не совпадает с версией в каталоге',
       };
     }
-    if (registryEntry.sha256 !== hash) {
+    if (registryEntry.sha256 && registryEntry.sha256 !== hash) {
       return { ok: false, error: 'SHA-256 пакета не совпадает с каталогом' };
     }
     if (registryEntry.size && registryEntry.size !== buffer.length) {
       return { ok: false, error: 'Размер пакета не совпадает с каталогом' };
     }
-    if (!sameList(manifest.permissions, registryEntry.permissions)) {
-      return {
-        ok: false,
-        error: 'Список разрешений в манифесте не совпадает с каталогом',
-      };
-    }
-    if (!sameList(manifest.networkHosts, registryEntry.networkHosts)) {
-      return { ok: false, error: 'Список networkHosts не совпадает с каталогом' };
-    }
-    const expectedAuthor =
-      typeof registryEntry.author === 'string'
-        ? registryEntry.author.trim().toLowerCase()
-        : String(registryEntry.author?.name || '')
-            .trim()
-            .toLowerCase();
-    const actualAuthor = String(manifest.author?.name || '')
-      .trim()
-      .toLowerCase();
-    if (expectedAuthor && expectedAuthor !== 'неизвестен' && actualAuthor !== expectedAuthor) {
-      logger.warn('plugins', 'package author mismatch with registry', {
-        id: manifest.id,
-        expectedAuthor,
-        actualAuthor,
-      });
-      return { ok: false, error: 'Автор в манифесте не совпадает с каталогом' };
-    }
-
-    const regSignature = verifySignature(
-      {
-        id: manifest.id,
-        version: manifest.version,
-        sha256: hash,
-        signature: registryEntry.signature,
-      },
-      publicKeys,
-    );
-    if (regSignature === 'invalid' || signature === 'invalid') {
-      signature = 'invalid';
-      signatureError = signatureError || 'Подпись пакета недействительна';
-    } else if (regSignature === 'verified' || signature === 'verified') {
-      signature = 'verified';
-    }
   }
-
-  const signer = signerFingerprint(
-    {
-      files,
-      manifest,
-      sha256: hash,
-      signature,
-      registrySignature: registryEntry?.signature || '',
-    },
-    publicKeys,
-  );
 
   return {
     ok: true,
@@ -253,12 +170,7 @@ function inspectPackage(
     files,
     manifest,
     rawManifest: raw,
-    report,
     sha256: hash,
-    signature,
-    signatureError,
-    signatureNote,
-    signer,
     icon: manifest.icon ? dataUriFor(manifest.icon, files.get(manifest.icon)) : '',
     screenshots: (manifest.screenshots || [])
       .map((shot) => screenshotUriFor(files.get(shot)))
@@ -301,8 +213,6 @@ function readDirectoryFiles(
 
 /**
  * Разбор распакованной папки для режима разработки (OCTO_PLUGIN_DEV_DIR).
- * Подписи и хеша пакета здесь нет: это локальный код, но манифест и
- * статический аудит проверяются так же строго.
  */
 function inspectDirectory(dir, { allowDevHosts = isDevMode() } = {}) {
   let files;
@@ -343,16 +253,12 @@ function inspectDirectory(dir, { allowDevHosts = isDevMode() } = {}) {
     if (!files.has(shot)) return { ok: false, error: `В папке нет скриншота «${shot}»` };
   }
 
-  const report = scanFiles(files, manifest);
   return {
     ok: true,
     files,
     manifest,
     rawManifest: raw,
-    report,
     sha256: 'dev',
-    signature: 'unsigned',
-    signatureError: '',
     icon: manifest.icon ? dataUriFor(manifest.icon, files.get(manifest.icon)) : '',
     screenshots: (manifest.screenshots || [])
       .map((shot) => screenshotUriFor(files.get(shot)))
@@ -428,23 +334,14 @@ function preview(inspection, { source = 'file', entry = null } = {}) {
     license: inspection.manifest.license,
     homepage: inspection.manifest.homepage,
     source,
-    signature: inspection.signature,
-    signatureNote: inspection.signatureNote || '',
     registryVersion: entry?.version || '',
-    permissions: inspection.report.permissions,
-    baseline: inspection.report.baseline,
+    permissions: describePermissions(inspection.manifest.permissions),
+    baseline: baselinePermissions(),
     networkHosts: inspection.manifest.networkHosts || [],
-    report: inspection.report,
     icon: inspection.icon || '',
     size: inspection.size,
     sourceFiles: extractSourcePreview(inspection.files, inspection.manifest),
   };
-}
-
-function hashFiles(files) {
-  const hashes = {};
-  for (const [name, data] of files) hashes[name] = sha256(data);
-  return hashes;
 }
 
 function writeFiles(dir, files) {
@@ -460,26 +357,17 @@ function writeFiles(dir, files) {
   }
 }
 
-function signatureLabel(value) {
-  if (value === 'verified') return 'подпись проверена';
-  if (value === 'invalid') return 'подпись недействительна';
-  return 'без подписи';
-}
-
-function newDataId() {
-  return `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}`;
-}
-
-/**
- * @param {{keepData?: boolean}} options keepData: false — издатель сменился,
- *   хранилище, секреты и настройки старой версии новой не передаются.
- */
 function installRecord(inspection, { source, registryUrl = '', previous = null, keepData = true }) {
   const manifest = inspection.manifest;
   const now = new Date().toISOString();
   const inherit = previous && keepData !== false ? previous : null;
   const previousSettings = inherit?.settings || {};
   const values = applySettings(manifest, previousSettings);
+  const permissionOverrides =
+    inherit?.permissionOverrides && typeof inherit.permissionOverrides === 'object'
+      ? { ...inherit.permissionOverrides }
+      : {};
+  const permissions = resolvePermissions(manifest.permissions, permissionOverrides);
 
   return {
     id: manifest.id,
@@ -497,23 +385,16 @@ function installRecord(inspection, { source, registryUrl = '', previous = null, 
     installedAt: previous?.installedAt || now,
     updatedAt: now,
     sha256: inspection.sha256,
-    signature: inspection.signature,
-    scan: inspection.report,
-    permissions: manifest.permissions,
+    permissions,
+    permissionOverrides,
     networkHosts: manifest.networkHosts,
-    publisher: publisherOf(inspection),
-    // Метка «чьи это данные»: меняется, когда данные начинаются с нуля, чтобы
-    // откат на версию другого издателя вернул её собственные данные.
-    dataId: inherit ? inherit.dataId || '' : previous ? newDataId() : '',
     settings: values,
     storage: inherit?.storage && typeof inherit.storage === 'object' ? { ...inherit.storage } : {},
     secrets: inherit?.secrets && typeof inherit.secrets === 'object' ? { ...inherit.secrets } : {},
-    files: hashFiles(inspection.files),
     manifest,
     icon: inspection.icon,
     screenshots: inspection.screenshots || [],
     lastError: null,
-    tampered: false,
     dev: false,
     pendingUpdate: null,
   };
@@ -531,12 +412,10 @@ function historyEntry(record) {
     installedAt: record.installedAt,
     updatedAt: record.updatedAt,
     sha256: record.sha256,
-    signature: record.signature,
     manifest: record.manifest,
     permissions: record.permissions,
+    permissionOverrides: record.permissionOverrides || {},
     networkHosts: record.networkHosts,
-    files: record.files,
-    scan: record.scan,
     source: record.source,
     registryUrl: record.registryUrl,
     icon: record.icon,
@@ -544,8 +423,6 @@ function historyEntry(record) {
     settings: record.settings,
     storage: record.storage,
     secrets: record.secrets,
-    publisher: record.publisher,
-    dataId: record.dataId || '',
   };
 }
 
@@ -568,18 +445,6 @@ function trimHistory(id, history) {
       });
     }
   }
-}
-
-function verifyFilesIn(dir, files) {
-  for (const [name, expected] of Object.entries(files || {})) {
-    try {
-      const data = fs.readFileSync(path.join(dir, ...name.split('/')));
-      if (sha256(data) !== expected) return false;
-    } catch {
-      return false;
-    }
-  }
-  return true;
 }
 
 /**
@@ -628,15 +493,12 @@ function install(inspection, options = {}) {
     }
     if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true, force: true });
 
-    // Издатель сравнивается здесь, а не только в диалоге: так данные не
-    // утекут к чужому пакету ни по какому пути установки.
-    const trust = compareUpdate(existing, inspection);
-    const keepData = options.keepData === false ? false : trust ? trust.keepData : true;
+    const keepData = options.keepData !== false;
     const record = installRecord(inspection, { ...options, previous: existing, keepData });
     record.history = history;
     state.set(record);
 
-    return { ok: true, record, trust, dataKept: Boolean(existing) && keepData };
+    return { ok: true, record, dataKept: Boolean(existing) && keepData };
   } catch (err) {
     try {
       fs.rmSync(temp, { recursive: true, force: true });
@@ -648,25 +510,7 @@ function install(inspection, options = {}) {
   }
 }
 
-function currentSettings(override) {
-  const base =
-    override && typeof override === 'object'
-      ? override
-      : (() => {
-          try {
-            return state.getSettings();
-          } catch {
-            return { ...state.DEFAULT_SETTINGS };
-          }
-        })();
-  return {
-    ...state.DEFAULT_SETTINGS,
-    ...base,
-    requireSignatures: PUBLIC_KEYS.length > 0 && base.requireSignatures === true,
-  };
-}
-
-function rollback(id, version, options = {}) {
+function rollback(id, version) {
   const record = state.get(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
   if (record.dev) return { ok: false, error: 'Для dev-плагина откат не нужен' };
@@ -677,32 +521,10 @@ function rollback(id, version, options = {}) {
   if (!entry) return { ok: false, error: 'Такая версия не найдена в истории' };
   if (!entry.manifest) return { ok: false, error: 'В истории нет манифеста версии' };
 
-  const report = entry.scan || { verdict: 'review' };
-  const signature = entry.signature || 'unsigned';
-  const decision = installDecision({
-    report,
-    signature,
-    settings: currentSettings(options.settings),
-    update: true,
-  });
-  if (!decision.ok) {
-    logger.warn('plugins', 'rollback blocked by security or signature policy', {
-      id,
-      version,
-      reason: decision.reason,
-      verdict: report.verdict,
-      signature,
-    });
-    return { ok: false, error: decision.message };
-  }
-
   const target = state.pluginDir(id);
   const backupDir = path.join(state.versionsDir(id), version);
   if (!fs.existsSync(backupDir)) {
     return { ok: false, error: 'Резервная копия версии не найдена' };
-  }
-  if (!verifyFilesIn(backupDir, entry.files)) {
-    return { ok: false, error: 'Резервная копия повреждена' };
   }
 
   let currentEntry = null;
@@ -721,6 +543,14 @@ function rollback(id, version, options = {}) {
     fs.rmSync(backupDir, { recursive: true, force: true });
 
     const manifest = entry.manifest;
+    const permissionOverrides =
+      record.permissionOverrides && typeof record.permissionOverrides === 'object'
+        ? { ...record.permissionOverrides }
+        : entry.permissionOverrides && typeof entry.permissionOverrides === 'object'
+          ? { ...entry.permissionOverrides }
+          : {};
+    const permissions = resolvePermissions(manifest.permissions || [], permissionOverrides);
+
     const restored = {
       ...record,
       version: entry.version,
@@ -738,12 +568,10 @@ function rollback(id, version, options = {}) {
       installedAt: entry.installedAt || record.installedAt,
       updatedAt: new Date().toISOString(),
       sha256: entry.sha256,
-      signature: entry.signature,
       manifest,
-      permissions: entry.permissions,
+      permissions,
+      permissionOverrides,
       networkHosts: entry.networkHosts,
-      files: entry.files,
-      scan: entry.scan,
       source: entry.source,
       registryUrl: entry.registryUrl,
       icon: entry.icon !== undefined ? entry.icon : record.icon,
@@ -754,17 +582,6 @@ function rollback(id, version, options = {}) {
       lastCrashAt: 0,
     };
     restored.settings = applySettings(entry.manifest || { settings: [] }, record.settings);
-    // Версия другого издателя жила со своими данными: возвращаем их, а данные
-    // текущей версии остаются в её записи истории.
-    if ((entry.dataId || '') !== (record.dataId || '')) {
-      restored.dataId = entry.dataId || '';
-      restored.settings = applySettings(entry.manifest || { settings: [] }, entry.settings || {});
-      restored.storage =
-        entry.storage && typeof entry.storage === 'object' ? { ...entry.storage } : {};
-      restored.secrets =
-        entry.secrets && typeof entry.secrets === 'object' ? { ...entry.secrets } : {};
-    }
-    restored.publisher = recordPublisher(entry);
     restored.history = [
       ...(currentEntry ? [currentEntry] : []),
       ...history.filter((item) => item.version !== version),
@@ -790,9 +607,7 @@ function remove(id) {
 }
 
 /**
- * Проверяет, что файлы установленного плагина не изменились. Плагин не имеет
- * доступа к файловой системе, поэтому любое расхождение — это ручная правка
- * или повреждение; такой плагин не запускаем.
+ * Проверяет, что папка и точка входа установленного плагина существуют.
  */
 function verifyInstalled(record) {
   if (!record) return { ok: false, reason: 'missing', error: 'Плагин не найден' };
@@ -803,16 +618,11 @@ function verifyInstalled(record) {
     return { ok: false, reason: 'missing-dir', error: 'Папка плагина удалена' };
   }
 
-  const files = record.files && typeof record.files === 'object' ? record.files : {};
-  for (const [name, expected] of Object.entries(files)) {
-    const target = path.join(dir, ...name.split('/'));
-    try {
-      const data = fs.readFileSync(target);
-      if (sha256(data) !== expected) {
-        return { ok: false, reason: 'tampered', error: `Файл «${name}» изменён после установки` };
-      }
-    } catch {
-      return { ok: false, reason: 'missing-file', error: `Файл «${name}» отсутствует` };
+  const mainFile = record.manifest?.main;
+  if (mainFile) {
+    const target = path.join(dir, ...mainFile.split('/'));
+    if (!fs.existsSync(target)) {
+      return { ok: false, reason: 'missing-file', error: `Файл «${mainFile}» отсутствует` };
     }
   }
 
@@ -938,9 +748,7 @@ module.exports = {
   saveRecord,
   setRecordSettings,
   defaultSettingsFor,
-  signatureLabel,
   downloadPackage,
   getDownloadSessionForTests,
   readLimited,
-  installDecision,
 };

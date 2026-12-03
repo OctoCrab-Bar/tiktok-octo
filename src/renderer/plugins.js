@@ -17,15 +17,13 @@
     content: $('pluginsContent'),
     version: $('pluginsVersion'),
     btnClose: $('btnPluginsClose'),
-    pluginDir: $('pluginDir'),
+    btnFolder: $('btnFolder'),
     toast: $('pluginsToast'),
     installedList: $('installedList'),
     installedEmpty: $('installedEmpty'),
-    installedMeta: $('installedMeta'),
     badgeInstalled: $('badgeInstalled'),
-    switchAllowUnsigned: $('switchAllowUnsigned'),
-    switchRequireSignatures: $('switchRequireSignatures'),
-    rowRequireSignatures: $('rowRequireSignatures'),
+    pluginDetail: $('pluginDetail'),
+    telegramPanel: $('telegramPanel'),
   };
 
   let state = {
@@ -36,10 +34,11 @@
     info: {},
   };
   let info = {};
-  let activeTab = 'catalog';
+  let selectedId = null;
+  let activeDetailTab = 'overview';
   let toastTimer = null;
   let rendered = false;
-  const openDetails = new Set();
+  let shouldResetDetailScroll = false;
 
   // --- Мелкие DOM-помощники ---------------------------------------------------
 
@@ -61,13 +60,6 @@
     return button;
   }
 
-  function formatBytes(bytes) {
-    const value = Number(bytes) || 0;
-    if (value < 1024) return `${value} Б`;
-    if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} КБ`;
-    return `${(value / 1024 / 1024).toFixed(1)} МБ`;
-  }
-
   function formatDate(value) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return '';
@@ -80,13 +72,8 @@
     }
   }
 
-  function scanLabel(verdict) {
-    if (verdict === 'safe') return 'замечаний нет';
-    if (verdict === 'blocked') return 'запрещено';
-    return 'есть предупреждения';
-  }
-
   function showToast(text, error = false) {
+    if (!el.toast) return;
     el.toast.textContent = text;
     el.toast.classList.toggle('toast--error', Boolean(error));
     el.toast.hidden = false;
@@ -113,10 +100,10 @@
     }
   }
 
-  // --- Общие элементы карточек ------------------------------------------------
+  // --- Общие элементы интерфейса ----------------------------------------------
 
-  function cardIcon(item) {
-    const icon = node('div', 'card-icon');
+  function pluginIcon(item, className = 'plugin-detail-icon') {
+    const icon = node('div', className);
     if (typeof item.icon === 'string' && item.icon.startsWith('data:image/')) {
       const image = document.createElement('img');
       image.src = item.icon;
@@ -126,11 +113,14 @@
     }
     const name = String(item.name || item.id || '?').trim();
     icon.textContent = name.slice(0, 1) || '?';
+    icon.dataset.i18nSkip = '1';
     return icon;
   }
 
-  function pill(text, kind = '') {
-    return node('span', `pill${kind ? ` pill--${kind}` : ''}`, text);
+  function pill(text, kind = '', skipI18n = false) {
+    const badge = node('span', `pill${kind ? ` pill--${kind}` : ''}`, text);
+    if (skipI18n) badge.dataset.i18nSkip = '1';
+    return badge;
   }
 
   function permissionChips(permissions, container) {
@@ -144,88 +134,140 @@
     }
   }
 
-  function cardMeta(items) {
-    const meta = node('div', 'card-meta');
-    items.filter(Boolean).forEach((value, index) => {
-      if (index > 0) meta.append(node('span', 'dot'));
-      meta.append(node('span', '', value));
-    });
-    return meta;
-  }
-
   function sourcePill(record) {
     if (record.dev) return pill('разработка', 'warn');
     if (record.source === 'registry') return pill('каталог');
     return pill('файл');
   }
 
-  function signaturePill(record) {
-    const value = record.signature;
-    if (value === 'verified') return pill('официальный', 'ok');
-    if (value === 'invalid') return pill('подпись неверна', 'error');
-    // Неподписанный плагин с правами высокого риска выделен тем же цветом,
-    // что и чипы прав высокого риска.
-    return pill('без подписи', record.risk === 'high' ? 'error' : '');
+  function statusKind(record) {
+    if (record.lastError) return 'error';
+    if (record.active) return 'active';
+    if (record.enabled) return 'stopped';
+    return 'off';
   }
+
+  function statusPill(record) {
+    if (record.active) return pill('работает', 'ok');
+    if (record.enabled) return pill('остановлен', 'warn');
+    return pill('выключен');
+  }
+
+  function createSwitch({ checked, ariaLabel, disabled = false }) {
+    const toggle = node('span', 'switch switch--sm');
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('tabindex', disabled ? '-1' : '0');
+    toggle.setAttribute('aria-checked', String(Boolean(checked)));
+    if (ariaLabel) toggle.setAttribute('aria-label', ariaLabel);
+    if (disabled) toggle.setAttribute('aria-disabled', 'true');
+    return toggle;
+  }
+
+  // --- Список плагинов слева --------------------------------------------------
+
+  function sidebarRow(record) {
+    const selected = record.id === selectedId;
+    const row = node('div', `plugin-row${selected ? ' is-selected' : ''}`);
+    row.dataset.pluginId = record.id;
+
+    const btn = node('button', 'plugin-row-btn');
+    btn.type = 'button';
+    btn.dataset.selectPlugin = record.id;
+    btn.setAttribute('aria-current', selected ? 'true' : 'false');
+
+    btn.append(pluginIcon(record, 'plugin-row-icon'));
+
+    const textWrap = node('span', 'plugin-row-text');
+    const nameEl = node('span', 'plugin-row-name', record.name);
+    nameEl.dataset.i18nSkip = '1';
+    textWrap.append(nameEl);
+
+    const sub = node('span', 'plugin-row-sub');
+    sub.append(node('span', `status-dot status-dot--${statusKind(record)}`));
+    const ver = node('span', '', `v${record.version}`);
+    ver.dataset.i18nSkip = '1';
+    sub.append(ver);
+    if (record.dev) {
+      sub.append(node('span', 'plugin-row-tag', 'dev'));
+    } else if (record.cosmetic) {
+      sub.append(node('span', 'plugin-row-tag', 'косметика'));
+    }
+    textWrap.append(sub);
+    btn.append(textWrap);
+
+    const toggle = createSwitch({
+      checked: record.enabled === true,
+      ariaLabel: `Включить или выключить «${record.name}»`,
+      disabled: Boolean(state.busy),
+    });
+    toggle.dataset.act = 'enable';
+    toggle.dataset.id = record.id;
+
+    row.append(btn, toggle);
+    return row;
+  }
+
+  // --- Вкладки деталей выбранного плагина -------------------------------------
 
   function addPermissionsDetail(container, record) {
     const block = node('div', 'detail-block');
-    block.append(node('h4', '', 'Разрешения'));
-    const items = [...(record.permissions || []), ...(record.baseline || [])];
-    if (!items.length) {
-      block.append(node('p', '', 'Дополнительных разрешений нет.'));
+    const head = node('div', 'detail-block-head');
+    head.append(node('h4', '', 'Разрешения'));
+    if (record.hasPermissionOverrides) {
+      head.append(
+        makeButton(
+          'Сбросить по умолчанию',
+          'ghost perm-reset',
+          'resetPermissions',
+          { id: record.id },
+          { disabled: Boolean(state.busy) },
+        ),
+      );
     }
-    for (const permission of items) {
-      const row = node('div', 'permission-row');
-      row.append(node('span', `chip chip--${permission.risk}`, permission.label));
-      row.append(node('span', 'permission-text', permission.description));
-      block.append(row);
-    }
-    container.append(block);
-  }
-
-  function addScanDetail(container, record) {
-    const block = node('div', 'detail-block');
-    const head = node('div', 'card-title-row');
-    head.append(node('h4', '', 'Проверка безопасности'));
-    head.append(
-      node(
-        'span',
-        `verdict verdict--${record.scan?.verdict || 'review'}`,
-        scanLabel(record.scan?.verdict),
-      ),
-    );
     block.append(head);
 
-    const scan = record.scan || {};
+    const list = node('div', 'permission-list');
+    const items = Array.isArray(record.allPermissions) ? record.allPermissions : [];
+    for (const permission of items) {
+      const row = node('div', `permission-toggle-row${permission.enabled ? ' is-enabled' : ''}`);
+      row.dataset.permRow = '';
+      row.dataset.id = record.id;
+      row.dataset.perm = permission.id;
+
+      const infoWrap = node('div', 'permission-toggle-info');
+      const titleRow = node('div', 'permission-toggle-head');
+      titleRow.append(
+        node(
+          'span',
+          `chip${permission.enabled ? ` chip--${permission.risk}` : ''}`,
+          permission.label,
+        ),
+      );
+      if (permission.requested) {
+        titleRow.append(pill('из манифеста'));
+      }
+      infoWrap.append(titleRow);
+      infoWrap.append(node('span', 'permission-text', permission.description));
+
+      const toggle = createSwitch({
+        checked: permission.enabled === true,
+        ariaLabel: permission.label,
+      });
+      toggle.dataset.permToggle = '';
+      toggle.dataset.id = record.id;
+      toggle.dataset.perm = permission.id;
+
+      row.append(infoWrap, toggle);
+      list.append(row);
+    }
+    block.append(list);
     block.append(
       node(
         'p',
-        '',
-        `${scan.files || 0} файлов · ${formatBytes(scan.bytes)} · предупреждений: ${scan.warnings || 0}`,
+        'permission-baseline',
+        'Базовые возможности (интерфейс, хранилище, уведомления) доступны всегда.',
       ),
     );
-
-    const findings = Array.isArray(scan.findings) ? scan.findings : [];
-    if (!findings.length) {
-      block.append(node('p', '', 'Запрещённых конструкций и подозрительных мест не найдено.'));
-    } else {
-      for (const finding of findings.slice(0, 40)) {
-        const row = node(
-          'div',
-          `finding finding--${finding.severity === 'block' ? 'block' : 'warn'}`,
-        );
-        row.append(node('span', 'finding-mark', finding.severity === 'block' ? '!' : '·'));
-        row.append(
-          node(
-            'span',
-            '',
-            `${finding.file || 'код'}${finding.line ? `:${finding.line}` : ''} — ${finding.message}`,
-          ),
-        );
-        block.append(row);
-      }
-    }
     container.append(block);
   }
 
@@ -248,8 +290,8 @@
   }
 
   function addLogsDetail(container, record) {
-    const block = node('div', 'detail-block');
-    const head = node('div', 'card-title-row');
+    const block = node('div', 'detail-block detail-block--logs');
+    const head = node('div', 'detail-block-head');
     head.append(node('h4', '', 'Логи'));
     const refresh = makeButton('Обновить', 'ghost', 'logs', { id: record.id });
     refresh.classList.add('log-refresh');
@@ -258,6 +300,7 @@
 
     const pre = node('pre', 'plugin-logs', logsText(record.logs));
     pre.dataset.pluginLogs = record.id;
+    pre.dataset.i18nSkip = '1';
     block.append(pre);
     container.append(block);
   }
@@ -270,14 +313,18 @@
     for (const item of history) {
       const row = node('div', 'version-row');
       const text = node('div', 'version-text');
-      text.append(node('strong', '', `v${item.version}`));
-      const meta = [];
-      if (item.installedAt) meta.push(formatDate(item.installedAt));
-      if (item.signature === 'verified') meta.push('подпись');
-      if (item.verdict) meta.push(scanLabel(item.verdict));
-      if (meta.length) text.append(node('small', '', meta.join(' · ')));
+      const ver = node('strong', '', `v${item.version}`);
+      ver.dataset.i18nSkip = '1';
+      text.append(ver);
+      if (item.installedAt) {
+        const metaEl = node('small', '', formatDate(item.installedAt));
+        metaEl.dataset.i18nSkip = '1';
+        text.append(metaEl);
+      }
       row.append(text);
-      const button = makeButton('Откатить', 'ghost', 'rollback', { id: record.id });
+      const button = makeButton('Откатить', 'ghost setting-mini-btn', 'rollback', {
+        id: record.id,
+      });
       button.dataset.version = item.version;
       row.append(button);
       block.append(row);
@@ -323,13 +370,13 @@
       };
 
       if (setting.type === 'boolean') {
-        const toggle = node('span', 'switch');
-        toggle.setAttribute('role', 'switch');
-        toggle.setAttribute('tabindex', '0');
+        const toggle = createSwitch({
+          checked: setting.value === true,
+          ariaLabel: setting.title,
+        });
         toggle.dataset.settingToggle = '';
         toggle.dataset.id = record.id;
         toggle.dataset.key = setting.key;
-        toggle.setAttribute('aria-checked', String(setting.value === true));
         row.append(toggle);
       } else if (setting.type === 'select') {
         const select = node('select', 'select');
@@ -423,83 +470,127 @@
     container.append(block);
   }
 
-  function addAboutDetail(container, record) {
-    const block = node('div', 'detail-block');
-    block.append(node('h4', '', 'О плагине'));
-    const list = node('ul');
-    list.append(node('li', '', `Источник: ${record.sourceLabel || record.source || 'файл'}`));
-    list.append(node('li', '', `Лицензия: ${record.license || 'UNLICENSED'}`));
-    list.append(node('li', '', `Подпись: ${record.signatureLabel || 'без подписи'}`));
-    list.append(node('li', '', `Минимальная версия: ${record.minAppVersion || '0.0.0'}`));
+  function addInfoRow(grid, text, skipValue = false, label = '') {
+    const item = node('div', 'plugin-info-item');
+    if (label) {
+      item.append(node('span', 'plugin-info-label', label));
+      const val = node('span', 'plugin-info-value', text);
+      if (skipValue) val.dataset.i18nSkip = '1';
+      item.append(val);
+    } else {
+      const single = node('span', 'plugin-info-single', text);
+      if (skipValue) single.dataset.i18nSkip = '1';
+      item.append(single);
+    }
+    grid.append(item);
+  }
+
+  function addOverviewDetail(container, record) {
+    container.append(node('p', 'plugin-detail-desc', record.description || 'Без описания.'));
+
+    addScreenshotsDetail(container, record);
+
+    const permBlock = node('div', 'detail-block');
+    const permHead = node('div', 'detail-block-head');
+    permHead.append(node('h4', '', 'Разрешения'));
+    const jumpBtn = node('button', 'ghost perm-reset', 'Настроить разрешения');
+    jumpBtn.type = 'button';
+    jumpBtn.dataset.jumpTab = 'permissions';
+    permHead.append(jumpBtn);
+    permBlock.append(permHead);
+
+    const chips = node('div', 'chips');
+    permissionChips(record.permissions, chips);
+    permBlock.append(chips);
+    container.append(permBlock);
+
+    const aboutBlock = node('div', 'detail-block');
+    aboutBlock.append(node('h4', '', 'О плагине'));
+    const grid = node('div', 'plugin-info-grid');
+    addInfoRow(grid, `Источник: ${record.sourceLabel || record.source || 'файл'}`);
+    addInfoRow(grid, record.license || 'UNLICENSED', true, 'Лицензия');
+    addInfoRow(grid, record.minAppVersion || '0.0.0', true, 'Минимальная версия');
     if (record.secretsCount) {
-      list.append(node('li', '', `Секретов сохранено: ${record.secretsCount}`));
+      addInfoRow(grid, `Секретов сохранено: ${record.secretsCount}`);
     }
     if (record.networkHosts?.length) {
-      list.append(node('li', '', `Сетевые хосты: ${record.networkHosts.join(', ')}`));
+      addInfoRow(grid, record.networkHosts.join(', '), true, 'Сетевые хосты');
     }
     if (record.installedAt) {
-      list.append(node('li', '', `Установлен: ${formatDate(record.installedAt)}`));
+      addInfoRow(grid, formatDate(record.installedAt), true, 'Установлен');
     }
     const resources = record.resources;
     if (resources) {
       const kb = (value) => `${Math.round((Number(value) || 0) / 1024)} КБ`;
-      list.append(
-        node('li', '', `Хранилище: ${kb(resources.storageBytes)} из ${kb(resources.storageLimit)}`),
-      );
-      list.append(node('li', '', `Команды: ${resources.commands} из ${resources.commandsLimit}`));
-      list.append(node('li', '', `Строки панели: ${resources.rows} из ${resources.rowsLimit}`));
-      list.append(
-        node(
-          'li',
-          '',
-          `Скрипт страницы: таймаут ${Math.round((resources.scriptTimeoutMs || 0) / 1000)} с`,
-        ),
+      addInfoRow(grid, `Хранилище: ${kb(resources.storageBytes)} из ${kb(resources.storageLimit)}`);
+      addInfoRow(grid, `Команды: ${resources.commands} из ${resources.commandsLimit}`);
+      addInfoRow(grid, `Строки панели: ${resources.rows} из ${resources.rowsLimit}`);
+      addInfoRow(
+        grid,
+        `Скрипт страницы: таймаут ${Math.round((resources.scriptTimeoutMs || 0) / 1000)} с`,
       );
     }
-    if (record.updatedAt) list.append(node('li', '', `Обновлён: ${formatDate(record.updatedAt)}`));
-    block.append(list);
+    if (record.updatedAt) {
+      addInfoRow(grid, formatDate(record.updatedAt), true, 'Обновлён');
+    }
+    aboutBlock.append(grid);
 
     if (record.homepage || record.sourceCode) {
-      const links = node('div', 'settings-actions');
+      const links = node('div', 'plugin-info-links');
       if (record.homepage) {
-        links.append(makeButton('Сайт', 'ghost', 'home', { url: record.homepage }));
+        links.append(
+          makeButton('Сайт', 'ghost setting-mini-btn', 'home', { url: record.homepage }),
+        );
       }
       if (record.sourceCode) {
-        links.append(makeButton('Исходники', 'ghost', 'home', { url: record.sourceCode }));
+        links.append(
+          makeButton('Исходники', 'ghost setting-mini-btn', 'home', { url: record.sourceCode }),
+        );
       }
-      block.append(links);
+      aboutBlock.append(links);
     }
+    container.append(aboutBlock);
 
-    container.append(block);
+    addHistoryDetail(container, record);
   }
 
-  // --- Установленные ----------------------------------------------------------
+  function renderDetail(record) {
+    if (!el.pluginDetail) return;
+    if (!record) {
+      el.pluginDetail.hidden = true;
+      el.pluginDetail.replaceChildren();
+      return;
+    }
+    el.pluginDetail.hidden = false;
 
-  function installedCard(record) {
-    const card = node('article', 'card card--wide');
-    if (record.tampered || record.lastError) card.classList.add('card--error');
+    const prevBody = el.pluginDetail.querySelector('.plugin-detail-body');
+    const prevScroll = prevBody && !shouldResetDetailScroll ? prevBody.scrollTop : 0;
+    shouldResetDetailScroll = false;
 
-    const head = node('div', 'card-head');
-    head.append(cardIcon(record));
+    const head = node('header', 'plugin-detail-head');
+    head.append(pluginIcon(record, 'plugin-detail-icon'));
 
-    const titleBlock = node('div', 'card-title-block');
-    const titleRow = node('div', 'card-title-row');
-    titleRow.append(node('h3', 'card-title', record.name));
-    titleRow.append(pill(`v${record.version}`));
+    const titleWrap = node('div', 'plugin-detail-title-wrap');
+    const titleRow = node('div', 'plugin-detail-title-row');
+    const title = node('h2', 'plugin-detail-title', record.name);
+    title.dataset.i18nSkip = '1';
+    titleRow.append(title);
+    titleRow.append(pill(`v${record.version}`, '', true));
     titleRow.append(sourcePill(record));
-    titleRow.append(signaturePill(record));
     if (record.cosmetic) titleRow.append(pill('косметика', 'ok'));
-    titleBlock.append(titleRow);
-    titleBlock.append(
-      node(
-        'p',
-        'card-author',
-        `${record.author?.name || 'неизвестный автор'} · ${record.license || 'UNLICENSED'}`,
-      ),
-    );
-    head.append(titleBlock);
+    titleRow.append(statusPill(record));
+    titleWrap.append(titleRow);
 
-    const actions = node('div', 'card-actions');
+    const authorLine = node('p', 'plugin-detail-author');
+    const authorSpan = node('span', '', record.author?.name || 'неизвестный автор');
+    if (record.author?.name) authorSpan.dataset.i18nSkip = '1';
+    const licenseSpan = node('span', '', record.license || 'UNLICENSED');
+    licenseSpan.dataset.i18nSkip = '1';
+    authorLine.append(authorSpan, ' · ', licenseSpan);
+    titleWrap.append(authorLine);
+    head.append(titleWrap);
+
+    const actions = node('div', 'plugin-detail-actions');
     if (record.cosmetic && !record.enabled) {
       actions.append(
         makeButton(
@@ -546,226 +637,193 @@
       ),
     );
     head.append(actions);
-    card.append(head);
 
-    card.append(node('p', 'card-description', record.description || 'Без описания.'));
-
-    const switches = node('div', 'row-switches');
-    const enable = node('label', 'inline-switch');
-    const enableSwitch = node('span', 'switch');
-    enableSwitch.setAttribute('role', 'switch');
-    enableSwitch.setAttribute('tabindex', '0');
-    enableSwitch.setAttribute('aria-checked', String(record.enabled === true));
-    enableSwitch.dataset.act = 'enable';
-    enableSwitch.dataset.id = record.id;
-    if (record.tampered) enableSwitch.setAttribute('aria-disabled', 'true');
-    enable.append(enableSwitch, node('span', '', record.enabled ? 'Включён' : 'Выключен'));
-    switches.append(enable);
-
-    if (record.active) switches.append(node('span', 'chip chip--low', 'работает'));
-    else if (record.enabled) switches.append(node('span', 'chip chip--medium', 'остановлен'));
-    card.append(switches);
-
-    if (record.tampered) {
-      card.append(
-        node(
-          'div',
-          'card-banner',
-          'Файлы изменены после установки. Плагин остановлен — переустановите его.',
-        ),
-      );
-    } else if (record.lastError) {
-      card.append(node('div', 'card-banner', record.lastError));
-    }
-    if (record.scan?.verdict === 'review') {
-      card.append(
-        node(
-          'div',
-          'card-banner card-banner--warn',
-          `Статическая проверка нашла ${record.scan.warnings || 0} предупреждений. Подробности ниже.`,
-        ),
-      );
-    }
-    if (record.scan?.verdict === 'blocked') {
-      card.append(
-        node('div', 'card-banner', 'Проверка безопасности запретила запуск этого плагина.'),
-      );
+    const fragments = [head];
+    if (record.lastError) {
+      fragments.push(node('div', 'card-banner', record.lastError));
     }
 
-    const chips = node('div', 'chips');
-    permissionChips(record.permissions, chips);
-    card.append(chips);
-
-    card.append(
-      cardMeta([
-        record.sourceLabel,
-        record.installedAt ? `установлен ${formatDate(record.installedAt)}` : '',
-        record.networkHosts?.length ? `сеть: ${record.networkHosts.join(', ')}` : '',
-      ]),
-    );
-
-    const details = document.createElement('details');
-    details.className = 'details';
-    details.dataset.pluginDetails = record.id;
-    if (openDetails.has(record.id)) details.open = true;
-    details.addEventListener('toggle', () => {
-      if (details.open) openDetails.add(record.id);
-      else openDetails.delete(record.id);
+    const allPerms = Array.isArray(record.allPermissions) ? record.allPermissions : [];
+    const enabledPermsCount = allPerms.filter((item) => item.enabled).length;
+    const tabsSpec = [{ id: 'overview', label: 'Обзор' }];
+    if (record.settings?.length) {
+      tabsSpec.push({ id: 'settings', label: 'Настройки' });
+    }
+    tabsSpec.push({
+      id: 'permissions',
+      label: 'Разрешения',
+      count: `${enabledPermsCount}/${allPerms.length}`,
     });
-    details.append(node('summary', '', 'Разрешения, проверка, логи и настройки'));
-    const grid = node('div', 'detail-grid');
-    addPermissionsDetail(grid, record);
-    addScanDetail(grid, record);
-    addLogsDetail(grid, record);
-    addScreenshotsDetail(grid, record);
-    addSettingsDetail(grid, record);
-    addHistoryDetail(grid, record);
-    addAboutDetail(grid, record);
-    details.append(grid);
-    card.append(details);
+    tabsSpec.push({ id: 'logs', label: 'Логи' });
 
-    return card;
-  }
+    if (!tabsSpec.some((tab) => tab.id === activeDetailTab)) {
+      activeDetailTab = 'overview';
+    }
 
-  function renderInstalled() {
-    const records = state.installed || [];
-    el.installedList.replaceChildren(...records.map(installedCard));
-    el.installedEmpty.hidden = records.length > 0;
-    el.installedEmpty.querySelector('h3').textContent = 'Плагинов пока нет';
-    el.installedEmpty.querySelector('p').textContent =
-      'Скачайте плагин из Telegram-канала t.me/octo_plugins и установите файл .octoplugin.';
+    const tabsBar = node('div', 'plugin-tabs');
+    tabsBar.setAttribute('role', 'tablist');
+    tabsBar.setAttribute('aria-label', 'Вкладки плагина');
+    for (const tab of tabsSpec) {
+      const btn = node('button', 'plugin-tab');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.dataset.detailTab = tab.id;
+      const isSelected = tab.id === activeDetailTab;
+      btn.setAttribute('aria-selected', String(isSelected));
+      if (isSelected) btn.classList.add('is-active');
+      btn.append(node('span', '', tab.label));
+      if (tab.count) {
+        const count = node('span', 'plugin-tab-count', tab.count);
+        count.dataset.i18nSkip = '1';
+        btn.append(count);
+      }
+      tabsBar.append(btn);
+    }
+    fragments.push(tabsBar);
 
-    const total = state.installed?.length || 0;
-    const enabled = state.installed?.filter((record) => record.enabled).length || 0;
-    el.installedMeta.textContent = total
-      ? `Плагинов: ${total} · включено ${enabled}`
-      : 'Пока ничего не установлено';
-    el.badgeInstalled.hidden = total === 0;
-    el.badgeInstalled.textContent = String(total);
-  }
+    const body = node('div', 'plugin-detail-body');
+    body.setAttribute('role', 'tabpanel');
+    if (activeDetailTab === 'permissions') {
+      addPermissionsDetail(body, record);
+    } else if (activeDetailTab === 'settings') {
+      addSettingsDetail(body, record);
+    } else if (activeDetailTab === 'logs') {
+      addLogsDetail(body, record);
+    } else {
+      addOverviewDetail(body, record);
+    }
+    fragments.push(body);
 
-  // --- Настройки --------------------------------------------------------------
-
-  function setSwitch(element, value) {
-    element.setAttribute('aria-checked', String(Boolean(value)));
-  }
-
-  function renderSettings() {
-    const settings = state.settings || {};
-    const hasTrustedKeys = state.hasTrustedKeys === true;
-    if (el.rowRequireSignatures) el.rowRequireSignatures.hidden = !hasTrustedKeys;
-    setSwitch(el.switchAllowUnsigned, settings.allowUnsigned !== false);
-    setSwitch(el.switchRequireSignatures, hasTrustedKeys && settings.requireSignatures === true);
+    el.pluginDetail.replaceChildren(...fragments);
+    body.scrollTop = prevScroll;
   }
 
   // --- Общая отрисовка --------------------------------------------------------
 
-  function syncNavIndicator() {
-    const group = el.panel.querySelector('.plugins-nav-group');
-    if (!group) return;
-    let indicator = group.querySelector('.plugins-nav-indicator');
-    if (!indicator) {
-      indicator = document.createElement('div');
-      indicator.className = 'plugins-nav-indicator';
-      indicator.setAttribute('aria-hidden', 'true');
-      group.prepend(indicator);
+  function renderInstalled() {
+    const records = state.installed || [];
+    if (!records.some((record) => record.id === selectedId)) {
+      selectedId = records[0]?.id || null;
+      shouldResetDetailScroll = true;
     }
-    const activeHead = group.querySelector('.panel-cat-head.is-current');
-    if (!activeHead || activeHead.offsetHeight <= 0 || el.panel.hidden) {
-      group.classList.remove('has-indicator');
-      indicator.style.opacity = '0';
-      return;
-    }
-    const top = activeHead.offsetTop;
-    const prevTop = Number(indicator.dataset.top);
-    const dist = Number.isFinite(prevTop) ? Math.abs(top - prevTop) : 0;
-    const dur = Math.round(Math.min(420, Math.max(240, 210 + dist * 0.34)));
 
-    const wasVisible = indicator.style.opacity === '1' && group.classList.contains('has-indicator');
-    if (!wasVisible) indicator.style.transition = 'none';
-    group.classList.add('has-indicator');
-    indicator.dataset.top = String(top);
-    indicator.style.setProperty('--ind-dur', `${dur}ms`);
-    indicator.style.height = `${activeHead.offsetHeight}px`;
-    indicator.style.transform = `translateY(${top}px)`;
-    if (!wasVisible) {
-      void indicator.offsetWidth;
-      indicator.style.transition = '';
+    const prevListScroll = el.installedList ? el.installedList.scrollTop : 0;
+    if (el.installedList) {
+      el.installedList.replaceChildren(...records.map(sidebarRow));
+      el.installedList.scrollTop = prevListScroll;
     }
-    indicator.style.opacity = '1';
-  }
 
-  function renderTabs() {
-    for (const item of el.panel.querySelectorAll('[data-tab]')) {
-      const active = item.dataset.tab === activeTab;
-      item.classList.toggle('is-active', active);
-      item.classList.toggle('is-current', active);
-      item.setAttribute('aria-current', active ? 'page' : 'false');
+    if (el.installedEmpty) el.installedEmpty.hidden = records.length > 0;
+    if (el.badgeInstalled) {
+      el.badgeInstalled.hidden = records.length === 0;
+      el.badgeInstalled.textContent = String(records.length);
     }
-    for (const page of el.panel.querySelectorAll('[data-page]')) {
-      page.hidden = page.dataset.page !== activeTab;
-    }
-    window.requestAnimationFrame(syncNavIndicator);
+    if (el.telegramPanel) el.telegramPanel.hidden = records.length > 0;
+
+    const selectedRecord = records.find((record) => record.id === selectedId) || null;
+    renderDetail(selectedRecord);
   }
 
   function render() {
     rendered = true;
-    el.version.textContent = `v${state.version || '—'} · менеджер плагинов`;
-    el.pluginDir.textContent = state.info?.pluginDir || info.pluginDir || '';
-    renderTabs();
+    if (el.version) {
+      el.version.textContent = `v${state.version || '—'}`;
+    }
+    const dir = state.info?.pluginDir || info.pluginDir || '';
+    if (el.btnFolder) {
+      el.btnFolder.title = dir ? `Папка плагинов: ${dir}` : 'Папка плагинов';
+    }
     renderInstalled();
-    renderSettings();
   }
 
   // --- События ----------------------------------------------------------------
 
-  el.content.addEventListener('click', async (event) => {
-    const action = event.target.closest('[data-act]');
-    if (!action) return;
-    const id = action.dataset.id || '';
-    const kind = action.dataset.act;
-
-    if (kind === 'remove') run('remove', { id });
-    else if (kind === 'reload') run('reload', { id });
-    else if (kind === 'devtools') run('openDevTools', { id });
-    else if (kind === 'preview') run('preview', { id });
-    else if (kind === 'rollback') {
-      run('rollback', { id, version: action.dataset.version || '' });
-    } else if (kind === 'logs') {
-      const result = await run('logs', { id });
-      if (result?.logs) updateLogs(id, result.logs);
-    } else if (kind === 'settingAction') {
-      run('pluginSettingAction', { id, key: action.dataset.key || '' });
-    } else if (kind === 'secretSave') {
-      const wrap = action.closest('.setting-secret-wrap');
-      const input = wrap?.querySelector('[data-secret-input]');
-      const value = input ? input.value : '';
-      if (!value) {
-        showToast('Введите значение секрета', true);
-        return;
+  el.panel?.addEventListener('click', async (event) => {
+    const selectBtn = event.target.closest('[data-select-plugin]');
+    if (selectBtn) {
+      const nextId = selectBtn.dataset.selectPlugin || '';
+      if (nextId && nextId !== selectedId) {
+        selectedId = nextId;
+        shouldResetDetailScroll = true;
+        render();
       }
-      const res = await run('pluginSettings', { id, key: action.dataset.key || '', value });
-      if (res?.ok && input) input.value = '';
-    } else if (kind === 'secretClear') {
-      run('pluginSettings', { id, key: action.dataset.key || '', value: '' });
-    } else if (kind === 'home') run('openHomepage', { url: action.dataset.url || '' });
-    else if (kind === 'enable') {
-      run('toggle', { id, enabled: action.getAttribute('aria-checked') !== 'true' });
+      return;
+    }
+
+    const detailTab = event.target.closest('[data-detail-tab], [data-jump-tab]');
+    if (detailTab) {
+      const nextTab = detailTab.dataset.detailTab || detailTab.dataset.jumpTab || 'overview';
+      if (nextTab !== activeDetailTab) {
+        activeDetailTab = nextTab;
+        shouldResetDetailScroll = true;
+        render();
+      }
+      return;
+    }
+
+    const action = event.target.closest('[data-act]');
+    if (action) {
+      const id = action.dataset.id || '';
+      const kind = action.dataset.act;
+
+      if (kind === 'remove') run('remove', { id });
+      else if (kind === 'reload') run('reload', { id });
+      else if (kind === 'devtools') run('openDevTools', { id });
+      else if (kind === 'preview') run('preview', { id });
+      else if (kind === 'rollback') {
+        run('rollback', { id, version: action.dataset.version || '' });
+      } else if (kind === 'logs') {
+        const result = await run('logs', { id });
+        if (result?.logs) updateLogs(id, result.logs);
+      } else if (kind === 'settingAction') {
+        run('pluginSettingAction', { id, key: action.dataset.key || '' });
+      } else if (kind === 'secretSave') {
+        const wrap = action.closest('.setting-secret-wrap');
+        const input = wrap?.querySelector('[data-secret-input]');
+        const value = input ? input.value : '';
+        if (!value) {
+          showToast('Введите значение секрета', true);
+          return;
+        }
+        const res = await run('pluginSettings', { id, key: action.dataset.key || '', value });
+        if (res?.ok && input) input.value = '';
+      } else if (kind === 'secretClear') {
+        run('pluginSettings', { id, key: action.dataset.key || '', value: '' });
+      } else if (kind === 'resetPermissions') {
+        run('resetPermissions', { id });
+      } else if (kind === 'home') {
+        run('openHomepage', { url: action.dataset.url || '' });
+      } else if (kind === 'enable') {
+        run('toggle', { id, enabled: action.getAttribute('aria-checked') !== 'true' });
+      }
+      return;
+    }
+
+    const permRow = event.target.closest('[data-perm-row]');
+    if (permRow) {
+      const toggle = permRow.querySelector('[data-perm-toggle]');
+      if (!toggle) return;
+      const enabled = toggle.getAttribute('aria-checked') !== 'true';
+      run('pluginPermission', {
+        id: permRow.dataset.id || '',
+        permission: permRow.dataset.perm || '',
+        enabled,
+      });
+      return;
+    }
+
+    const settingToggle = event.target.closest('[data-setting-toggle]');
+    if (settingToggle) {
+      const value = settingToggle.getAttribute('aria-checked') !== 'true';
+      run('pluginSettings', {
+        id: settingToggle.dataset.id,
+        key: settingToggle.dataset.key,
+        value,
+      });
     }
   });
 
-  el.content.addEventListener('click', (event) => {
-    const toggle = event.target.closest('[data-setting-toggle]');
-    if (!toggle) return;
-    const value = toggle.getAttribute('aria-checked') !== 'true';
-    run('pluginSettings', {
-      id: toggle.dataset.id,
-      key: toggle.dataset.key,
-      value,
-    });
-  });
-
-  el.content.addEventListener('change', (event) => {
+  el.panel?.addEventListener('change', (event) => {
     const control = event.target.closest('[data-setting]');
     if (!control) return;
     const type = control.dataset.type;
@@ -778,48 +836,21 @@
     });
   });
 
-  el.content.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    const toggle = event.target.closest('[data-setting-toggle]');
-    if (!toggle) return;
-    event.preventDefault();
-    toggle.click();
-  });
-
-  for (const item of el.panel.querySelectorAll('[data-tab]')) {
-    item.addEventListener('click', () => {
-      activeTab = item.dataset.tab;
-      render();
-      el.content.scrollTop = 0;
-    });
-  }
-
-  el.panel.addEventListener('click', (event) => {
+  el.panel?.addEventListener('click', (event) => {
     if (event.target === el.panel) api.action('close').catch(() => {});
   });
-  el.btnClose.addEventListener('click', () => api.action('close').catch(() => {}));
+  el.btnClose?.addEventListener('click', () => api.action('close').catch(() => {}));
 
-  $('btnTelegram').addEventListener('click', () => run('openTelegram'));
-  $('btnInstallFile').addEventListener('click', () => run('installFile'));
-  $('btnInstallFileInline').addEventListener('click', () => run('installFile'));
-  $('btnDocs').addEventListener('click', () => run('openDocs'));
-  $('btnRules').addEventListener('click', () => run('openRules'));
-  $('btnFolder').addEventListener('click', () => run('openFolder'));
-  $('btnSettingsDocs').addEventListener('click', () => run('openDocs'));
-  $('btnSettingsRules').addEventListener('click', () => run('openRules'));
-  $('btnOpenFolder').addEventListener('click', () => run('openFolder'));
-  $('btnReloadDev').addEventListener('click', () => run('reloadDev'));
+  $('btnTelegram')?.addEventListener('click', () => run('openTelegram'));
+  $('btnTelegramEmpty')?.addEventListener('click', () => run('openTelegram'));
+  $('btnInstallFile')?.addEventListener('click', () => run('installFile'));
+  $('btnInstallFileInline')?.addEventListener('click', () => run('installFile'));
+  $('btnDocs')?.addEventListener('click', () => run('openDocs'));
+  $('btnRules')?.addEventListener('click', () => run('openRules'));
+  $('btnFolder')?.addEventListener('click', () => run('openFolder'));
+  $('btnReloadDev')?.addEventListener('click', () => run('reloadDev'));
 
-  el.switchAllowUnsigned.addEventListener('click', () => {
-    const value = el.switchAllowUnsigned.getAttribute('aria-checked') !== 'true';
-    run('setSettings', { patch: { allowUnsigned: value } });
-  });
-  el.switchRequireSignatures.addEventListener('click', () => {
-    const value = el.switchRequireSignatures.getAttribute('aria-checked') !== 'true';
-    run('setSettings', { patch: { requireSignatures: value } });
-  });
-
-  el.panel.addEventListener('keydown', (event) => {
+  el.panel?.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' || event.key === ' ') {
       const toggle = event.target.closest?.('.switch[role="switch"]');
       if (toggle) {
@@ -850,6 +881,5 @@
   })();
 
   // Рисуем пустое состояние до первого ответа, чтобы оверлей не мигал.
-  window.addEventListener('resize', syncNavIndicator);
   if (!rendered) render();
 })();

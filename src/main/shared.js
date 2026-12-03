@@ -18,6 +18,9 @@ const TITLEBAR_H = 50;
 // Верхняя граница «хрома»: полоса заголовка, панель поиска и меню стикеров.
 const MAX_CHROME_H = 480;
 
+// Ширина боковой панели плагинов под кнопкой в шапке.
+const PLUGINS_DRAWER_W = 320;
+
 // Ширина боковой панели функций.
 const PANEL_W = 300;
 
@@ -185,6 +188,7 @@ module.exports = {
   HOME_URL,
   TITLEBAR_H,
   MAX_CHROME_H,
+  PLUGINS_DRAWER_W,
   PANEL_W,
   SIDENAV_W,
   SIDENAV_COLLAPSED_W,

@@ -128,11 +128,13 @@ test('плагин «Градиентная обводка»: CSS и настр�
     await page.evaluate(() => window.octo.cmd('plugins'));
     const manager = page.locator('#pluginsPanel');
     await expect(manager).toBeVisible();
-    await manager.locator('[data-tab="installed"]').click();
-    const card = manager.locator('.card--wide').filter({ hasText: 'Градиентная обводка' });
-    await expect(card).toHaveCount(1);
-    await expect(card).toContainText('Толщина, px');
-    await expect(card).toContainText('Палитра');
+    const listRow = manager.locator('.plugin-row').filter({ hasText: 'Градиентная обводка' });
+    await expect(listRow).toHaveCount(1);
+    await listRow.locator('.plugin-row-btn').click();
+    await manager.locator('[data-detail-tab="settings"]').click();
+    const detail = manager.locator('#pluginDetail');
+    await expect(detail).toContainText('Толщина, px');
+    await expect(detail).toContainText('Палитра');
 
     // Настройки из карточки плагина применяются на лету. UI менеджера
     // перерисовывается после каждого изменения, поэтому меняем через тот же

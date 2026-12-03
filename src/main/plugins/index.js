@@ -13,11 +13,13 @@ const host = require('./host');
 const managerWindow = require('./window');
 const docsWindow = require('./docs-window');
 const { compareVersions, isCompatible, applySettings } = require('./manifest');
-const { installDecision } = require('./security');
-const { PUBLIC_KEYS, trustNotice, needsTrustWarning } = require('./plugin-trust');
-const { compareUpdate } = require('./update-trust');
 const {
+  isKnownPermission,
+  normalizePermissions,
+  resolvePermissions,
   describePermissions,
+  describeAllPermissions,
+  hasPermissionOverrides,
   baselinePermissions,
   highestRisk,
   riskLabel,
@@ -74,19 +76,18 @@ function allRecords() {
     if (!record.settings && record.manifest) {
       record.settings = installer.defaultSettingsFor(record);
     }
-    if (!record.permissions && record.manifest) record.permissions = record.manifest.permissions;
-    if (!record.networkHosts && record.manifest) record.networkHosts = record.manifest.networkHosts;
-    if (!record.scan && record.manifest) {
-      record.scan = {
-        verdict: 'review',
-        findings: [],
-        warnings: 0,
-        blocked: 0,
-        permissions: [],
-        baseline: [],
-        risk: 'medium',
-      };
+    if (Array.isArray(record.permissions)) {
+      record.permissions = normalizePermissions(record.permissions);
+    } else if (record.manifest) {
+      record.permissions = resolvePermissions(
+        record.manifest.permissions,
+        record.permissionOverrides,
+      );
+    } else {
+      record.permissions = [];
     }
+    if (!record.networkHosts && record.manifest) record.networkHosts = record.manifest.networkHosts;
+    record.tampered = false;
     return record;
   });
 
@@ -118,8 +119,6 @@ function updateInfo(record, release) {
     (permission) => !currentPermissions.includes(permission),
   );
   const changedHosts = !sameList(release.networkHosts || [], record.networkHosts || []);
-  const signature = registry.releaseSignature(release);
-  const signatureDowngrade = record.signature === 'verified' && signature !== 'verified';
   const compatible = isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion());
 
   return {
@@ -127,12 +126,9 @@ function updateInfo(record, release) {
     minAppVersion: release.minAppVersion,
     changelog: release.changelog,
     publishedAt: release.publishedAt,
-    signature,
-    signatureDowngrade,
     compatible,
     incompatible: !compatible,
-    blocked: signature === 'invalid',
-    requiresApproval: addedPermissions.length > 0 || changedHosts || signatureDowngrade,
+    requiresApproval: addedPermissions.length > 0 || changedHosts,
     addedPermissions,
     changedHosts,
     permissions: describePermissions(release.permissions),
@@ -152,15 +148,10 @@ function installedView(record) {
   const manifest = manifestOf(record);
   const latest = findCatalogItem(record.id, record.registryUrl)?.latest || null;
   const update = updateInfo(record, latest);
-  const report = record.scan || {
-    verdict: 'review',
-    findings: [],
-    warnings: 0,
-    blocked: 0,
-    permissions: describePermissions(record.permissions || []),
-    baseline: baselinePermissions(),
-    risk: 'medium',
-  };
+  const manifestPermissions = normalizePermissions(manifest?.permissions || []);
+  const activePermissions = Array.isArray(record.permissions)
+    ? normalizePermissions(record.permissions)
+    : manifestPermissions;
   const liveLogs = host.getLogs(record.id, 20);
   const logs = liveLogs.length ? liveLogs : (record.lastLogs || []).slice(-20);
 
@@ -179,15 +170,13 @@ function installedView(record) {
     autoUpdate: record.autoUpdate !== false,
     dev: record.dev === true,
     cosmetic: record.manifest?.cosmetic === true || record.cosmetic === true,
-    tampered: record.tampered === true,
     lastError: record.lastError || '',
-    signature: record.signature || 'unsigned',
-    signatureLabel: installer.signatureLabel(record.signature),
-    permissions: describePermissions(record.permissions || manifest?.permissions || []),
+    permissions: describePermissions(activePermissions),
+    allPermissions: describeAllPermissions(activePermissions, manifestPermissions),
+    hasPermissionOverrides: hasPermissionOverrides(activePermissions, manifestPermissions),
     baseline: baselinePermissions(),
-    risk: highestRisk(record.permissions || manifest?.permissions || []),
+    risk: highestRisk(activePermissions),
     networkHosts: record.networkHosts || manifest?.networkHosts || [],
-    scan: report,
     settings: (manifest?.settings || []).map((setting) => {
       if (setting.type === 'secret') {
         return {
@@ -213,8 +202,6 @@ function installedView(record) {
       version: item.version,
       installedAt: item.installedAt || '',
       updatedAt: item.updatedAt || '',
-      signature: item.signature || 'unsigned',
-      verdict: item.scan?.verdict || '',
     })),
     installedAt: record.installedAt || '',
     updatedAt: record.updatedAt || '',
@@ -261,7 +248,6 @@ function catalogView(plugin) {
   const record = getRecord(plugin.id);
   const release = plugin.latest;
   const update = record ? updateInfo(record, release) : null;
-  const signature = registry.releaseSignature(release);
   const previous = plugin.releases[1] || null;
 
   return {
@@ -282,9 +268,6 @@ function catalogView(plugin) {
     changelog: release.changelog,
     permissions: describePermissions(release.permissions),
     networkHosts: release.networkHosts,
-    verified: signature === 'verified',
-    signature,
-    signatureLabel: installer.signatureLabel(signature),
     releases: plugin.releases.length,
     installs: plugin.installs || 0,
     registryLabel: plugin.registryLabel || 'официальный',
@@ -299,7 +282,6 @@ function catalogView(plugin) {
     installedEnabled: record?.enabled === true,
     update,
     compatible: isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion()),
-    blocked: signature === 'invalid',
   };
 }
 
@@ -310,7 +292,6 @@ function managerState() {
 
   return {
     version: app.getVersion(),
-    hasTrustedKeys: PUBLIC_KEYS.length > 0,
     settings: settings(),
     catalog: {
       status: catalog.status,
@@ -359,14 +340,13 @@ function publishSummaryNow() {
     installedCount: records.length,
     enabledCount: records.filter((record) => record.enabled === true).length,
     updateCount: updates.length,
-    errorCount: records.filter((record) => record.lastError || record.tampered).length,
+    errorCount: records.filter((record) => Boolean(record.lastError)).length,
     items: records.map((record) => ({
       id: record.id,
       name: record.name || record.id,
       version: record.version,
       enabled: record.enabled === true,
       dev: record.dev === true,
-      tampered: record.tampered === true,
       error: record.lastError || '',
       update: Boolean(updateInfo(record, findCatalogItem(record.id)?.latest || null)),
       icon: record.icon || '',
@@ -414,181 +394,92 @@ async function showMessage(options) {
   }
 }
 
-function findingsText(report, limit = 6) {
-  const warnings = (report?.findings || [])
-    .filter((finding) => finding.severity === 'warn')
-    .slice(0, limit)
-    .map((finding) => `• ${finding.file || 'код'}:${finding.line || 1} — ${finding.message}`);
-  return warnings.length ? warnings.join('\n') : '';
+function computeUpdateDiff(current, inspection) {
+  if (!current || !inspection?.manifest) return null;
+  const prevPerms = new Set(current.manifest?.permissions || current.permissions || []);
+  const nextPerms = new Set(inspection.manifest.permissions || []);
+  const prevHosts = new Set(current.manifest?.networkHosts || current.networkHosts || []);
+  const nextHosts = new Set(inspection.manifest.networkHosts || []);
+  return {
+    previousVersion: current.version || '',
+    downgrade: compareVersions(inspection.manifest.version, current.version || '0.0.0') < 0,
+    addedPermissions: [...nextPerms].filter((item) => !prevPerms.has(item)),
+    addedHosts: [...nextHosts].filter((item) => !prevHosts.has(item)),
+  };
 }
 
-function shortKey(fingerprint) {
-  return String(fingerprint || '')
-    .slice(0, 16)
-    .replace(/(.{4})(?=.)/g, '$1 ');
-}
-
-function permissionLines(ids) {
-  return describePermissions(ids).map(
-    (item) => `• ${item.label} (риск: ${riskLabel(item.risk)}) — ${item.description}`,
-  );
-}
-
-/** Строки диалога о том, что меняет обновление поверх установленной версии. */
-function trustLines(trust) {
-  if (!trust) return [];
-  const lines = [''];
-  if (trust.downgrade) {
-    lines.push(`Внимание: версия ${trust.version} старше установленной ${trust.previousVersion}.`);
-  } else if (trust.sameVersion) {
-    lines.push(`Та же версия ${trust.version}, но содержимое пакета другое.`);
-  } else {
-    lines.push(`Обновление с версии ${trust.previousVersion} до ${trust.version}.`);
-  }
-
-  if (trust.publisherChanged) {
-    lines.push('Издатель сменился: настройки, хранилище и секреты не перейдут к новой версии.');
-  } else if (trust.signedNow) {
-    lines.push(
-      `Теперь плагин подписан: издатель закрепится за ключом ${shortKey(trust.publisher.key)}.`,
-    );
-  } else if (trust.publisher.key) {
-    lines.push(`Издатель подтверждён подписью (ключ ${shortKey(trust.publisher.key)}).`);
-  } else {
-    lines.push('Издатель не подтверждён: пакет без подписи, сверяется только имя автора.');
-  }
-
-  if (trust.addedPermissions.length) {
-    lines.push('', 'Новые разрешения:', ...permissionLines(trust.addedPermissions));
-  }
-  if (trust.removedPermissions.length) {
-    lines.push('', 'Убраны разрешения:', ...permissionLines(trust.removedPermissions));
-  }
-  if (trust.addedHosts.length) {
-    lines.push('', 'Новые сетевые хосты:', ...trust.addedHosts.map((item) => `• ${item}`));
-  }
-  if (trust.removedHosts.length) {
-    lines.push('', 'Убраны сетевые хосты:', ...trust.removedHosts.map((item) => `• ${item}`));
-  }
-  return lines;
-}
-
-function confirmDetail(preview, { update = false, addedPermissions = [], trust = null } = {}) {
+function confirmDetail(preview, { update = false, addedPermissions = [], updateDiff = null } = {}) {
   const lines = [
     `${preview.name} ${preview.version} · ${preview.author?.name || 'неизвестный автор'}`,
     preview.description,
     '',
     `Источник: ${sourceLabel(preview.source)}`,
-    `Подпись: ${installer.signatureLabel(preview.signature)}`,
-    `Проверка безопасности: ${
-      preview.report.verdict === 'safe'
-        ? 'замечаний нет'
-        : `предупреждений — ${preview.report.warnings}`
-    }`,
   ];
 
-  const permissionItems = [...preview.permissions, ...preview.baseline];
-  if (permissionItems.length) {
-    lines.push('', 'Доступ:');
-    for (const item of permissionItems) {
+  if (preview.permissions.length) {
+    lines.push('', 'Разрешения:');
+    for (const item of preview.permissions) {
       lines.push(`• ${item.label} (риск: ${riskLabel(item.risk)}) — ${item.description}`);
     }
   }
   if (preview.networkHosts?.length) {
     lines.push('', 'Сетевые хосты:', ...preview.networkHosts.map((item) => `• ${item}`));
   }
-  lines.push(...trustLines(trust && { ...trust, version: preview.version }));
-
+  if (updateDiff) {
+    lines.push(
+      '',
+      updateDiff.downgrade
+        ? `Версия ${preview.version} старше установленной ${updateDiff.previousVersion}.`
+        : `Обновление с версии ${updateDiff.previousVersion} до ${preview.version}.`,
+    );
+  }
   if (update && preview.registryVersion) {
     lines.push('', `Обновление до версии ${preview.registryVersion}.`);
   }
   if (addedPermissions.length) {
-    lines.push('', 'Новые разрешения:', ...addedPermissions.map((id) => `• ${id}`));
+    lines.push(
+      '',
+      'Новые разрешения:',
+      ...describePermissions(addedPermissions).map((item) => `• ${item.label}`),
+    );
   }
-
-  const warnings = findingsText(preview.report);
-  if (warnings) {
-    lines.push('', 'Предупреждения статической проверки:', warnings);
+  if (updateDiff?.addedHosts?.length) {
+    lines.push('', 'Новые сетевые хосты:', ...updateDiff.addedHosts.map((item) => `• ${item}`));
   }
-  lines.push('', ...trustNotice(preview));
+  lines.push('', 'Разрешения можно в любой момент включить или отключить в карточке плагина.');
 
   return lines.filter((line) => line !== undefined && line !== null).join('\n');
 }
 
-function trustNeedsAttention(trust) {
-  return Boolean(
-    trust &&
-    (trust.publisherChanged ||
-      trust.downgrade ||
-      trust.addedPermissions.length ||
-      trust.addedHosts.length),
-  );
-}
-
-function confirmRich(preview, { update = false, addedPermissions = [], trust = null } = {}) {
-  const permissionItems = [...preview.permissions, ...preview.baseline];
-  const securityOk = preview.report.verdict === 'safe';
-  const signed = preview.signature === 'verified';
-  const badges = [
-    { label: 'Источник', value: sourceLabel(preview.source), tone: 'neutral' },
-    {
-      label: 'Подпись',
-      value: installer.signatureLabel(preview.signature),
-      tone: signed ? 'ok' : 'warn',
-    },
-    {
-      label: 'Проверка безопасности',
-      value: securityOk ? 'замечаний нет' : `предупреждений — ${preview.report.warnings}`,
-      tone: securityOk ? 'ok' : 'warn',
-    },
-  ];
+function confirmRich(preview, { update = false, addedPermissions = [], updateDiff = null } = {}) {
+  const badges = [{ label: 'Источник', value: sourceLabel(preview.source), tone: 'neutral' }];
 
   const notices = [];
-  if (trust) {
-    if (trust.downgrade) {
-      notices.push(
-        `Внимание: версия ${preview.version} старше установленной ${trust.previousVersion}.`,
-      );
-    } else if (trust.sameVersion) {
-      notices.push(`Та же версия ${preview.version}, но содержимое пакета другое.`);
-    } else {
-      notices.push(`Обновление с версии ${trust.previousVersion} до ${preview.version}.`);
-    }
-    if (trust.publisherChanged) {
-      notices.push('Издатель сменился: настройки, хранилище и секреты не перейдут к новой версии.');
-    } else if (trust.signedNow) {
-      notices.push(
-        `Теперь плагин подписан: издатель закрепится за ключом ${shortKey(trust.publisher.key)}.`,
-      );
-    } else if (trust.publisher.key) {
-      notices.push(`Издатель подтверждён подписью (ключ ${shortKey(trust.publisher.key)}).`);
-    } else {
-      notices.push('Издатель не подтверждён: пакет без подписи, сверяется только имя автора.');
-    }
+  if (updateDiff) {
+    notices.push(
+      updateDiff.downgrade
+        ? `Версия ${preview.version} старше установленной ${updateDiff.previousVersion}.`
+        : `Обновление с версии ${updateDiff.previousVersion} до ${preview.version}.`,
+    );
   }
   if (update && preview.registryVersion) {
     notices.push(`Обновление до версии ${preview.registryVersion}.`);
   }
-  const warnings = findingsText(preview.report);
-  if (warnings) notices.push(warnings);
-  for (const note of trustNotice(preview)) {
-    if (note) notices.push(note);
-  }
+  notices.push('Разрешения можно в любой момент включить или отключить в карточке плагина.');
 
   const sections = [];
-  if (trust?.addedPermissions?.length) {
+  const addedList = updateDiff?.addedPermissions?.length
+    ? updateDiff.addedPermissions
+    : addedPermissions;
+  if (addedList.length) {
+    const known = describePermissions(addedList).map((item) => item.label);
     sections.push({
       title: 'Новые разрешения',
-      items: describePermissions(trust.addedPermissions).map((item) => item.label),
-    });
-  } else if (addedPermissions.length) {
-    sections.push({
-      title: 'Новые разрешения',
-      items: addedPermissions,
+      items: known.length ? known : addedList,
     });
   }
-  if (trust?.addedHosts?.length) {
-    sections.push({ title: 'Новые сетевые хосты', items: trust.addedHosts });
+  if (updateDiff?.addedHosts?.length) {
+    sections.push({ title: 'Новые сетевые хосты', items: updateDiff.addedHosts });
   }
 
   return {
@@ -600,8 +491,8 @@ function confirmRich(preview, { update = false, addedPermissions = [], trust = n
       icon: preview.icon || '',
     },
     badges,
-    permissionsTitle: 'Доступ',
-    permissions: permissionItems.map((item) => ({
+    permissionsTitle: 'Разрешения',
+    permissions: preview.permissions.map((item) => ({
       label: item.label,
       risk: item.risk,
       riskLabel: riskLabel(item.risk),
@@ -618,12 +509,7 @@ function confirmRich(preview, { update = false, addedPermissions = [], trust = n
 
 async function confirmInstall(preview, options = {}) {
   const { response } = await showMessage({
-    type:
-      preview.report.verdict === 'safe' &&
-      !trustNeedsAttention(options.trust) &&
-      !needsTrustWarning(preview)
-        ? 'question'
-        : 'warning',
+    type: 'question',
     title: options.update ? 'Обновление плагина' : 'Установка плагина',
     message: options.update
       ? `Обновить «${preview.name}» до ${preview.version}?`
@@ -631,40 +517,7 @@ async function confirmInstall(preview, options = {}) {
     detail: confirmDetail(preview, options),
     rich: confirmRich(preview, options),
     buttons: [options.update ? 'Обновить' : 'Установить', 'Отмена'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  return response === 0;
-}
-
-/**
- * Отдельное подтверждение, когда пакет с тем же id выпустил другой издатель:
- * по умолчанию — отмена, а при согласии данные старой версии не переносятся.
- */
-async function confirmPublisherChange(preview, trust) {
-  const reason =
-    trust.reason === 'key-changed'
-      ? 'Новая версия подписана другим ключом, чем установленная.'
-      : trust.reason === 'signature-lost'
-        ? 'Установленная версия подписана, а новая — нет.'
-        : `Автор в новой версии — «${trust.publisher.author || '?'}», в установленной — «${
-            trust.previousPublisher.author || '?'
-          }».`;
-  const { response } = await showMessage({
-    type: 'warning',
-    title: 'Другой издатель',
-    message: `Плагин «${preview.name}» выпустил другой издатель`,
-    detail: [
-      reason,
-      '',
-      'Если продолжить, новая версия встанет как отдельный плагин: настройки, хранилище и секреты установленной версии ей не передадутся.',
-      'Прежнюю версию вместе с её данными можно вернуть в «История версий».',
-      '',
-      'Продолжайте, только если получили файл от автора плагина.',
-    ].join('\n'),
-    buttons: ['Продолжить без данных', 'Отмена'],
-    defaultId: 1,
+    defaultId: 0,
     cancelId: 1,
     noLink: true,
   });
@@ -683,14 +536,6 @@ async function showError(message, title = 'Плагин не установле�
 
 async function loadRecord(record, { silent = false } = {}) {
   if (!record || record.enabled !== true) return false;
-  if (record.tampered) return false;
-  if (record.scan?.verdict === 'blocked') {
-    record.enabled = false;
-    record.lastError = 'Плагин заблокирован проверкой безопасности';
-    if (!record.dev) state.set(record);
-    if (!silent) toast(`${record.name}: ${record.lastError}`);
-    return false;
-  }
 
   const integrity = installer.verifyInstalled(record);
   if (!integrity.ok) {
@@ -725,16 +570,6 @@ function applyInspection(inspection) {
   }
 
   const current = getRecord(inspection.manifest.id);
-  const decision = installDecision({
-    report: inspection.report,
-    signature: inspection.signature,
-    settings: settings(),
-    update: Boolean(current),
-  });
-
-  if (!decision.ok) {
-    return { ok: false, error: decision.message };
-  }
 
   if (
     current &&
@@ -772,20 +607,13 @@ async function installInspection(inspection, options = {}) {
       source: options.source || 'file',
       entry: options.entry || null,
     });
-
-    const trust = compareUpdate(current, inspection);
-    if (options.auto && trust?.publisherChanged) {
-      return { ok: false, error: 'Пакет выпустил другой издатель' };
-    }
+    const updateDiff = computeUpdateDiff(current, inspection);
 
     if (!options.auto) {
-      if (trust?.publisherChanged && !(await confirmPublisherChange(preview, trust))) {
-        return { ok: false, cancelled: true };
-      }
       const confirmed = await confirmInstall(preview, {
         update: Boolean(current),
         addedPermissions: options.addedPermissions || [],
-        trust,
+        updateDiff,
       });
       if (!confirmed) return { ok: false, cancelled: true };
     }
@@ -807,13 +635,20 @@ async function installInspection(inspection, options = {}) {
     if (result.ok && current?.dev) {
       devRecords = devRecords.filter((record) => record.id !== current.id);
     }
-    // Настройки и данные dev-версии не теряются при переходе на пакет того же автора.
-    if (result.ok && current?.dev && !trust?.publisherChanged) {
+    // Настройки, права и данные dev-версии не теряются при переходе на пакет.
+    if (result.ok && current?.dev) {
       if (current.settings && Object.keys(current.settings).length) {
         result.record.settings = applySettings(result.record.manifest, current.settings);
       }
       if (current.storage && Object.keys(current.storage).length) {
         result.record.storage = { ...current.storage };
+      }
+      if (current.permissionOverrides && Object.keys(current.permissionOverrides).length) {
+        result.record.permissionOverrides = { ...current.permissionOverrides };
+        result.record.permissions = resolvePermissions(
+          result.record.manifest.permissions,
+          current.permissionOverrides,
+        );
       }
       state.set(result.record);
     }
@@ -896,10 +731,6 @@ async function installFromRegistry(id) {
   }
 
   const release = item.latest;
-  if (registry.releaseSignature(release) === 'invalid') {
-    await showError('Подпись плагина в каталоге недействительна');
-    return { ok: false };
-  }
   if (!isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion())) {
     await showError(`Нужен TikTok Octo ${release.minAppVersion} или новее`);
     return { ok: false };
@@ -935,8 +766,6 @@ async function installFromRegistry(id) {
 async function performUpdate(record, release, { auto = false } = {}) {
   if (!record || !release) return { ok: false, error: 'Нет данных об обновлении' };
   if (busy) return { ok: false, error: 'Другая операция уже идёт' };
-  const signature = registry.releaseSignature(release);
-  if (signature === 'invalid') return { ok: false, error: 'Подпись обновления недействительна' };
   if (!isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion())) {
     return { ok: false, error: `Нужен TikTok Octo ${release.minAppVersion} или новее` };
   }
@@ -945,8 +774,7 @@ async function performUpdate(record, release, { auto = false } = {}) {
     (permission) => !(record.permissions || []).includes(permission),
   );
   const changedHosts = !sameList(release.networkHosts || [], record.networkHosts || []);
-  const signatureDowngrade = record.signature === 'verified' && signature !== 'verified';
-  if (auto && (added.length || changedHosts || signatureDowngrade)) {
+  if (auto && (added.length || changedHosts)) {
     record.pendingUpdate = release.version;
     if (!record.dev) state.set(record);
     publishSummary();
@@ -972,10 +800,6 @@ async function performUpdate(record, release, { auto = false } = {}) {
 
     const applied = applyInspection(inspection);
     if (!applied.ok) {
-      if (inspection.report?.verdict === 'blocked' && record.pendingUpdate) {
-        record.pendingUpdate = '';
-        if (!record.dev) state.patch(record.id, { pendingUpdate: '' });
-      }
       if (!auto) {
         await showError(
           applied.error,
@@ -986,52 +810,28 @@ async function performUpdate(record, release, { auto = false } = {}) {
     }
 
     const preview = installer.preview(inspection, { source: 'registry', entry: release });
-    const trust = compareUpdate(record, inspection);
-    const effectiveAdded = trust?.addedPermissions?.length ? trust.addedPermissions : added;
-    const effectiveHostsChanged = Boolean(trust?.addedHosts?.length || changedHosts);
-    const effectiveDowngrade =
-      Boolean(trust?.downgrade) ||
-      (record.signature === 'verified' && inspection.signature !== 'verified');
+    const updateDiff = computeUpdateDiff(record, inspection);
+    const effectiveAdded = updateDiff?.addedPermissions?.length
+      ? updateDiff.addedPermissions
+      : added;
+    const effectiveHostsChanged = Boolean(updateDiff?.addedHosts?.length || changedHosts);
 
-    if (
-      auto &&
-      (inspection.report.verdict !== 'safe' ||
-        trust?.publisherChanged ||
-        effectiveAdded.length ||
-        effectiveHostsChanged ||
-        effectiveDowngrade)
-    ) {
+    if (auto && (effectiveAdded.length || effectiveHostsChanged || updateDiff?.downgrade)) {
       record.pendingUpdate = release.version;
       if (!record.dev) state.patch(record.id, { pendingUpdate: release.version });
       publishSummary();
-      if (trust?.publisherChanged) {
-        toast(`«${record.name}»: у обновления сменился издатель`);
-      } else if (inspection.report.verdict !== 'safe') {
-        toast(`«${record.name}»: обновление ждёт проверки предупреждений`);
-      }
       return {
         ok: false,
         pending: true,
-        error: trust?.publisherChanged
-          ? 'У обновления сменился издатель'
-          : inspection.report.verdict !== 'safe'
-            ? 'Обновление содержит предупреждения'
-            : 'Обновление меняет разрешения и ждёт подтверждения',
+        error: 'Обновление меняет разрешения и ждёт подтверждения',
       };
     }
 
     if (!auto) {
-      if (trust?.publisherChanged && !(await confirmPublisherChange(preview, trust))) {
-        return { ok: false, cancelled: true };
-      }
       const confirmed = await confirmInstall(preview, {
         update: true,
-        addedPermissions: [
-          ...effectiveAdded,
-          ...(effectiveHostsChanged ? ['networkHosts изменены'] : []),
-          ...(effectiveDowngrade ? ['подпись больше не проверена'] : []),
-        ],
-        trust,
+        addedPermissions: effectiveAdded,
+        updateDiff,
       });
       if (!confirmed) return { ok: false, cancelled: true };
     }
@@ -1167,9 +967,18 @@ async function loadInstalled() {
         state.remove(record.id);
         continue;
       }
+      if (
+        record.tampered === true ||
+        record.lastError === 'Плагин заблокирован проверкой безопасности' ||
+        record.lastError === 'Проверка безопасности запретила запуск этого плагина' ||
+        /изменён после установки/.test(String(record.lastError || ''))
+      ) {
+        record.tampered = false;
+        record.lastError = '';
+        state.patch(record.id, { tampered: false, lastError: '' });
+      }
       const integrity = installer.verifyInstalled(record);
       if (!integrity.ok) {
-        record.tampered = integrity.reason === 'tampered';
         record.lastError = integrity.error;
         record.enabled = false;
         state.set(record);
@@ -1183,6 +992,11 @@ async function loadInstalled() {
         continue;
       }
       record.manifest = manifest;
+      if (!Array.isArray(record.permissions)) {
+        record.permissions = resolvePermissions(manifest.permissions, record.permissionOverrides);
+      } else {
+        record.permissions = normalizePermissions(record.permissions);
+      }
       if (!isCompatible(manifest, app.getVersion())) {
         record.lastError = `Нужен TikTok Octo ${manifest.minAppVersion} или новее`;
         state.set(record);
@@ -1238,14 +1052,8 @@ function loadDevPlugins(previousById = new Map()) {
     record.dev = true;
     record.devDir = full;
     record.autoUpdate = false;
-    record.enabled =
-      inspection.report.verdict === 'blocked'
-        ? false
-        : previous
-          ? previous.enabled !== false
-          : true;
-    record.lastError =
-      inspection.report.verdict === 'blocked' ? 'Статическая проверка запретила запуск' : '';
+    record.enabled = previous ? previous.enabled !== false : true;
+    record.lastError = '';
     devRecords.push(record);
     if (record.enabled) loadRecord(record, { silent: true });
   }
@@ -1305,12 +1113,8 @@ async function setEnabled(id, enabled) {
     clearTimeout(preview);
     previewTimers.delete(id);
   }
-  if (record.tampered) return { ok: false, error: 'Плагин изменён после установки' };
 
   if (enabled) {
-    if (record.scan?.verdict === 'blocked') {
-      return { ok: false, error: 'Плагин заблокирован проверкой безопасности' };
-    }
     if (!manifestOf(record)) return { ok: false, error: 'Манифест не читается' };
     record.enabled = true;
     record.crashCount = 0;
@@ -1523,13 +1327,45 @@ function openPluginDevTools(id) {
   return { ok: true };
 }
 
+async function setPluginPermission(id, permission, enabled) {
+  const record = getRecord(id);
+  if (!record) return { ok: false, error: 'Плагин не найден' };
+  if (!isKnownPermission(permission)) return { ok: false, error: 'Неизвестное разрешение' };
+
+  const manifestPermissions = normalizePermissions(manifestOf(record)?.permissions || []);
+  const overrides = { ...(record.permissionOverrides || {}), [permission]: Boolean(enabled) };
+  const permissions = resolvePermissions(manifestPermissions, overrides);
+
+  record.permissions = permissions;
+  record.permissionOverrides = overrides;
+  if (!record.dev) {
+    state.patch(record.id, { permissions, permissionOverrides: overrides });
+  }
+  logger.info('plugins', 'permission toggled', { id, permission, enabled: Boolean(enabled) });
+  await host.updatePermissions(record);
+  publishSummary();
+  return { ok: true, permissions };
+}
+
+async function resetPluginPermissions(id) {
+  const record = getRecord(id);
+  if (!record) return { ok: false, error: 'Плагин не найден' };
+
+  const permissions = normalizePermissions(manifestOf(record)?.permissions || []);
+  record.permissions = permissions;
+  record.permissionOverrides = {};
+  if (!record.dev) {
+    state.patch(record.id, { permissions, permissionOverrides: {} });
+  }
+  logger.info('plugins', 'permissions reset', { id });
+  await host.updatePermissions(record);
+  publishSummary();
+  return { ok: true, permissions };
+}
+
 function saveSettings(patch) {
   const next = {};
   if (patch.autoUpdate !== undefined) next.autoUpdate = patch.autoUpdate === true;
-  if (patch.allowUnsigned !== undefined) next.allowUnsigned = patch.allowUnsigned !== false;
-  if (patch.requireSignatures !== undefined) {
-    next.requireSignatures = PUBLIC_KEYS.length > 0 && patch.requireSignatures === true;
-  }
   if (patch.updateIntervalHours !== undefined) {
     const value = Number(patch.updateIntervalHours);
     if (![0, 1, 6, 24].includes(value)) return { ok: false, error: 'Некорректный интервал' };
@@ -1658,6 +1494,14 @@ async function dispatchAction(action, payload) {
       return savePluginSetting(String(payload.id || ''), String(payload.key || ''), payload.value);
     case 'pluginSettingAction':
       return triggerPluginSettingAction(String(payload.id || ''), String(payload.key || ''));
+    case 'pluginPermission':
+      return setPluginPermission(
+        String(payload.id || ''),
+        String(payload.permission || ''),
+        payload.enabled === true,
+      );
+    case 'resetPermissions':
+      return resetPluginPermissions(String(payload.id || ''));
     case 'openDevTools':
       return openPluginDevTools(String(payload.id || ''));
     case 'update':
@@ -1896,6 +1740,8 @@ module.exports = {
   getSummary: () => ctx.plugins,
   setEnabled,
   setSettings: saveSettings,
+  setPermission: setPluginPermission,
+  resetPermissions: resetPluginPermissions,
   toggle: togglePlugin,
   reloadDevPlugins,
 };

@@ -79,9 +79,8 @@ test('язык интерфейса и сайта переключается и 
     const manager = page.locator('#pluginsPanel');
     await expect(manager, 'оверлей менеджера плагинов не появился').toBeVisible();
     await expect(manager.locator('#pluginsHeadTitle')).toHaveText('Plugins');
-    await expect(manager.locator('[data-tab="settings"] .panel-cat-title')).toHaveText(
-      'Einstellungen',
-    );
+    await expect(manager.locator('.plugins-sidebar-title')).toHaveText('Installiert');
+    await expect(manager.locator('#btnInstallFile span')).toHaveText('Aus Datei installieren');
     await page.evaluate(() => window.octo.cmd('pluginsClose'));
     await expect(manager).toBeHidden();
 

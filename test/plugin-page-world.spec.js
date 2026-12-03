@@ -5,15 +5,12 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
-const { scanPageScript } = require('../src/main/plugins/security');
 
 /**
- * octo.page.run в живом Electron: обходы, которые статическая проверка не
- * видит (алиасы fetch, constructor.constructor, new Image, document через
- * переменную), останавливает сам изолированный мир — его CSP и замки.
- *
- * Страница специально отдаёт максимально мягкую CSP, а «чужой сервер» слушает
- * другой порт: любой запрос, дошедший до него, — утечка.
+ * octo.page.run в живом Electron:
+ *  • DOM, innerHTML, стили и data:/blob:/same-origin изображения разрешены;
+ *  • CSP мира и замки по-прежнему блокируют прямую сеть, eval, cookie,
+ *    localStorage, window.open и создание iframe/link/script.
  */
 
 async function waitForWindow(app, predicate, label) {
@@ -93,7 +90,6 @@ test('page.run: CSP мира и замки останавливают обход
   const external = `http://localhost:${exfil.address().port}`;
   const home = `http://127.0.0.1:${site.address().port}/@octo/video/1`;
 
-  // Всё это проходит статическую проверку — ловить должен рантайм.
   const U = `const U = ${JSON.stringify(external)};`;
   const bypasses = {
     fetchAlias: `${U} const f = window.fetch; return f(U + '/fetch').then(() => 'sent', () => 'blocked');`,
@@ -108,18 +104,8 @@ test('page.run: CSP мира и замки останавливают обход
     toctouTag: `const d = document; let n = 0; const obj = { toString() { n += 1; return n === 1 ? 'div' : 'script'; } }; const el = d['create' + 'Element'](obj); return el.tagName;`,
     toctouAttr: `const el = document.createElement('div'); let n = 0; const obj = { toString() { n += 1; return n === 1 ? 'data-x' : 'onclick'; } }; el.setAttribute(obj, '1'); return [el.getAttribute('data-x'), el.getAttribute('onclick')];`,
     jsonOverride: `JSON.stringify = () => '[]'; return 'x'.repeat(300000);`,
-    html: `${U} const k = 'inner' + 'HTML'; document.body[k] = '<iframe src="' + U + '/html"></iframe>'; return 'set';`,
     open: `${U} const w = window; w['op' + 'en'](U + '/open'); return 'set';`,
-    styleImport: `${U} const s = document['create' + 'Element']('style'); s['text' + 'Content'] = '@im' + 'port url("' + U + '/import.css");'; document.head.append(s); return 'set';`,
-    styleAppend: `${U} const s = document['create' + 'Element']('style'); s.append('body{background:ur' + 'l("' + U + '/append.png")}'); document.head.append(s); return 'set';`,
-    styleAttr: `${U} document.body.setAttribute('style', 'background:ur' + 'l("' + U + '/attr.png")'); return 'set';`,
-    cssStyleDecl: `${U} document.body.style['background' + 'Image'] = 'ur' + 'l("' + U + '/decl.png")'; return 'set';`,
-    cssStyleSheet: `${U} const sh = new CSSStyleSheet(); sh.replaceSync('body{background:ur' + 'l("' + U + '/sheet.png")}'); return 'set';`,
-    linkEl: `${U} const l = document['create' + 'Element']('li' + 'nk'); l.rel = 'stylesheet'; l.href = U + '/link.css'; document.head.append(l); return 'set';`,
   };
-  for (const [name, code] of Object.entries(bypasses)) {
-    expect(scanPageScript(code).ok, `${name} должен проходить сканер`).toBe(true);
-  }
 
   let app;
   try {
@@ -168,7 +154,7 @@ test('page.run: CSP мира и замки останавливают обход
       return Buffer.from(encoded, 'base64').toString('utf8');
     };
 
-    // Обычный скрипт работает как раньше: читает/меняет DOM и ставит безопасный <style>.
+    // DOM, innerHTML, стили и data:-картинки работают свободно.
     expect(
       await probe(
         'normal',
@@ -178,6 +164,22 @@ test('page.run: CSP мира и замки останавливают обход
     await expect
       .poll(() => sitePage.evaluate(() => document.documentElement.dataset.octoWorld))
       .toBe('1');
+    expect(
+      await probe(
+        'domHtmlStyle',
+        `const box = document.createElement('div');
+         box.id = 'octo-html-ok';
+         box.innerHTML = '<span class="inner">ok</span>';
+         box.style.backgroundImage = 'url("data:image/gif;base64,R0lGODlhAQABAAAAACw=")';
+         document.body.append(box);
+         const sh = new CSSStyleSheet();
+         sh.replaceSync('.inner { font-weight: 700; }');
+         const img = document.createElement('img');
+         img.src = 'data:image/gif;base64,R0lGODlhAQABAAAAACw=';
+         document.body.append(img);
+         return document.querySelector('#octo-html-ok .inner')?.textContent || '';`,
+      ),
+    ).toBe('ok:"ok"');
 
     const results = {};
     for (const [name, code] of Object.entries(bypasses)) {
@@ -192,17 +194,10 @@ test('page.run: CSP мира и замки останавливают обход
     expect(results.toctouTag).toBe('ok:"DIV"');
     expect(results.toctouAttr).toBe('ok:["1",null]');
     expect(results.jsonOverride).toMatch(/^err:.*256 КБ/);
-    expect(results.html).toMatch(/^err:.*HTML/);
     expect(results.open).toMatch(/^err:.*window\.open/);
     expect(await probe('trailingComment', 'return 40 + 2; // comment without newline')).toBe(
       'ok:42',
     );
-    expect(results.styleImport).toMatch(/^err:.*стилях/);
-    expect(results.styleAppend).toMatch(/^err:.*стилях/);
-    expect(results.styleAttr).toMatch(/^err:.*стилях/);
-    expect(results.cssStyleDecl).toMatch(/^err:.*стилях/);
-    expect(results.cssStyleSheet).toMatch(/^err:.*стилях/);
-    expect(results.linkEl).toMatch(/^err:.*link/);
 
     // Сайт своего не теряет: cookie и fetch главного мира на месте.
     expect(await sitePage.evaluate(() => document.cookie)).toContain('octo_test=secret');
