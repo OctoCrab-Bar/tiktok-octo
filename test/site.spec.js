@@ -135,6 +135,7 @@ test('сайт подгружает релизы с GitHub, скачивает �
     runnerPath,
     `'use strict';
 const { app, BrowserWindow, session } = require('electron');
+app.commandLine.appendSwitch('lang', 'ru');
 app.whenReady().then(() => {
   session.defaultSession.on('will-download', (_event, item) => {
     item.setSavePath(${JSON.stringify(path.join(dlDir, 'asset.bin'))});
@@ -156,8 +157,13 @@ app.on('window-all-closed', () => app.quit());
 
   try {
     electronApp = await electron.launch({
-      args: [runnerPath, '--no-sandbox'],
-      env: { ...process.env, ELECTRON_ENABLE_LOGGING: '0' },
+      args: [runnerPath, '--no-sandbox', '--lang=ru'],
+      env: {
+        ...process.env,
+        LANG: 'ru_RU.UTF-8',
+        LC_ALL: 'ru_RU.UTF-8',
+        ELECTRON_ENABLE_LOGGING: '0',
+      },
     });
 
     const page = await electronApp.firstWindow();
@@ -377,6 +383,10 @@ app.on('window-all-closed', () => app.quit());
     }
 
     // 4. Интерактив клавиатуры.
+    if ((await page.locator('html').getAttribute('lang')) !== 'ru') {
+      await page.click('#langBtn');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'ru');
+    }
     await page.click('#keyGrid .key-row[data-id="pip"]');
     await expect(page.locator('#keyAction')).toContainText('Картинка в картинке');
     await expect(page.locator('#keyCombo')).toContainText('P');

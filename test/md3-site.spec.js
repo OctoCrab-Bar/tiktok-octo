@@ -2798,12 +2798,26 @@ test('волновой ползунок плеера: перетаскивани
       env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
     });
     await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith('file://'),
+      'полоса заголовка',
+    );
     const site = await waitForWindow(
       app,
       (candidate) => candidate.url().startsWith(url),
       'страница с видео',
     );
 
+    await expect(page.locator('#panelVersion')).toContainText('v');
+    await expect
+      .poll(() =>
+        app.evaluate(({ BrowserWindow }) => {
+          const w = BrowserWindow.getAllWindows()[0];
+          return Boolean(w && !w.isDestroyed() && w.isVisible());
+        }),
+      )
+      .toBe(true);
     await expect(site.locator('#seekBar')).toHaveAttribute('data-octo-md3-seek-wave', '1');
     await expect(site.locator('#seekBar .octo-md3-seek-canvas')).toBeVisible();
 
@@ -2832,6 +2846,9 @@ test('волновой ползунок плеера: перетаскивани
 
     // 1. Во время удержания и перетаскивания (даже на паузе) бегунок на canvas двигается в реальном времени.
     await site.mouse.move(box.x + box.width * 0.5, midY);
+    await expect
+      .poll(() => site.evaluate(() => document.getElementById('seekBar').matches(':hover')))
+      .toBe(true);
     await site.mouse.down();
     await site.mouse.move(box.x + box.width * 0.25, midY, { steps: 6 });
 
