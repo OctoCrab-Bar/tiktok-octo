@@ -1,84 +1,114 @@
 {
   "schema": 1,
-  "updatedAt": "2026-11-19T09:53:05.075Z",
+  "updatedAt": "2026-12-05T06:57:17.438Z",
   "plugins": [
     {
-      "id": "app.octo.gradient-frame",
-      "name": "Градиентная обводка",
+      "id": "app.octo.new-year",
+      "name": "Новогодний интерфейс",
       "author": {
-        "name": "octo",
-        "url": "https://github.com/octomood"
+        "name": "@iwuusu",
+        "url": ""
       },
-      "description": "Переливающаяся градиентная рамка вокруг ролика или края окна. Настройте палитру, свои цвета, толщину, скругление, скорость, свечение и прозрачность — всё в карточке плагина.",
-      "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/gradient-frame",
-      "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/gradient-frame",
-      "license": "MIT",
-      "categories": ["cosmetics", "appearance", "video"],
+      "description": "Праздничное зимнее оформление для клиента",
+      "homepage": "",
+      "source": "",
+      "license": "GPL-3.0-only",
+      "categories": ["cosmetics", "appearance", "seasonal"],
       "releases": [
         {
           "version": "1.0.0",
-          "minAppVersion": "1.0.0",
-          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.gradient-frame-1.0.0.octoplugin",
-          "sha256": "7394c009a45f80d3335fa430a1180b5a580a55d02d70213c0b1697792c41cedf",
-          "size": 8508,
-          "publishedAt": "2026-11-19T09:53:05.075Z",
-          "changelog": "Первый выпуск: градиентная рамка вокруг ролика и края окна, шесть палитр, свои цвета, толщина, скругление, отступ, скорость, свечение, прозрачность и учёт уменьшения движения.",
-          "permissions": ["page:css"],
+          "minAppVersion": "2.5.0",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.new-year-1.0.0.octoplugin",
+          "sha256": "825fa3ffb53e928b903789e817170724b86e97e39858d94ff2d7c6a7fcf3e983",
+          "size": 473484,
+          "publishedAt": "2026-12-03T14:34:43.542Z",
+          "changelog": "Первый выпуск: физический снегопад (гравитация, ветер, турбулентность, вращение, реакция на курсор), 6 текстур снежинок, настройки прозрачности и разброса, выбор зон и экранов (сайт, боковой чат, оболочка и Настройки), гирлянда и 4 зимние палитры.",
+          "permissions": ["page:css", "ui:atmosphere"],
           "networkHosts": []
         }
-      ]
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.new-year.png"
     },
     {
-      "id": "app.octo.shelf",
-      "name": "Полка",
+      "id": "app.octo.comment-filter",
+      "name": "Фильтр комментариев",
       "author": {
-        "name": "octo",
-        "url": "https://github.com/octomood"
+        "name": "@Zedsussy",
+        "url": ""
       },
-      "description": "Закладки внутри приложения: сохраните видео, профиль или поиск, вернитесь к ним позже и достаньте случайную страницу. Всё хранится локально, без сети и аккаунта.",
-      "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/shelf",
-      "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/shelf",
+      "description": "Скрывает комментарии с выбранными словами и позволяет раскрывать их по кнопке. Автор: @Zedsussy. Код написан нейросетью и в основном создавался для использования автором.",
+      "homepage": "https://github.com/ZedSus/tiktok-octo-comment-filter",
+      "source": "https://github.com/ZedSus/tiktok-octo-comment-filter",
       "license": "MIT",
-      "categories": ["bookmarks", "productivity", "offline"],
+      "categories": [],
       "releases": [
         {
           "version": "1.0.0",
-          "minAppVersion": "0.5.1",
-          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.shelf-1.0.0.octoplugin",
-          "sha256": "882c51b5b266f57554d316856d55349905cb28ae3ee9cbc7077e481c81cd5f5e",
-          "size": 8501,
-          "publishedAt": "2026-11-17T16:12:24.690Z",
-          "changelog": "Первый выпуск: сохранение страниц и ссылок, полка в палитре команд, случайная страница, метка «На полке» и очистка в два шага.",
-          "permissions": ["page:css", "page:script", "navigation", "shortcuts"],
+          "minAppVersion": "2.5.1",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.comment-filter-1.0.0.octoplugin",
+          "sha256": "a1150ffdba32169c68bede14cdbaf9ffb058c81048b261fbb8c8902d77a525f9",
+          "size": 349885,
+          "publishedAt": "2026-12-05T06:57:17.438Z",
+          "changelog": "Версия 1.0.0: добавлены ссылки на публичный GitHub-репозиторий в source и homepage. Функциональность фильтра, авторство и лицензия MIT сохранены.",
+          "permissions": ["page:script", "ui:window"],
           "networkHosts": []
         }
-      ]
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.comment-filter.png"
     },
     {
-      "id": "app.octo.hello",
-      "name": "Hello octo",
+      "id": "app.octo.ambient-light",
+      "name": "Ambient Light",
       "author": {
-        "name": "octo",
-        "url": "https://github.com/octomood"
+        "name": "@Zedsussy",
+        "url": ""
       },
-      "description": "Пример плагина: команда в палитре, строка в панели функций, настройки, хранилище и безопасная работа со страницей.",
-      "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/examples/hello-octo",
-      "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/examples/hello-octo",
+      "description": "Ambient Light для TikTok: общий живой кадр вокруг видео и за интерфейсом страницы просмотра, стабильные прозрачные области комментариев и тень подложки и фона.",
+      "homepage": "",
+      "source": "https://github.com/ZedSus/Ambient-Light-For-octo-tiktok",
       "license": "MIT",
-      "categories": ["demo", "example"],
+      "categories": [],
       "releases": [
         {
           "version": "1.0.0",
           "minAppVersion": "0.5.0",
-          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.hello-1.0.0.octoplugin",
-          "sha256": "4aff45e992a6bf5c46bac8f201ea6966ca8471f5b88c52bde8c06b8115d0316e",
-          "size": 3734,
-          "publishedAt": "2026-11-16T10:43:42.101Z",
-          "changelog": "Первый пример: команды, панель, настройки, хранилище, CSS и изолированный скрипт страницы.",
-          "permissions": ["page:css", "page:script"],
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.ambient-light-1.0.0.octoplugin",
+          "sha256": "c7c741c45e357d4b128ea68eff1912a4249c18d6c75f08c289753f31c87ef2e4",
+          "size": 422163,
+          "publishedAt": "2026-12-05T06:57:17.438Z",
+          "changelog": "Стабилизирована открытая панель комментариев: новые блоки оформляются сразу, фоновый переход диалога больше не перекрывает Ambient Light.",
+          "permissions": ["page:script", "page:css", "ui:window"],
           "networkHosts": []
         }
-      ]
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.ambient-light.png"
+    },
+    {
+      "id": "app.zedsussy.zed-addons",
+      "name": "ZedAddons",
+      "author": {
+        "name": "Zedsussy",
+        "url": "https://github.com/ZedSus/Octa-Zed-Addons"
+      },
+      "description": "Объединяет быстрый репост, автоматический пропуск LIVE в ленте, поворот видео и ускорение по удерживаемому сочетанию клавиш.",
+      "homepage": "https://github.com/ZedSus/Octa-Zed-Addons",
+      "source": "https://github.com/ZedSus/Octa-Zed-Addons",
+      "license": "MIT",
+      "categories": [],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minAppVersion": "2.5.1",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.zedsussy.zed-addons-1.0.0.octoplugin",
+          "sha256": "1e9b6c24d25273921a10110ba9d8f03f4a64f3174b7b9fe88bd656a648650c30",
+          "size": 424657,
+          "publishedAt": "2026-12-05T06:57:17.438Z",
+          "changelog": "1.0.0: единый плагин ZedAddons с четырьмя функциями, общим окном переключателей, настройками скорости и лицензией MIT.",
+          "permissions": ["feed", "page:script", "page:css", "ui:window"],
+          "networkHosts": []
+        }
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.zedsussy.zed-addons.png"
     }
   ]
 }
