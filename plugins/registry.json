@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-05T06:57:17.438Z",
+  "updatedAt": "2026-12-06T08:21:37.878Z",
   "plugins": [
     {
       "id": "app.octo.new-year",
@@ -13,7 +13,11 @@
       "homepage": "",
       "source": "",
       "license": "GPL-3.0-only",
-      "categories": ["cosmetics", "appearance", "seasonal"],
+      "categories": [
+        "cosmetics",
+        "appearance",
+        "seasonal"
+      ],
       "releases": [
         {
           "version": "1.0.0",
@@ -23,7 +27,10 @@
           "size": 473484,
           "publishedAt": "2026-12-03T14:34:43.542Z",
           "changelog": "Первый выпуск: физический снегопад (гравитация, ветер, турбулентность, вращение, реакция на курсор), 6 текстур снежинок, настройки прозрачности и разброса, выбор зон и экранов (сайт, боковой чат, оболочка и Настройки), гирлянда и 4 зимние палитры.",
-          "permissions": ["page:css", "ui:atmosphere"],
+          "permissions": [
+            "page:css",
+            "ui:atmosphere"
+          ],
           "networkHosts": []
         }
       ],
@@ -50,7 +57,10 @@
           "size": 349885,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "Версия 1.0.0: добавлены ссылки на публичный GitHub-репозиторий в source и homepage. Функциональность фильтра, авторство и лицензия MIT сохранены.",
-          "permissions": ["page:script", "ui:window"],
+          "permissions": [
+            "page:script",
+            "ui:window"
+          ],
           "networkHosts": []
         }
       ],
@@ -77,7 +87,11 @@
           "size": 422163,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "Стабилизирована открытая панель комментариев: новые блоки оформляются сразу, фоновый переход диалога больше не перекрывает Ambient Light.",
-          "permissions": ["page:script", "page:css", "ui:window"],
+          "permissions": [
+            "page:script",
+            "page:css",
+            "ui:window"
+          ],
           "networkHosts": []
         }
       ],
@@ -90,12 +104,29 @@
         "name": "Zedsussy",
         "url": "https://github.com/ZedSus/Octa-Zed-Addons"
       },
-      "description": "Объединяет быстрый репост, автоматический пропуск LIVE в ленте, поворот видео и ускорение по удерживаемому сочетанию клавиш.",
+      "description": "Объединяет быстрый репост, пропуск LIVE, поворот и ускорение видео, а также просмотр, скачивание и ответы на комментарии с изображениями и стикерами TikTok.",
       "homepage": "https://github.com/ZedSus/Octa-Zed-Addons",
       "source": "https://github.com/ZedSus/Octa-Zed-Addons",
       "license": "MIT",
       "categories": [],
       "releases": [
+        {
+          "version": "1.0.3",
+          "minAppVersion": "2.5.1",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.zedsussy.zed-addons-1.0.3.octoplugin",
+          "sha256": "c84769848900391db53b2ec63ab735ba45547b315be432c773ee2dc433547738",
+          "size": 435243,
+          "publishedAt": "2026-12-06T08:21:37.877Z",
+          "changelog": "1.0.3: исправлена привязка менеджера быстрого репоста к актуальному обработчику страницы; состояние кнопки хранится отдельно для каждого видео, а не для всего маршрута ленты. Цвет обновляется сразу после выбора действия, операции блокируются только для текущего видео. Сокращены повторные сканирования DOM для уменьшения нагрузки. Сохранены остальные функции и настройки плагина.",
+          "permissions": [
+            "feed",
+            "page:script",
+            "page:css",
+            "ui:window",
+            "downloads"
+          ],
+          "networkHosts": []
+        },
         {
           "version": "1.0.0",
           "minAppVersion": "2.5.1",
@@ -104,7 +135,12 @@
           "size": 424657,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "1.0.0: единый плагин ZedAddons с четырьмя функциями, общим окном переключателей, настройками скорости и лицензией MIT.",
-          "permissions": ["feed", "page:script", "page:css", "ui:window"],
+          "permissions": [
+            "feed",
+            "page:script",
+            "page:css",
+            "ui:window"
+          ],
           "networkHosts": []
         }
       ],
