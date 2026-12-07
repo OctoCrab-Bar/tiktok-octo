@@ -75,13 +75,21 @@
     }
   },
   "users": {
-    "churros_dev": {
-      "role": "creator",
-      "icon": "01_code_brackets",
-      "title": "Создатель TikTok Octo",
-      "description": "Создатель и разработчик TikTok Octo",
-      "accent": "primary"
-    },
+    "churros_dev": [
+      {
+        "role": "creator",
+        "icon": "01_code_brackets",
+        "title": "Создатель TikTok Octo",
+        "description": "Создатель и разработчик TikTok Octo",
+        "accent": "primary"
+      },
+      {
+        "icon": "11_star_shine",
+        "image": "assets/badges/churros_dev-adm-mxdjyy5u.jpg",
+        "title": "Значок 123",
+        "accent": "primary"
+      }
+    ],
     "pashahatsune": {
       "role": "bug_hunter"
     },
