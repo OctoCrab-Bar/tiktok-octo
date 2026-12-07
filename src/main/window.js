@@ -11,6 +11,7 @@ const {
   markWindowShown,
   flushPendingState,
   syncBackgroundThrottling,
+  syncViewVisibility,
   setCloseToTray,
   clampUiScale,
 } = require('./app-context');
@@ -189,6 +190,7 @@ function createWindow() {
       win.maximize();
     }
     layout();
+    syncViewVisibility();
     flushPendingState();
     syncBackgroundThrottling();
     win.webContents.invalidate();
@@ -230,6 +232,7 @@ function createWindow() {
   win.on('restore', () => {
     logger.debug('window', 'restore');
     markWindowShown();
+    syncViewVisibility();
     flushPendingState();
     syncBackgroundThrottling();
     resumePlayback('restore');

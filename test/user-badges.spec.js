@@ -14,6 +14,16 @@ const { test, expect, _electron: electron } = require('@playwright/test');
  * выключении правила в косметике.
  */
 
+const BUNDLED_BADGES = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'badges.json'), 'utf8'),
+);
+const bundledCreator = BUNDLED_BADGES.users?.churros_dev;
+const EXPECTED_CREATOR_COUNT = Array.isArray(bundledCreator)
+  ? bundledCreator.length
+  : bundledCreator
+    ? 1
+    : 0;
+
 const TINY_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
   'base64',
@@ -151,9 +161,13 @@ test('бейджи сообщества отображаются у ников �
     await expect.poll(() => site.evaluate(() => typeof window.__octoBadges)).toBe('object');
 
     // Профиль создателя churros_dev получает значок кода, обычный пользователь — нет.
-    const creatorBadge = site.locator(
+    const creatorBadges = site.locator(
       '[data-e2e="user-subtitle"] .octo-user-badge[data-octo-badge-user="churros_dev"]',
     );
+    const creatorBadge = site.locator(
+      '[data-e2e="user-subtitle"] .octo-user-badge[data-octo-badge-user="churros_dev"][data-octo-badge-icon="01_code_brackets"]',
+    );
+    await expect(creatorBadges).toHaveCount(EXPECTED_CREATOR_COUNT);
     await expect(creatorBadge).toHaveCount(1);
     await expect(creatorBadge).toHaveAttribute('data-octo-badge-icon', '01_code_brackets');
     const badgeBg = await creatorBadge.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -272,6 +286,7 @@ test('бейджи сообщества отображаются у ников �
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
     await expect(site.locator('.octo-user-badge')).toHaveCount(0);
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
+    await expect(creatorBadges).toHaveCount(EXPECTED_CREATOR_COUNT);
     await expect(creatorBadge).toHaveCount(1);
     await expect(supporterBadges).toHaveCount(2);
 
@@ -295,6 +310,7 @@ test('бейджи сообщества отображаются у ников �
       window.__octoBadges?.scan();
     });
     await expect(supporterBadge).toHaveCount(0);
+    await expect(creatorBadges).toHaveCount(EXPECTED_CREATOR_COUNT);
     await expect(creatorBadge).toHaveCount(1);
     await site.evaluate(() =>
       window.__octoBadges?.update({ version: 2, icons: {}, users: {}, aliases: {} }),

@@ -239,6 +239,11 @@ test('/slash-команды в чате: автоподсказка в textarea 
   }
 });
 
+const TINY_WEBM = Buffer.from(
+  'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHNTbuMU6uEElTDZ1OsggEa7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmpyrXsYMPQkBNgI1MYXZmNjMuMTYuMTAwV0GNTGF2ZjYzLjE2LjEwMBZUrmvIrgEAAAAAAAA/14EBc8WIQ4kv7FyejzKcgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QCYloA4JCwgSC6gSCagQJVsIRVuYEBElTDZ9hzc6BjwIBnyJpFo4dFTkNPREVSRIeNTGF2ZjYzLjE2LjEwMHNzsmPAi2PFiEOJL+xcno8yZ8ihRaOHRU5DT0RFUkSHlExhdmM2My4yNC4xMDAgbGlidnB4H0O2dUJq54EAo72BAACA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEIPQD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5WBACgAsQEABRCsABgAGFgv9AAIcACjlYEAUACxAQAFEKwAGAAYWC/0AAhwAKOVgQB4ALEBAAUQrAAYABhYL/QACHAAo5WBAKAAsQEABRCsABgAGFgv9AAIcACjlYEAyACxAQAFEKwAGAAYWC/0AAhwAKOVgQDwALEBAAUQrAAYABhYL/QACHAAo5WBARgAsQEABRAQFGAAYWC/0AAhwACjlYEBQACxAQAFEKwAGAAYWC/0AAhwAKOVgQFoALEBAAUQrAAYABhYL/QACHAAo5WBAZAAsQEABRCsABgAGFgv9AAIcACjlYEBuACxAQAFEKwAGAAYWC/0AAhwAKOVgQHgALEBAAUQrAAYABhYL/QACHAAo5WBAggAsQEABRCsABgAGFgv9AAIcACjlYECMACxAQAFEKwAGAAYWC/0AAhwAKOVgQJYALEBAAUQrAAYABhYL/QACHAAo5WBAoAAsQEABRCsABgAGFgv9AAIcACjlYECqACxAQAFEKwAGAAYWC/0AAhwAKOVgQLQALEBAAUQEBRgAGFgv9AAIcAAo5WBAvgAsQEABRCsABgAGFgv9AAIcACjlYEDIACxAQAFEKwAGAAYWC/0AAhwAKOVgQNIALEBAAUQrAAYABhYL/QACHAAo5WBA3AAsQEABRCsABgAGFgv9AAIcACjlYEDmACxAQAFEKwAGAAYWC/0AAhwAKOVgQPAALEBAAUQrAAYABhYL/QACHAA',
+  'base64',
+);
+
 test('библиотека: теги закладок, оффлайн-плеер и импорт «Моего архива» в режиме слияния', async () => {
   test.setTimeout(90_000);
   const archiveDir = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-archive-dir-'));
@@ -247,18 +252,7 @@ test('библиотека: теги закладок, оффлайн-плеер
   const userData2 = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-lib-dst-'));
 
   const localVideoPath = path.join(mediaDir, 'saved-clip.webm');
-  execFileSync('ffmpeg', [
-    '-v',
-    'error',
-    '-f',
-    'lavfi',
-    '-i',
-    'color=c=blue:s=64x64:d=3',
-    '-c:v',
-    'libvpx',
-    '-y',
-    localVideoPath,
-  ]);
+  fs.writeFileSync(localVideoPath, TINY_WEBM);
 
   const videoData = fs.readFileSync(localVideoPath);
   const server = http.createServer((req, res) => {

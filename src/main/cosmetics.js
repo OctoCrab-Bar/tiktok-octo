@@ -510,12 +510,21 @@ function frameInjectionScript(documentCss, shadowCss) {
       if (style) style.remove();
       return;
     }
+    const container = root.head || root;
+    const firstPluginStyle = container.querySelector('style[id^="octo-plugin-"]');
     if (!style) {
       style = document.createElement('style');
       style.id = id;
-      (root.head || root).appendChild(style);
-    } else if (root.head && root.head.lastElementChild !== style) {
-      root.head.appendChild(style);
+      if (firstPluginStyle) container.insertBefore(style, firstPluginStyle);
+      else container.appendChild(style);
+    } else if (root.head) {
+      if (firstPluginStyle) {
+        if (style.nextElementSibling !== firstPluginStyle) {
+          container.insertBefore(style, firstPluginStyle);
+        }
+      } else if (root.head.lastElementChild !== style) {
+        root.head.appendChild(style);
+      }
     }
     if (style.textContent !== css) style.textContent = css;
   };
@@ -1729,10 +1738,9 @@ const COMMENTS_PANEL_JS = `(() => {
   const MARK = '${COMMENTS_PANEL_MARK}';
   if (window.__octoCommentsPanel) return 0;
 
-  const root = document.documentElement;
-  const isOpen = () => root.getAttribute(MARK) === 'open';
-  const open = () => root.setAttribute(MARK, 'open');
-  const close = () => root.removeAttribute(MARK);
+  const isOpen = () => document.documentElement?.getAttribute(MARK) === 'open';
+  const open = () => document.documentElement?.setAttribute(MARK, 'open');
+  const close = () => document.documentElement?.removeAttribute(MARK);
 
   // Вкладка «Комментарии» отрисована, только когда сайт показывает список.
   const commentsVisible = () => Boolean(document.querySelector('[class*="DivCommentListContainer"]'));
