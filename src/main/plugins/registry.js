@@ -6,6 +6,7 @@ const state = require('./state');
 const { compareVersions, isSemver, isAllowedNetworkHost } = require('./manifest');
 const { normalizePermissions } = require('./permissions');
 const { verifySignature } = require('./signature');
+const { fetchWithSafeRedirects, isLoopbackHost, readResponseLimited } = require('./net-guard');
 const { LIMITS } = require('./constants');
 
 /**
@@ -28,15 +29,36 @@ function getSession() {
   return netSession;
 }
 
-function isAllowedRegistryUrl(raw) {
+function isLocalAllowed() {
+  if (process.env.OCTO_E2E === '1' || Boolean(process.env.OCTO_PLUGIN_DEV_DIR)) return true;
+  try {
+    return state.getSettings().developerMode === true;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedHttpsUrl(raw) {
+  if (typeof raw !== 'string') return false;
+  try {
+    const url = new URL(raw.trim());
+    return (
+      url.protocol === 'https:' && isAllowedNetworkHost(url.hostname, { allowDevHosts: false })
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedRegistryUrl(raw, { allowLocal } = {}) {
   try {
     const url = new URL(raw);
-    if (url.protocol === 'https:') return true;
+    const localOk = allowLocal !== undefined ? Boolean(allowLocal) : isLocalAllowed();
+    if (url.protocol === 'https:') {
+      return isAllowedNetworkHost(url.hostname, { allowDevHosts: localOk });
+    }
     // Локальный реестр удобен для разработки и тестов.
-    return (
-      url.protocol === 'http:' &&
-      (url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]')
-    );
+    return localOk && url.protocol === 'http:' && isLoopbackHost(url.hostname);
   } catch {
     return false;
   }
@@ -97,6 +119,16 @@ function normalizeRelease(raw, pluginId) {
   };
 }
 
+function isAllowedIcon(raw) {
+  if (typeof raw !== 'string') return false;
+  const value = raw.trim();
+  if (!value) return false;
+  if (isAllowedRegistryUrl(value)) return true;
+  return (
+    value.length <= 32768 && /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value)
+  );
+}
+
 function normalizePlugin(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const id = typeof raw.id === 'string' ? raw.id.trim().toLowerCase() : '';
@@ -121,17 +153,17 @@ function normalizePlugin(raw) {
     registryLabel: typeof raw.registryLabel === 'string' ? raw.registryLabel.slice(0, 80) : '',
     author: normalizeAuthor(raw.author),
     description: typeof raw.description === 'string' ? raw.description.trim().slice(0, 600) : '',
-    homepage:
-      typeof raw.homepage === 'string' && /^https:\/\//.test(raw.homepage) ? raw.homepage : '',
-    source: typeof raw.source === 'string' && /^https:\/\//.test(raw.source) ? raw.source : '',
+    homepage: isAllowedHttpsUrl(raw.homepage) ? raw.homepage.trim() : '',
+    source: isAllowedHttpsUrl(raw.source) ? raw.source.trim() : '',
     license: typeof raw.license === 'string' ? raw.license.slice(0, 64) : 'UNLICENSED',
     categories: Array.isArray(raw.categories)
       ? raw.categories.filter((item) => typeof item === 'string').slice(0, 5)
       : [],
-    icon: typeof raw.icon === 'string' && /^https:\/\//.test(raw.icon) ? raw.icon : '',
+    icon: isAllowedIcon(raw.icon) ? raw.icon.trim() : '',
     screenshots: Array.isArray(raw.screenshots)
       ? raw.screenshots
-          .filter((url) => typeof url === 'string' && /^https:\/\//.test(url))
+          .filter((url) => isAllowedHttpsUrl(url))
+          .map((url) => url.trim())
           .slice(0, 4)
       : [],
     releases,
@@ -174,15 +206,20 @@ function hostLabel(url) {
 
 /** Текст каталога по адресу: общий путь для официального и дополнительных. */
 async function fetchRegistryText(url) {
-  if (!isAllowedRegistryUrl(url)) throw new Error('Некорректный адрес каталога');
+  const localOk = isLocalAllowed();
+  if (!isAllowedRegistryUrl(url, { allowLocal: localOk })) {
+    throw new Error('Некорректный адрес каталога');
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
+  if (typeof timer.unref === 'function') timer.unref();
   try {
-    const response = await getSession().fetch(url, {
+    const ses = getSession();
+    const { response } = await fetchWithSafeRedirects(ses.fetch.bind(ses), url, {
+      isUrlAllowed: (u) => isAllowedRegistryUrl(u.href, { allowLocal: localOk }),
+      allowLocal: localOk,
       signal: controller.signal,
-      cache: 'no-store',
-      credentials: 'omit',
       headers: { Accept: 'application/json' },
     });
     if (!response.ok) {
@@ -190,13 +227,12 @@ async function fetchRegistryText(url) {
       error.status = response.status;
       throw error;
     }
-    const length = Number(response.headers.get('content-length')) || 0;
-    if (length > LIMITS.registryBytes) throw new Error('Каталог слишком большой');
-    const text = await response.text();
-    if (Buffer.byteLength(text, 'utf8') > LIMITS.registryBytes) {
-      throw new Error('Каталог слишком большой');
-    }
-    return text;
+    const buf = await readResponseLimited(
+      response,
+      LIMITS.registryBytes,
+      'Каталог слишком большой',
+    );
+    return buf.toString('utf8');
   } finally {
     clearTimeout(timer);
   }
@@ -230,8 +266,12 @@ function loadCache() {
         const label = plugin.registryLabel || 'официальный';
         if (!byCatalog[url]) byCatalog[url] = [];
         if (!byCatalog[url].some((item) => item.id === plugin.id)) byCatalog[url].push(plugin);
-        if (sources.some((source) => source.url === url)) continue;
-        sources.push({ url, label, count: 0 });
+        let source = sources.find((entry) => entry.url === url);
+        if (!source) {
+          source = { url, label, count: 0 };
+          sources.push(source);
+        }
+        source.count += 1;
       }
       cache = {
         status: 'stale',
@@ -259,8 +299,8 @@ function getCache() {
  * @returns {Promise<{ ok: boolean, status: string, updatedAt: string, fetchedAt: number, error: string, plugins: object[] }>}
  */
 async function load({ force = false, settings } = {}) {
-  if (!force && cache && Date.now() - cache.fetchedAt < 5 * 60 * 1000) {
-    return { ...cache, ok: cache.status !== 'error' };
+  if (!force && cache && cache.status !== 'error' && Date.now() - cache.fetchedAt < 5 * 60 * 1000) {
+    return { ...cache, ok: true };
   }
 
   const current = settings || state.getSettings();
@@ -379,6 +419,11 @@ function releaseSignature(release) {
 
 function reset() {
   cache = null;
+  try {
+    fs.rmSync(state.registryCachePath(), { force: true });
+  } catch {
+    /* кеш на диске мог отсутствовать */
+  }
 }
 
 module.exports = {

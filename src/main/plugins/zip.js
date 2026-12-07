@@ -12,9 +12,9 @@ const zlib = require('node:zlib');
  */
 
 const LIMITS = {
-  entries: 200,
-  entryBytes: 8 * 1024 * 1024,
-  totalBytes: 24 * 1024 * 1024,
+  entries: 500,
+  entryBytes: 16 * 1024 * 1024,
+  totalBytes: 64 * 1024 * 1024,
   ratio: 300,
 };
 
@@ -38,10 +38,14 @@ function crc32(buffer) {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+
 function findEndOfCentralDirectory(buffer) {
   const minimum = Math.max(0, buffer.length - 0xffff - 22);
   for (let offset = buffer.length - 22; offset >= minimum; offset -= 1) {
-    if (buffer.readUInt32LE(offset) === 0x06054b50) return offset;
+    if (buffer.readUInt32LE(offset) !== 0x06054b50) continue;
+    const commentLen = buffer.readUInt16LE(offset + 20);
+    if (offset + 22 + commentLen === buffer.length) return offset;
   }
   return -1;
 }
@@ -57,10 +61,18 @@ function decodeName(buffer) {
 /** Единое правило для имён внутри пакета. */
 function isSafeName(name) {
   if (!name || name.length > 240) return false;
-  if (name.includes('\0') || name.includes('\\')) return false;
+  if (/[\u0000-\u001f]/.test(name) || name.includes('\\')) return false;
   if (name.startsWith('/') || /^[A-Za-z]:/.test(name)) return false;
   const segments = name.split('/');
-  return !segments.some((segment) => segment === '' || segment === '.' || segment === '..');
+  return !segments.some(
+    (segment) =>
+      segment === '' ||
+      segment === '.' ||
+      segment === '..' ||
+      /[<>:"|?*]/.test(segment) ||
+      /[. ]$/.test(segment) ||
+      WINDOWS_RESERVED_RE.test(segment),
+  );
 }
 
 function normalizeName(name) {
@@ -93,6 +105,8 @@ function readZip(buffer, limits = {}) {
   if (centralOffset + centralSize > buffer.length) throw new Error('ZIP: каталог выходит за файл');
 
   const files = new Map();
+  const seenLower = new Set();
+  const dirPrefixes = new Set();
   let totalBytes = 0;
   let pointer = centralOffset;
 
@@ -117,17 +131,38 @@ function readZip(buffer, limits = {}) {
     }
 
     const rawName = buffer.subarray(pointer + 46, pointer + 46 + nameLength);
-    const name = normalizeName(decodeName(rawName));
-    const isDir = name.endsWith('/');
-    const checkName = isDir ? name.slice(0, -1) : name;
-    if (!isSafeName(checkName)) throw new Error('ZIP: недопустимый путь внутри пакета');
+    const decoded = decodeName(rawName);
+    const name = normalizeName(decoded);
+    const isDir = decoded === './' || name.endsWith('/');
+    const checkName = isDir ? name.replace(/\/$/, '') : name;
+    if (!(decoded === './' && checkName === '') && !isSafeName(checkName)) {
+      throw new Error('ZIP: недопустимый путь внутри пакета');
+    }
 
     const mode = externalAttrs >>> 16;
     if ((mode & 0xf000) === 0xa000) throw new Error('ZIP: символические ссылки запрещены');
 
     pointer += 46 + nameLength + extraLength + commentLength;
-    if (isDir) continue;
-    if (files.has(name)) throw new Error(`ZIP: файл «${name}» повторяется`);
+    if (isDir) {
+      if (checkName) dirPrefixes.add(checkName.toLowerCase());
+      continue;
+    }
+    const lowerName = name.toLowerCase();
+    if (files.has(name) || seenLower.has(lowerName)) {
+      throw new Error(`ZIP: файл «${name}» повторяется`);
+    }
+    if (dirPrefixes.has(lowerName)) {
+      throw new Error(`ZIP: конфликт файла и каталога «${name}»`);
+    }
+    const parts = lowerName.split('/');
+    for (let i = 1; i < parts.length; i += 1) {
+      const prefix = parts.slice(0, i).join('/');
+      if (seenLower.has(prefix)) {
+        throw new Error(`ZIP: конфликт файла и каталога «${name}»`);
+      }
+      dirPrefixes.add(prefix);
+    }
+    seenLower.add(lowerName);
 
     if (uncompressedSize > max.entryBytes) {
       throw new Error(`ZIP: файл «${name}» больше ${max.entryBytes} байт`);
@@ -204,10 +239,24 @@ function createZip(entries, { date = new Date('2020-01-01T00:00:00Z') } = {}) {
       const buffer = Buffer.isBuffer(data) ? data : Buffer.from(String(data), 'utf8');
       return { name: clean, data: buffer };
     })
-    .sort((left, right) => left.name.localeCompare(right.name));
+    .sort((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
   if (!list.length) throw new Error('ZIP: нечего упаковывать');
   if (list.length > LIMITS.entries) throw new Error('ZIP: слишком много файлов');
+  const seenLower = new Set();
+  let totalUncompressed = 0;
+  for (const entry of list) {
+    const lower = entry.name.toLowerCase();
+    if (seenLower.has(lower)) throw new Error(`ZIP: файл «${entry.name}» повторяется`);
+    seenLower.add(lower);
+    if (entry.data.length > LIMITS.entryBytes) {
+      throw new Error(`ZIP: файл «${entry.name}» больше ${LIMITS.entryBytes} байт`);
+    }
+    totalUncompressed += entry.data.length;
+    if (totalUncompressed > LIMITS.totalBytes) {
+      throw new Error('ZIP: распакованный пакет слишком большой');
+    }
+  }
 
   const { time, date: dosDate } = dosDateTime(date);
   const localParts = [];

@@ -40,6 +40,7 @@ function sync() {
   ctx.idlePause = saved.idlePause;
   ctx.keepAwake = saved.keepAwake;
   if (ctx.idlePause === 0) pausedByUs = false;
+  syncTimer();
   syncBlocker();
 }
 
@@ -53,6 +54,10 @@ function pauseForIdle() {
   if (!wc || wc.isDestroyed()) return;
   wc.executeJavaScript(
     `(() => {
+       if (window.__octoMedia && typeof window.__octoMedia.pause === 'function') {
+         window.__octoMedia.pause({ syncUi: true, allowSurfaceClick: false, includeAudio: true });
+         return true;
+       }
        document.querySelectorAll('video, audio').forEach((node) => {
          if (!node.paused) node.pause();
        });
@@ -109,16 +114,33 @@ function poll() {
   syncBlocker();
 }
 
+function syncTimer() {
+  if (ctx.idlePause > 0) {
+    if (!timer) {
+      timer = setInterval(poll, POLL_MS);
+      if (typeof timer.unref === 'function') timer.unref();
+    }
+  } else if (timer) {
+    clearInterval(timer);
+    timer = null;
+    pausedByUs = false;
+  }
+}
+
 function start() {
-  if (timer) return;
-  timer = setInterval(poll, POLL_MS);
-  if (typeof timer.unref === 'function') timer.unref();
+  syncTimer();
+  syncBlocker();
+}
+
+function onPlaybackChange() {
+  syncBlocker();
 }
 
 function setIdlePause(minutes) {
   const value = Math.min(120, Math.max(0, Math.round(Number(minutes) || 0)));
   pausedByUs = false;
   save({ idlePause: value });
+  syncTimer();
   toast(value > 0 ? `Автопауза по простою: ${value} мин` : 'Автопауза по простою выключена');
   pushState();
 }
@@ -151,4 +173,4 @@ function stop() {
 sync();
 start();
 
-module.exports = { setIdlePause, toggleKeepAwake, sync, stop };
+module.exports = { setIdlePause, toggleKeepAwake, onPlaybackChange, sync, stop };

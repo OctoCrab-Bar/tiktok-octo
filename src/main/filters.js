@@ -4,6 +4,7 @@ const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { evalInPage } = require('./page-eval');
 const i18n = require('./i18n');
+const logger = require('./logger');
 
 /**
  * Фильтры контента.
@@ -25,6 +26,12 @@ function cleanList(value) {
     .slice(0, MAX_ITEMS);
 }
 
+function cleanDuration(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num) || num <= 0) return 0;
+  return Math.min(3600, Math.round(num));
+}
+
 function readSettings() {
   const saved = readState().filters;
   const value = saved && typeof saved === 'object' ? saved : {};
@@ -33,6 +40,10 @@ function readSettings() {
     keywords: cleanList(value.keywords),
     hashtags: cleanList(value.hashtags),
     authors: cleanList(value.authors),
+    hideLive: value.hideLive === true,
+    hidePhoto: value.hidePhoto === true,
+    minDuration: cleanDuration(value.minDuration),
+    maxDuration: cleanDuration(value.maxDuration),
   };
 }
 
@@ -43,6 +54,10 @@ function syncState() {
     keywords: settings.keywords.slice(),
     hashtags: settings.hashtags.slice(),
     authors: settings.authors.slice(),
+    hideLive: settings.hideLive,
+    hidePhoto: settings.hidePhoto,
+    minDuration: settings.minDuration,
+    maxDuration: settings.maxDuration,
   };
   return settings;
 }
@@ -58,7 +73,17 @@ function pageConfig(settings) {
     keywords: settings.keywords.map((item) => item.toLowerCase()),
     hashtags: settings.hashtags.map((item) => item.replace(/^#+/, '').toLowerCase()),
     authors: settings.authors.map((item) => item.replace(/^@+/, '').toLowerCase()),
+    hideLive: settings.hideLive === true,
+    hidePhoto: settings.hidePhoto === true,
+    minDuration: cleanDuration(settings.minDuration),
+    maxDuration: cleanDuration(settings.maxDuration),
     notice: i18n.t('Скрыто по фильтру'),
+    labels: {
+      live: i18n.t('Прямой эфир'),
+      photo: i18n.t('Фото-карусель'),
+      short: settings.minDuration > 0 ? i18n.t('Короче {0} с', settings.minDuration) : '',
+      long: settings.maxDuration > 0 ? i18n.t('Длиннее {0} с', settings.maxDuration) : '',
+    },
   };
 }
 
@@ -88,10 +113,40 @@ function pageScript(config) {
     };
 
     const pickActive = (${require('./media').ACTIVE_VIDEO_FN_SRC});
+    const visibleArea = (el) => {
+      const rect = el.getBoundingClientRect();
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+      const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+      return w * h;
+    };
+
+    const pickActiveCard = () => {
+      let best = null;
+      let bestArea = 0;
+      for (const el of document.querySelectorAll(ITEM_SELECTOR)) {
+        if (!visible(el)) continue;
+        const area = visibleArea(el);
+        if (area >= 6400 && area > bestArea) {
+          bestArea = area;
+          best = el;
+        }
+      }
+      return best ? { el: best, area: bestArea } : null;
+    };
+
     const activeItem = () => {
       const video = pickActive(document.querySelectorAll('video'), false);
-      if (!video) return null;
-      return video.closest(ITEM_SELECTOR) || video.parentElement;
+      const card = pickActiveCard();
+      if (video) {
+        const videoItem = video.closest(ITEM_SELECTOR) || video.parentElement;
+        if (card && !card.el.contains(video) && card.area > Math.max(10000, visibleArea(video) * 2)) {
+          return { item: card.el, video: card.el.querySelector('video') || null };
+        }
+        return videoItem ? { item: videoItem, video } : null;
+      }
+      return card ? { item: card.el, video: null } : null;
     };
 
     const isWordChar = (char) => Boolean(char) && /[\\p{L}\\p{N}_]/u.test(char);
@@ -121,9 +176,103 @@ function pageScript(config) {
       }
     };
 
-    const matches = (item) => {
+    const LIVE_SELECTOR = [
+      '[data-e2e="live-tag"]',
+      '[data-e2e="live-badge"]',
+      '[data-e2e="feed-live"]',
+      '[data-e2e="live-card"]',
+      '[data-e2e="live-player"]',
+      '[data-e2e="live-room-link"]',
+      '[class*="LiveTag"]',
+      '[class*="LiveBadge"]',
+      '[class*="DivLiveCard"]',
+      '[class*="LiveRoom"]',
+    ].join(', ');
+
+    const isLiveItem = (item) => {
+      if (!item) return false;
+      if (item.matches(LIVE_SELECTOR) || item.querySelector(LIVE_SELECTOR)) return true;
+      for (const link of item.querySelectorAll('a[href]')) {
+        const href = link.getAttribute('href') || '';
+        if (/\\/(?:live)(?:[/?#]|$)/i.test(href)) return true;
+      }
+      for (const badge of item.querySelectorAll('[class*="Live"], [class*="Badge"], [class*="Tag"]')) {
+        const text = (badge.textContent || '').trim().toUpperCase();
+        if (text === 'LIVE' || text === 'ЭФИР' || text === 'В ЭФИРЕ') return true;
+      }
+      return false;
+    };
+
+    const PHOTO_SELECTOR = [
+      'a[href*="/photo/"]',
+      '[data-e2e="photo-mode"]',
+      '[data-e2e="photo-carousel"]',
+      '[data-e2e="browse-photo"]',
+      '[data-e2e="swiper-container"]',
+      '[class*="PhotoMode"]',
+      '[class*="PhotoCarousel"]',
+      '[class*="ImageSlider"]',
+      '[class*="SwiperSlide"]',
+      '.swiper-pagination',
+    ].join(', ');
+
+    const isPhotoItem = (item, video) => {
+      if (!item) return false;
+      if (item.matches(PHOTO_SELECTOR) || item.querySelector(PHOTO_SELECTOR)) return true;
+      if (!video && item.querySelectorAll('img').length >= 2) {
+        return Boolean(
+          item.querySelector('[class*="Slide"], [class*="Carousel"], [class*="Swiper"], [role="tablist"]'),
+        );
+      }
+      return false;
+    };
+
+    const parseClock = (raw) => {
+      const parts = String(raw || '').trim().split(':').map(Number);
+      if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) {
+        return 0;
+      }
+      let total = 0;
+      for (const part of parts) total = total * 60 + part;
+      return total;
+    };
+
+    const readDuration = (item, video) => {
+      if (video && Number.isFinite(video.duration) && video.duration > 0) {
+        return video.duration;
+      }
+      if (!item) return 0;
+      for (const node of item.querySelectorAll('[class*="Time"], [data-e2e*="time"]')) {
+        const match = (node.textContent || '').match(
+          /^\\s*(?:\\d{1,2}:)?\\d{1,2}:\\d{2}\\s*\\/\\s*((?:\\d{1,2}:)?\\d{1,2}:\\d{2})\\s*$/,
+        );
+        if (match) {
+          const total = parseClock(match[1]);
+          if (total > 0) return total;
+        }
+      }
+      return 0;
+    };
+
+    const matches = (item, video, rawText = '') => {
       if (!item) return null;
-      const text = (item.innerText || '').toLowerCase().slice(0, 3000);
+      const live = isLiveItem(item);
+      if (current.hideLive && live) return current.labels?.live || 'LIVE';
+      if (current.hidePhoto && isPhotoItem(item, video)) {
+        return current.labels?.photo || 'Photo';
+      }
+      if ((current.minDuration > 0 || current.maxDuration > 0) && !live) {
+        const dur = readDuration(item, video);
+        if (dur > 0) {
+          if (current.minDuration > 0 && dur < current.minDuration) {
+            return current.labels?.short || '< ' + current.minDuration + 's';
+          }
+          if (current.maxDuration > 0 && dur > current.maxDuration) {
+            return current.labels?.long || '> ' + current.maxDuration + 's';
+          }
+        }
+      }
+      const text = rawText.toLowerCase().slice(0, 3000);
       for (const keyword of current.keywords) {
         if (keyword && text.includes(keyword)) return keyword;
       }
@@ -195,16 +344,39 @@ function pageScript(config) {
       node.__octoTimer = setTimeout(() => node.remove(), 1200);
     };
 
+    const collectText = (root, limit = 3200) => {
+      if (!root) return '';
+      const parts = [];
+      let len = 0;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node && len < limit) {
+        const parentTag = node.parentElement?.tagName;
+        if (parentTag !== 'SCRIPT' && parentTag !== 'STYLE' && parentTag !== 'NOSCRIPT') {
+          const chunk = (node.nodeValue || '').trim();
+          if (chunk) {
+            parts.push(chunk);
+            len += chunk.length + 1;
+          }
+        }
+        node = walker.nextNode();
+      }
+      return parts.join(' ');
+    };
+
     const tick = () => {
-      if (!running || !current.enabled) return;
+      if (!running || !current.enabled || document.visibilityState === 'hidden') return;
       const now = Date.now();
       if (now - lastAt < 2500) return;
 
-      const item = activeItem();
-      if (!item) return;
-      const sig = (item.innerText || '').trim().slice(0, 200);
+      const active = activeItem();
+      if (!active || !active.item) return;
+      const { item, video } = active;
+      const rawText = collectText(item);
+      const dur = readDuration(item, video);
+      const sig = rawText.slice(0, 200) + '|' + (dur > 0 ? Math.round(dur) : 'na');
       if (tried.get(item) === sig) return;
-      const rule = matches(item);
+      const rule = matches(item, video, rawText);
       if (!rule) return;
 
       lastAt = now;
@@ -269,17 +441,28 @@ function parser(text, prefix = '') {
     .slice(0, MAX_ITEMS);
 }
 
-/** Списки приходят строкой из textarea: по одному правилу в строке. */
+/** Списки и опции типов контента сохраняются частично или целиком без затирания соседних полей. */
 function setLists(payload = {}) {
-  writeState({
-    filters: {
-      ...readSettings(),
-      keywords: parser(payload.keywords),
-      hashtags: parser(payload.hashtags, '#'),
-      authors: parser(payload.authors, '@'),
-    },
-  });
+  const prev = readSettings();
+  const next = { ...prev };
+  if ('keywords' in payload) next.keywords = parser(payload.keywords);
+  if ('hashtags' in payload) next.hashtags = parser(payload.hashtags, '#');
+  if ('authors' in payload) next.authors = parser(payload.authors, '@');
+  if ('hideLive' in payload) next.hideLive = payload.hideLive === true;
+  if ('hidePhoto' in payload) next.hidePhoto = payload.hidePhoto === true;
+  if ('minDuration' in payload) next.minDuration = cleanDuration(payload.minDuration);
+  if ('maxDuration' in payload) next.maxDuration = cleanDuration(payload.maxDuration);
+  writeState({ filters: next });
   syncState();
+  logger.info('filters', 'update', {
+    keywords: ctx.filters.keywords.length,
+    hashtags: ctx.filters.hashtags.length,
+    authors: ctx.filters.authors.length,
+    hideLive: ctx.filters.hideLive,
+    hidePhoto: ctx.filters.hidePhoto,
+    minDuration: ctx.filters.minDuration,
+    maxDuration: ctx.filters.maxDuration,
+  });
   apply();
   pushState();
 }
@@ -289,7 +472,15 @@ function setEnabled(value) {
   apply();
   pushState();
   const filters = ctx.filters;
-  const total = filters.keywords.length + filters.hashtags.length + filters.authors.length;
+  const total =
+    filters.keywords.length +
+    filters.hashtags.length +
+    filters.authors.length +
+    (filters.hideLive ? 1 : 0) +
+    (filters.hidePhoto ? 1 : 0) +
+    (filters.minDuration > 0 ? 1 : 0) +
+    (filters.maxDuration > 0 ? 1 : 0);
+  logger.info('filters', 'toggle', { enabled: filters.enabled, rules: total });
   toast(
     filters.enabled
       ? total
@@ -306,4 +497,4 @@ function toggle() {
 
 syncState();
 
-module.exports = { sync: syncState, apply, setEnabled, toggle, setLists };
+module.exports = { sync: syncState, apply, setEnabled, toggle, setLists, cleanDuration };

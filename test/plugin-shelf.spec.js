@@ -130,6 +130,8 @@ test('плагин «Полка»: сохранение, метка, коман�
 
     await page.evaluate(() => window.octo.cmd('plugin:app.octo.shelf:clear'));
     await expect(page.locator('#pageTitle')).toContainText('Очистил полку');
+    await page.click('#btnPanel');
+    await expect(page.locator('#panel')).toBeVisible();
     await expect(saveRow).toContainText('(0)');
     await expect
       .poll(() => site.evaluate(() => document.documentElement.getAttribute('data-octo-shelf')))

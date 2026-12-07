@@ -15,19 +15,67 @@ const playerApi = require('./player');
 let player = null;
 let metadataTimer = null;
 let metadataPending = false;
-let positionTimer = null;
-let positionPending = false;
+let positionSyncPending = false;
 let lastMeta = { title: '', artist: '', art: '', duration: 0 };
-let lastPosition = 0;
+let basePosition = 0;
+let baseTimestamp = 0;
+let playbackRate = 1;
 
-const PAUSE_ALL_JS = 'document.querySelectorAll("video, audio").forEach((node) => node.pause())';
+function currentExtrapolatedPosition() {
+  if (!ctx.playing || !baseTimestamp) return Math.max(0, basePosition);
+  const elapsedSec = Math.max(0, (Date.now() - baseTimestamp) / 1000);
+  const next = basePosition + elapsedSec * playbackRate;
+  if (lastMeta.duration > 0) return Math.min(lastMeta.duration, next);
+  return next;
+}
+
+function setPositionAnchor(seconds, rate = playbackRate) {
+  const num = Number(seconds);
+  basePosition = Number.isFinite(num) ? Math.max(0, num) : 0;
+  baseTimestamp = Date.now();
+  const r = Number(rate);
+  if (Number.isFinite(r) && r > 0) playbackRate = r;
+}
+
+function syncPositionOnce() {
+  if (!player || positionSyncPending) return;
+  const currentWc = contents();
+  if (!currentWc || currentWc.isLoading()) return;
+  positionSyncPending = true;
+  playerApi
+    .position()
+    .then((pos) => {
+      const time = Number(pos);
+      if (Number.isFinite(time)) setPositionAnchor(time);
+    })
+    .catch(() => {})
+    .finally(() => {
+      positionSyncPending = false;
+    });
+}
+
+const PAUSE_ALL_JS = `(() => {
+  if (window.__octoMedia && typeof window.__octoMedia.pause === 'function') {
+    window.__octoMedia.pause({ syncUi: true, allowSurfaceClick: false, includeAudio: true });
+    return;
+  }
+  document.querySelectorAll("video, audio").forEach((node) => node.pause());
+})()`;
 
 const PLAY_ACTIVE_JS = `(() => {
+  if (window.__octoMedia && typeof window.__octoMedia.resume === 'function') {
+    window.__octoMedia.resume();
+    return;
+  }
   const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
   if (video) video.play();
 })()`;
 
 const TOGGLE_JS = `(() => {
+  if (window.__octoMedia && typeof window.__octoMedia.toggle === 'function') {
+    window.__octoMedia.toggle({ syncUi: true });
+    return;
+  }
   const videos = [...document.querySelectorAll('video')];
   const active = (${ACTIVE_VIDEO_FN_SRC})(videos, true);
   if (active && !active.paused) {
@@ -52,7 +100,10 @@ function runInPage(script, userGesture = false) {
 
 function setPlaying(playing) {
   if (!player) return;
+  basePosition = currentExtrapolatedPosition();
+  baseTimestamp = Date.now();
   player.playbackStatus = playing ? 'Playing' : 'Paused';
+  if (playing) syncPositionOnce();
 }
 
 /** Заголовок страницы доступен без executeJavaScript — обновляемся им. */
@@ -132,7 +183,7 @@ function seekTo(seconds) {
   const num = Number(seconds);
   const target = Number.isFinite(num) ? Math.max(0, num) : 0;
   if (!wc || wc.isDestroyed()) return;
-  lastPosition = target;
+  setPositionAnchor(target);
   runInPage(
     `(() => {
       const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
@@ -222,6 +273,7 @@ async function refreshMetadata() {
           (video && video.poster) ||
           (document.querySelector('meta[property="og:image"]')?.content || ''),
         time: video ? Number(video.currentTime) || 0 : 0,
+        rate: video ? Number(video.playbackRate) || 1 : 1,
         duration: video ? Number(video.duration) || 0 : 0,
         title: pick([
           '[data-e2e="video-desc"]',
@@ -237,7 +289,7 @@ async function refreshMetadata() {
     const artist = cleanArtist(info.artist) || 'TikTok';
     const title = cleanTitle(info.title || fallback, artist === 'TikTok' ? '' : artist) || fallback;
 
-    lastPosition = Number(info.time) || 0;
+    setPositionAnchor(Number(info.time) || 0, Number(info.rate) || 1);
     publishMetadata(title, artist, wc.getURL(), info.art, info.duration);
   } catch {
     /* DOM ещё не готов */
@@ -287,27 +339,7 @@ function initMpris() {
   player.canGoPrevious = true;
   player.canSeek = true;
   player.playbackStatus = 'Paused';
-  player.getPosition = () => Math.round(lastPosition * 1e6);
-
-  // MPRIS читает Position по запросу, а metadata обновляется только по
-  // событиям. Без опроса виджет показывает 0:00 до следующего ролика.
-  positionTimer = setInterval(() => {
-    if (positionPending || !ctx.playing) return;
-    const currentWc = contents();
-    if (!currentWc || currentWc.isLoading()) return;
-    positionPending = true;
-    playerApi
-      .position()
-      .then((pos) => {
-        const time = Number(pos);
-        if (Number.isFinite(time)) lastPosition = Math.max(0, time);
-      })
-      .catch(() => {})
-      .finally(() => {
-        positionPending = false;
-      });
-  }, 1000);
-  if (typeof positionTimer.unref === 'function') positionTimer.unref();
+  player.getPosition = () => Math.round(currentExtrapolatedPosition() * 1e6);
 
   // Метаданные должны существовать сразу, даже если DOM ещё грузится:
   // иначе клиенты (playerctl, GNOME) считают плеер «без трека».
@@ -323,7 +355,7 @@ function initMpris() {
   });
   player.on('next', () => navigate('next'));
   player.on('previous', () => navigate('prev'));
-  player.on('seek', (offset) => seekTo(lastPosition + Number(offset || 0) / 1e6));
+  player.on('seek', (offset) => seekTo(currentExtrapolatedPosition() + Number(offset || 0) / 1e6));
   player.on('position', (event) => {
     if (!event || event.trackId !== '/com/octo/tiktok/current') return;
     seekTo(Number(event.position || 0) / 1e6);
@@ -346,10 +378,6 @@ function stop() {
   if (metadataTimer) {
     clearTimeout(metadataTimer);
     metadataTimer = null;
-  }
-  if (positionTimer) {
-    clearInterval(positionTimer);
-    positionTimer = null;
   }
   player = null;
 }

@@ -19,6 +19,9 @@ contextBridge.exposeInMainWorld('octo', {
     ipcRenderer.on('octo:theme-changed', listener);
     return () => ipcRenderer.removeListener('octo:theme-changed', listener);
   },
+  copyLlms() {
+    return ipcRenderer.invoke('octo:docs-copy-llms');
+  },
 });
 
 contextBridge.exposeInMainWorld('octoWindow', {

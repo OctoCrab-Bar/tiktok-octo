@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
@@ -521,5 +522,395 @@ test('скорость не переписывается без необходи
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+async function launchMockSite(html, state) {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    response.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/foryou`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-play-sync-'));
+  if (state) fs.writeFileSync(path.join(userData, 'octo-state.json'), JSON.stringify(state));
+
+  const app = await electron.launch({
+    args: [path.join(__dirname, '..'), '--no-sandbox'],
+    env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+  });
+  await app.firstWindow();
+
+  let site;
+  for (let attempt = 0; attempt < 80 && !site; attempt += 1) {
+    site = app.windows().find((candidate) => candidate.url().startsWith(url));
+    if (!site) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  expect(site, 'страница сайта не появилась').toBeTruthy();
+  await expect.poll(() => site.evaluate(() => typeof window.__octoMedia)).toBe('object');
+  await expect
+    .poll(() =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows().some(
+          (w) => w.webContents.getURL().endsWith('/index.html') && w.isVisible(),
+        ),
+      ),
+    )
+    .toBe(true);
+
+  const close = async () => {
+    await app.close().catch(() => {});
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  };
+  return { app, site, close };
+}
+
+const BUTTON_SYNC_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>TikTok</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; }
+  .DivItemContainerV2 { position: relative; width: 420px; height: 620px; }
+  .DivBasicPlayerWrapper { position: relative; width: 320px; height: 568px; }
+  video { width: 100%; height: 100%; display: block; }
+  .play-indicator { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .DivVideoControlBottom { position: relative; height: 44px; display: flex; align-items: center; }
+</style></head><body>
+<div class="DivItemContainerV2">
+  <div class="DivBasicPlayerWrapper">
+    <video id="v"></video>
+    <div id="playIndicator" class="play-indicator" hidden>▶</div>
+  </div>
+  <div class="DivVideoControlBottom">
+    <button type="button" id="playBtn" data-e2e="video-play" aria-label="Pause">Pause</button>
+  </div>
+</div>
+<script>
+  const v = document.getElementById('v');
+  const btn = document.getElementById('playBtn');
+  const ind = document.getElementById('playIndicator');
+  window.__mock = { paused: false, uiPlaying: true, clicks: 0 };
+  Object.defineProperties(v, {
+    paused: { get: () => window.__mock.paused },
+    ended: { get: () => false },
+    readyState: { get: () => 4 },
+  });
+  v.play = () => {
+    window.__mock.paused = false;
+    v.dispatchEvent(new Event('play'));
+    return Promise.resolve();
+  };
+  v.pause = () => {
+    window.__mock.paused = true;
+    v.dispatchEvent(new Event('pause'));
+  };
+  function syncUi() {
+    btn.setAttribute('aria-label', window.__mock.uiPlaying ? 'Pause' : 'Play');
+    btn.textContent = window.__mock.uiPlaying ? 'Pause' : 'Play';
+    ind.hidden = window.__mock.uiPlaying;
+  }
+  btn.addEventListener('click', () => {
+    window.__mock.clicks += 1;
+    window.__mock.uiPlaying = !window.__mock.uiPlaying;
+    syncUi();
+    if (window.__mock.uiPlaying) v.play();
+    else v.pause();
+  });
+  syncUi();
+</script></body></html>`;
+
+test('pauseOnBlur с кнопкой Play/Pause синхронизирует UI без лишнего нажатия', async () => {
+  const { app, site, close } = await launchMockSite(BUTTON_SYNC_HTML, {
+    player: { pauseOnBlur: true },
+  });
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      win?.emit('blur');
+      win?.emit('minimize');
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          paused: window.__mock.paused,
+          uiPlaying: window.__mock.uiPlaying,
+          clicks: window.__mock.clicks,
+          indicatorHidden: document.getElementById('playIndicator').hidden,
+        })),
+      )
+      .toEqual({ paused: true, uiPlaying: false, clicks: 1, indicatorHidden: false });
+
+    await site.click('[data-e2e="video-play"]');
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          paused: window.__mock.paused,
+          uiPlaying: window.__mock.uiPlaying,
+          indicatorHidden: document.getElementById('playIndicator').hidden,
+        })),
+      )
+      .toEqual({ paused: false, uiPlaying: true, indicatorHidden: true });
+  } finally {
+    await close();
+  }
+});
+
+const OVERLAY_SYNC_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>TikTok</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; }
+  .DivItemContainerV2 { position: relative; width: 420px; height: 620px; }
+  .DivBasicPlayerWrapper { position: relative; width: 320px; height: 568px; }
+  video { width: 100%; height: 100%; display: block; }
+  .PlayOverlay { position: absolute; inset: 0; z-index: 2; }
+  .play-indicator { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+</style></head><body>
+<div class="DivItemContainerV2">
+  <div class="DivBasicPlayerWrapper">
+    <video id="v"></video>
+    <div id="overlay" class="PlayOverlay"></div>
+    <div id="playIndicator" class="play-indicator" hidden>▶</div>
+  </div>
+</div>
+<script>
+  const v = document.getElementById('v');
+  const overlay = document.getElementById('overlay');
+  const ind = document.getElementById('playIndicator');
+  window.__mock = { paused: false, uiPlaying: true, likes: 0 };
+  let clickTimer = null;
+  Object.defineProperties(v, {
+    paused: { get: () => window.__mock.paused },
+    ended: { get: () => false },
+    readyState: { get: () => 4 },
+  });
+  v.play = () => {
+    window.__mock.paused = false;
+    v.dispatchEvent(new Event('play'));
+    return Promise.resolve();
+  };
+  v.pause = () => {
+    window.__mock.paused = true;
+    v.dispatchEvent(new Event('pause'));
+  };
+  function syncUi() {
+    ind.hidden = window.__mock.uiPlaying;
+  }
+  overlay.addEventListener('click', () => {
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => {
+      window.__mock.uiPlaying = !window.__mock.uiPlaying;
+      syncUi();
+      if (window.__mock.uiPlaying) v.play();
+      else v.pause();
+    }, 180);
+  });
+  overlay.addEventListener('dblclick', () => {
+    clearTimeout(clickTimer);
+    window.__mock.likes += 1;
+  });
+  syncUi();
+</script></body></html>`;
+
+test('pauseOnBlur с PlayOverlay не ставит лайк от blur+minimize и возвращает Play', async () => {
+  const { app, site, close } = await launchMockSite(OVERLAY_SYNC_HTML, {
+    player: { pauseOnBlur: true },
+  });
+  try {
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      win?.emit('blur');
+      win?.emit('minimize');
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          paused: window.__mock.paused,
+          uiPlaying: window.__mock.uiPlaying,
+          likes: window.__mock.likes,
+          indicatorHidden: document.getElementById('playIndicator').hidden,
+        })),
+      )
+      .toEqual({ paused: true, uiPlaying: false, likes: 0, indicatorHidden: false });
+
+    await site.click('#overlay');
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          paused: window.__mock.paused,
+          uiPlaying: window.__mock.uiPlaying,
+          likes: window.__mock.likes,
+        })),
+      )
+      .toEqual({ paused: false, uiPlaying: true, likes: 0 });
+  } finally {
+    await close();
+  }
+});
+
+const DESYNC_GUARD_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>TikTok</title>
+<style>
+  body { margin: 0; background: #000; color: #fff; }
+  .DivItemContainerV2 { position: relative; width: 420px; height: 620px; }
+  .DivBasicPlayerWrapper { position: relative; width: 320px; height: 568px; }
+  video { width: 100%; height: 100%; display: block; }
+  .PlayOverlay { position: absolute; inset: 0; z-index: 2; }
+  .like-btn { position: absolute; right: 12px; bottom: 80px; z-index: 4; width: 40px; height: 40px; }
+  .play-indicator { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); pointer-events: none; }
+</style></head><body>
+<div class="DivItemContainerV2">
+  <div class="DivBasicPlayerWrapper">
+    <video id="v"></video>
+    <div id="overlay" class="PlayOverlay"></div>
+    <button type="button" id="likeBtn" class="like-btn" data-e2e="like-icon">♥</button>
+    <div id="playIndicator" class="play-indicator" hidden>▶</div>
+  </div>
+</div>
+<script>
+  const v = document.getElementById('v');
+  const overlay = document.getElementById('overlay');
+  const ind = document.getElementById('playIndicator');
+  window.__mock = { paused: true, uiPlaying: true, likes: 0 };
+  let clickTimer = null;
+  Object.defineProperties(v, {
+    paused: { get: () => window.__mock.paused },
+    ended: { get: () => false },
+    readyState: { get: () => 4 },
+  });
+  v.play = () => {
+    window.__mock.paused = false;
+    v.dispatchEvent(new Event('play'));
+    return Promise.resolve();
+  };
+  v.pause = () => {
+    window.__mock.paused = true;
+    v.dispatchEvent(new Event('pause'));
+  };
+  function syncUi() {
+    ind.hidden = window.__mock.uiPlaying;
+  }
+  overlay.addEventListener('click', () => {
+    clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => {
+      window.__mock.uiPlaying = !window.__mock.uiPlaying;
+      syncUi();
+      if (window.__mock.uiPlaying) v.play();
+      else v.pause();
+    }, 120);
+  });
+  overlay.addEventListener('dblclick', () => {
+    clearTimeout(clickTimer);
+    window.__mock.likes += 1;
+  });
+  document.getElementById('likeBtn').addEventListener('click', () => {
+    window.__mock.likes += 1;
+  });
+  syncUi();
+</script></body></html>`;
+
+test('страховка рассинхронизации: один клик по видео возобновляет, dblclick и лайк не мешают', async () => {
+  const { site, close } = await launchMockSite(DESYNC_GUARD_HTML);
+  try {
+    // Клик по исключённой кнопке (лайк) на паузе не запускает воспроизведение.
+    await site.click('#likeBtn');
+    await site.waitForTimeout(450);
+    expect(
+      await site.evaluate(() => ({ paused: window.__mock.paused, likes: window.__mock.likes })),
+    ).toEqual({
+      paused: true,
+      likes: 1,
+    });
+
+    // Видео на паузе, а React считает что играет: один клик доводит до play().
+    await site.click('#overlay', { position: { x: 100, y: 120 } });
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({ paused: window.__mock.paused, uiPlaying: window.__mock.uiPlaying })),
+      )
+      .toEqual({ paused: false, uiPlaying: true });
+
+    // Снова рассинхрон и двойной клик: лайк засчитан, воспроизведение не запущено.
+    await site.evaluate(() => {
+      window.__mock.paused = true;
+      window.__mock.uiPlaying = true;
+    });
+    await site.dblclick('#overlay', { position: { x: 100, y: 120 } });
+    await site.waitForTimeout(450);
+    expect(
+      await site.evaluate(() => ({ paused: window.__mock.paused, likes: window.__mock.likes })),
+    ).toEqual({
+      paused: true,
+      likes: 2,
+    });
+  } finally {
+    await close();
+  }
+});
+
+test('сворачивание и возврат через focus/visibilitychange возобновляют видео при pauseOnBlur=false', async () => {
+  const { app, site, close } = await launchMockSite(BUTTON_SYNC_HTML, {
+    player: { pauseOnBlur: false },
+  });
+  try {
+    await site.evaluate(() => {
+      window.__mock.visibility = 'visible';
+      window.__mock.playCalls = 0;
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => window.__mock.visibility,
+      });
+      const v = document.getElementById('v');
+      const origPlay = v.play;
+      v.play = () => {
+        window.__mock.playCalls += 1;
+        return origPlay();
+      };
+    });
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      const view = win?.contentView?.children?.[0];
+      view?.webContents?.emit('media-started-playing');
+      win?.emit('minimize');
+      view?.webContents?.emit('media-paused');
+      win?.emit('hide');
+    });
+
+    await site.evaluate(() => {
+      window.__mock.paused = true;
+      window.__mock.visibility = 'hidden';
+    });
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      win?.emit('focus');
+      win?.emit('restore');
+    });
+
+    await site.waitForTimeout(150);
+    expect(await site.evaluate(() => window.__mock.playCalls)).toBe(0);
+
+    await site.evaluate(() => {
+      window.__mock.visibility = 'visible';
+      document.dispatchEvent(new window.Event('visibilitychange'));
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          paused: window.__mock.paused,
+          playCalls: window.__mock.playCalls,
+        })),
+      )
+      .toEqual({ paused: false, playCalls: 1 });
+  } finally {
+    await close();
   }
 });

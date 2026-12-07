@@ -30,12 +30,13 @@ function info() {
   };
 }
 
-function sendState() {
+function sendState(prebuiltState) {
   if (!ctx.win || ctx.win.isDestroyed()) return;
   const wc = ctx.win.webContents;
   if (!wc || wc.isDestroyed()) return;
   try {
-    wc.send('octo:plugins-state', getState ? getState() : null);
+    const payload = prebuiltState !== undefined ? prebuiltState : getState ? getState() : null;
+    wc.send('octo:plugins-state', payload);
   } catch {
     /* окно закрывается */
   }
@@ -59,7 +60,8 @@ function installIpc() {
       return { ok: true, state: getState ? getState() : null, info: info() };
     }
 
-    if (action === 'window') {
+    if (action === 'urlBarOpen') {
+      ctx.pluginsUrlBarOpen = Boolean(payload?.open);
       return { ok: true };
     }
 
@@ -87,6 +89,7 @@ function open() {
 }
 
 function close() {
+  ctx.pluginsUrlBarOpen = false;
   setPluginsOpen(false);
   notifyChange();
 }

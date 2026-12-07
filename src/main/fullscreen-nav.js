@@ -434,6 +434,10 @@ function pageScript(textLabels) {
     const stopWatchers = () => {
       clearInterval(state.watchTimer);
       state.watchTimer = null;
+      if (state.observerRaf) {
+        cancelAnimationFrame(state.observerRaf);
+        state.observerRaf = 0;
+      }
       if (state.observer) {
         state.observer.disconnect();
         state.observer = null;
@@ -592,7 +596,11 @@ function pageScript(textLabels) {
 
       if (document.body) {
         state.observer = new MutationObserver(() => {
-          if (state.pending) tryFinishSwitch();
+          if (!state.pending || state.observerRaf) return;
+          state.observerRaf = requestAnimationFrame(() => {
+            state.observerRaf = 0;
+            if (state.pending) tryFinishSwitch();
+          });
         });
         state.observer.observe(document.body, { childList: true, subtree: true });
       }

@@ -15,7 +15,7 @@ const windowChrome = require('./window-chrome');
  */
 
 let win = null;
-let state = { phase: 'available', version: '', percent: 0 };
+let state = { phase: 'available', version: '', channel: 'stable', percent: 0 };
 let handlers = { install() {}, restart() {} };
 
 function push() {

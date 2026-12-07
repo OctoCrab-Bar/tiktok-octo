@@ -34,7 +34,7 @@ function launch(userData) {
   });
 }
 
-test('шрифт интерфейса: по умолчанию Google Sans Medium, пресеты, свой шрифт и файл', async () => {
+test('шрифт интерфейса: по умолчанию Onest, пресеты, свой шрифт и файл', async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-font-'));
   let app;
 
@@ -44,17 +44,33 @@ test('шрифт интерфейса: по умолчанию Google Sans Mediu
     const page = await waitForFileWindow(app);
     expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
 
-    // По умолчанию используется Google Sans Medium.
+    // По умолчанию используется встроенный вариативный Onest.
     const initialFont = await page.evaluate(() =>
       getComputedStyle(document.documentElement).getPropertyValue('--ui-font'),
     );
-    expect(initialFont).toContain('Google Sans Medium');
+    expect(initialFont).toContain('Onest');
 
-    // Открываем настройки и переключаемся на Inter.
+    // Открываем настройки и проверяем выбор Google Sans (без faux-bold) и Inter.
     await page.click('#btnPanel');
     await expect(page.locator('#panel')).toBeVisible();
     await page.click('[data-cat-head="app"]');
-    await expect(page.locator('#uiFontSelect')).toHaveValue('google-sans-medium');
+    await expect(page.locator('#uiFontSelect')).toHaveValue('onest');
+
+    await page.selectOption('#uiFontSelect', 'google-sans-medium');
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          getComputedStyle(document.documentElement).getPropertyValue('--ui-font'),
+        ),
+      )
+      .toContain('Google Sans');
+    const googleSansStack = await page.evaluate(() =>
+      getComputedStyle(document.documentElement).getPropertyValue('--ui-font'),
+    );
+    expect(googleSansStack.indexOf("'Google Sans'")).toBeGreaterThanOrEqual(0);
+    expect(googleSansStack.indexOf("'Google Sans'")).toBeLessThan(
+      googleSansStack.indexOf("'Google Sans Medium'"),
+    );
 
     await page.selectOption('#uiFontSelect', 'inter');
     await expect
@@ -63,7 +79,7 @@ test('шрифт интерфейса: по умолчанию Google Sans Mediu
           getComputedStyle(document.documentElement).getPropertyValue('--ui-font'),
         ),
       )
-      .not.toContain('Google Sans Medium');
+      .not.toContain('Onest');
     await expect.poll(() => readState(userData).uiFont?.preset).toBe('inter');
 
     // Выбор собственного системного шрифта по названию.

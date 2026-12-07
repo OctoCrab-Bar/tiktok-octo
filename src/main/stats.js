@@ -1,5 +1,6 @@
 'use strict';
 
+const { app } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { authorFromUrl } = require('./shared');
@@ -18,9 +19,14 @@ const TICK_MS = Number(process.env.OCTO_STATS_TICK_MS) || 15000;
 const WEEK_DAYS = 7;
 const TOP_AUTHORS = 5;
 
+const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 1500;
+
 let days = {};
 let timer = null;
 let lastVideo = { url: '', at: 0 };
+let dirty = false;
+let ticksSinceFlush = 0;
+let flushTimer = null;
 
 function dayKey(date = new Date()) {
   const pad = (value) => String(value).padStart(2, '0');
@@ -96,19 +102,48 @@ function refresh() {
   ctx.stats = summary();
 }
 
-function save() {
+function trimOldDays() {
   const keys = Object.keys(days).sort();
   while (keys.length > KEEP_DAYS) {
     const oldest = keys.shift();
     delete days[oldest];
   }
+}
+
+function flush() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (!dirty) return;
+  dirty = false;
+  ticksSinceFlush = 0;
+  trimOldDays();
   writeState({ stats: { days } });
+}
+
+function scheduleFlush() {
+  dirty = true;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    flush();
+  }, FLUSH_DEBOUNCE_MS);
+  if (typeof flushTimer.unref === 'function') flushTimer.unref();
+}
+
+function save({ immediate = false, push = true } = {}) {
+  trimOldDays();
+  dirty = true;
+  if (immediate) flush();
+  else scheduleFlush();
   refresh();
-  pushState();
+  if (push) pushState();
 }
 
 function sync() {
   days = readSettings();
+  dirty = false;
   refresh();
 }
 
@@ -131,17 +166,24 @@ function noteVideo(rawUrl) {
 
 function tick() {
   if (!ctx.playing) return;
+  const prevMinutes = ctx.stats?.today?.minutes || 0;
   const key = dayKey();
   const day = days[key] || emptyDay();
   day.ms += TICK_MS;
   days[key] = day;
-  save();
+  dirty = true;
+  ticksSinceFlush += 1;
+  refresh();
+  if (ticksSinceFlush >= 4) flush();
+  if (ctx.panelOpen || (ctx.stats?.today?.minutes || 0) !== prevMinutes) {
+    pushState();
+  }
 }
 
 function reset() {
   days = {};
   lastVideo = { url: '', at: 0 };
-  save();
+  save({ immediate: true });
   toast('Статистика просмотра сброшена');
 }
 
@@ -151,7 +193,12 @@ function start() {
   if (typeof timer.unref === 'function') timer.unref();
 }
 
+if (app && typeof app.on === 'function') {
+  app.on('before-quit', flush);
+  app.on('will-quit', flush);
+}
+
 sync();
 start();
 
-module.exports = { sync, start, noteVideo, reset, tick };
+module.exports = { sync, start, noteVideo, reset, tick, flush };

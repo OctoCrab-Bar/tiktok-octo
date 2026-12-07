@@ -9,7 +9,7 @@
 const api = window.octoUpdate;
 const $ = (id) => document.getElementById(id);
 
-let state = { phase: 'available', version: '', percent: 0 };
+let state = { phase: 'available', version: '', channel: 'stable', percent: 0 };
 let lastPhase = '';
 const updateBarProgress = window.octoProgress?.attachLinear($('updateBar'), {
   mode: 'determinate',
@@ -57,6 +57,14 @@ function render() {
 
   $('updateMessage').textContent = phase.message(state.version);
   $('updateHint').textContent = phase.hint;
+
+  const badge = $('updateChannelBadge');
+  if (badge) {
+    const isDev =
+      state.channel === 'dev' ||
+      /-(?:dev|beta|alpha|rc)(?:\.|$)/i.test(String(state.version || ''));
+    badge.hidden = !isDev;
+  }
 
   const action = $('btnAction');
   action.hidden = !phase.action;

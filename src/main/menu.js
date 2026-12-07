@@ -2,6 +2,7 @@
 
 const { app, Menu, clipboard } = require('electron');
 const { ctx, canGoBack, canGoForward, stepHistory } = require('./app-context');
+const { isTikTokUrl } = require('./shared');
 const { openExternal } = require('./links');
 const { handleCommand } = require('./commands');
 const { showAbout } = require('./about');
@@ -40,6 +41,12 @@ function attachContextMenu(wc, options = {}) {
     }
 
     if (!editableOnly && params.linkURL) {
+      if (isTikTokUrl(params.linkURL)) {
+        template.push({
+          label: 'Открыть во вкладке',
+          click: () => handleCommand('tabOpen', { url: params.linkURL }),
+        });
+      }
       template.push({
         label: 'Открыть ссылку в браузере',
         click: () => openExternal(params.linkURL),
@@ -53,6 +60,10 @@ function attachContextMenu(wc, options = {}) {
 
     if (!editableOnly && params.mediaType === 'image' && params.srcURL) {
       template.push({ label: 'Сохранить изображение', click: () => wc.downloadURL(params.srcURL) });
+      template.push({
+        label: 'Добавить в стикеры',
+        click: () => require('./stickers').addFromUrl(params.srcURL, wc),
+      });
       template.push({
         label: 'Копировать адрес изображения',
         click: () => clipboard.writeText(params.srcURL),
@@ -116,11 +127,18 @@ function attachContextMenu(wc, options = {}) {
     }
 
     const translated = i18n.applyToMenuTemplate(template);
+    let tabManaged = false;
+    try {
+      tabManaged = require('./tabs').isTabContents(wc);
+    } catch {
+      tabManaged = false;
+    }
     const inMainWindow =
       ctx.win &&
       !ctx.win.isDestroyed() &&
       (wc === ctx.view?.webContents ||
         wc === ctx.chatView?.webContents ||
+        tabManaged ||
         wc === ctx.win.webContents);
 
     if (inMainWindow && contextMenu.open({ targetWc: wc, params, items: translated })) {
@@ -195,6 +213,7 @@ function buildAppMenu() {
           submenu: [
             { label: 'Меню картинок', click: () => handleCommand('stickerPanel') },
             { label: 'Добавить картинки…', click: () => handleCommand('stickerAdd') },
+            { label: 'Импорт папки как пак…', click: () => handleCommand('stickerAddPack') },
             { label: 'Папка картинок', click: () => handleCommand('stickerFolder') },
             { label: 'Стикеры TikTok', click: () => handleCommand('nativeStickers') },
           ],
@@ -205,6 +224,12 @@ function buildAppMenu() {
         { label: 'Масштаб 100 %', click: () => handleCommand('zoomReset') },
         { type: 'separator' },
         { label: 'Полный экран', click: () => handleCommand('fullscreen') },
+        {
+          label: 'Скрыть верхнюю полосу',
+          type: 'checkbox',
+          checked: Boolean(ctx.topbarHidden),
+          click: () => handleCommand('topbarToggle'),
+        },
         { type: 'separator' },
         { label: 'Косметика', submenu: cosmetics.menuItems() },
         { label: 'Регион', submenu: region.menuItems() },

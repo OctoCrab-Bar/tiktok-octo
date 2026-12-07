@@ -1,14 +1,18 @@
 'use strict';
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, dialog } = require('electron');
+const { app } = require('electron');
 const { ctx } = require('../app-context');
+const { showOpenDialog, showSaveDialog } = require('../dialogs');
 const downloads = require('../downloads');
 const downloadName = require('../download-name');
 const { authorFromUrl } = require('../shared');
 const { isAllowedNetworkHost } = require('./manifest');
 const { LIMITS } = require('./constants');
+const { hasBlockedExtension } = require('./files-bridge');
+const { assertPublicHostIp, stripCrossOriginHeaders } = require('./net-guard');
 const {
   TIKTOK_MEDIA_HOST_RE,
   isLoopbackHost,
@@ -20,6 +24,9 @@ const {
   moveRefererToMarker,
 } = require('./media-guard');
 const logger = require('../logger');
+
+const WINDOWS_RESERVED_RE = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
 const MIME_TO_EXT = {
   'video/mp4': 'mp4',
@@ -40,6 +47,232 @@ const MIME_TO_EXT = {
 };
 
 const activeTasks = new Map();
+const pluginActiveControllers = new Map();
+const pluginDirTokens = new Map();
+const pluginDownloadSlots = new Map();
+const MAX_CONCURRENT_PER_PLUGIN = 6;
+const MAX_DIR_TOKENS_PER_PLUGIN = 16;
+
+function acquireDownloadSlot(pluginId) {
+  let state = pluginDownloadSlots.get(pluginId);
+  if (!state) {
+    state = { active: 0, waiters: [] };
+    pluginDownloadSlots.set(pluginId, state);
+  }
+  if (state.active < MAX_CONCURRENT_PER_PLUGIN) {
+    state.active += 1;
+    return Promise.resolve(true);
+  }
+  return new Promise((resolve) => {
+    state.waiters.push(resolve);
+  });
+}
+
+function releaseDownloadSlot(pluginId) {
+  const state = pluginDownloadSlots.get(pluginId);
+  if (!state) return;
+  const next = state.waiters.shift();
+  if (next) {
+    next(true);
+    return;
+  }
+  state.active = Math.max(0, state.active - 1);
+  if (state.active === 0 && state.waiters.length === 0) {
+    pluginDownloadSlots.delete(pluginId);
+  }
+}
+
+function registerPluginController(pluginId, cancelFn) {
+  let set = pluginActiveControllers.get(pluginId);
+  if (!set) {
+    set = new Set();
+    pluginActiveControllers.set(pluginId, set);
+  }
+  set.add(cancelFn);
+  return () => {
+    set.delete(cancelFn);
+    if (set.size === 0) pluginActiveControllers.delete(pluginId);
+  };
+}
+
+function cancelPluginDownloads(pluginId) {
+  const slotState = pluginDownloadSlots.get(pluginId);
+  if (slotState && slotState.waiters.length) {
+    const waiters = slotState.waiters.splice(0, slotState.waiters.length);
+    for (const resolve of waiters) resolve(false);
+    if (slotState.active === 0) pluginDownloadSlots.delete(pluginId);
+  }
+  const set = pluginActiveControllers.get(pluginId);
+  if (set) {
+    for (const cancelFn of [...set]) {
+      try {
+        cancelFn();
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+}
+
+function clearPluginDirs(pluginId) {
+  pluginDirTokens.delete(pluginId);
+}
+
+function sanitizeSubdir(raw) {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().replace(/\\/g, '/');
+  if (!trimmed) return '';
+  if (/^[A-Za-z]:/.test(trimmed)) return '';
+  const parts = trimmed.split('/').filter(Boolean);
+  const clean = [];
+  for (const seg of parts) {
+    if (seg === '.' || seg === '..') continue;
+    let sanitized = downloadName.sanitize(seg, 60).replace(/[. ]+$/, '');
+    if (!sanitized || sanitized === '.' || sanitized === '..') continue;
+    if (WINDOWS_RESERVED_RE.test(sanitized)) sanitized = `_${sanitized}`;
+    clean.push(sanitized);
+    if (clean.length >= 5) break;
+  }
+  return clean.join(path.sep);
+}
+
+function resolveBaseDir(entry, dirToken) {
+  const token = typeof dirToken === 'string' ? dirToken.trim() : '';
+  if (!token) return { ok: true, baseDir: app.getPath('downloads'), hasToken: false };
+  const map = pluginDirTokens.get(entry.id);
+  const dir = map ? map.get(token) : '';
+  if (!dir) {
+    return { ok: false, error: 'Выбранная папка недоступна или доступ устарел' };
+  }
+  return { ok: true, baseDir: dir, hasToken: true };
+}
+
+function resolveDirectory(entry, { dirToken, subdir } = {}) {
+  const base = resolveBaseDir(entry, dirToken);
+  if (!base.ok) return base;
+  let realBase = base.baseDir;
+  try {
+    if (fs.existsSync(base.baseDir)) {
+      const baseStat = fs.lstatSync(base.baseDir);
+      if (baseStat.isSymbolicLink() || !baseStat.isDirectory()) {
+        return { ok: false, error: 'Базовая папка недоступна' };
+      }
+      realBase = fs.realpathSync(base.baseDir);
+    }
+  } catch {
+    return { ok: false, error: 'Базовая папка недоступна' };
+  }
+  const sub = sanitizeSubdir(subdir);
+  const targetDir = sub ? path.join(realBase, sub) : realBase;
+  const rel = path.relative(realBase, targetDir);
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    return { ok: false, error: 'Недопустимая подпапка' };
+  }
+  if (sub) {
+    let cur = realBase;
+    for (const seg of sub.split(path.sep).filter(Boolean)) {
+      cur = path.join(cur, seg);
+      try {
+        const st = fs.lstatSync(cur);
+        if (st.isSymbolicLink()) {
+          return { ok: false, error: 'Символические ссылки в подпапке запрещены' };
+        }
+        if (!st.isDirectory()) {
+          return { ok: false, error: 'Подпапка совпадает с существующим файлом' };
+        }
+        const realCur = fs.realpathSync(cur);
+        const curRel = path.relative(realBase, realCur);
+        if (curRel.startsWith('..') || path.isAbsolute(curRel)) {
+          return { ok: false, error: 'Недопустимая подпапка' };
+        }
+      } catch (err) {
+        if (err && err.code === 'ENOENT') break;
+        return { ok: false, error: 'Недопустимая подпапка' };
+      }
+    }
+  }
+  return {
+    ok: true,
+    dir: targetDir,
+    baseDir: realBase,
+    hasSubdir: Boolean(sub),
+    hasToken: base.hasToken,
+  };
+}
+
+async function pickDirectory(entry, payload, { hasPermissionFn } = {}) {
+  if (hasPermissionFn && !hasPermissionFn(entry, 'downloads')) {
+    return {
+      ok: false,
+      error: 'Нет разрешения downloads',
+      code: 'PERMISSION_DENIED',
+      permission: 'downloads',
+    };
+  }
+  const parent = ctx.win && !ctx.win.isDestroyed() ? ctx.win : undefined;
+  const title =
+    typeof payload?.title === 'string' && payload.title.trim()
+      ? payload.title.trim().slice(0, 80)
+      : 'Выберите папку для сохранения';
+  try {
+    const picked = await showOpenDialog(parent, {
+      title,
+      properties: ['openDirectory', 'createDirectory'],
+    });
+    if (picked.canceled || !picked.filePaths?.length) {
+      return { ok: true, result: null };
+    }
+    const chosen = path.resolve(picked.filePaths[0]);
+    let map = pluginDirTokens.get(entry.id);
+    if (!map) {
+      map = new Map();
+      pluginDirTokens.set(entry.id, map);
+    }
+    if (map.size >= MAX_DIR_TOKENS_PER_PLUGIN) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey) map.delete(oldestKey);
+    }
+    const token = crypto.randomUUID();
+    map.set(token, chosen);
+    logger.info('plugin-dl', 'directory picked', {
+      id: entry.id,
+      name: path.basename(chosen) || chosen,
+    });
+    return {
+      ok: true,
+      result: {
+        token,
+        name: path.basename(chosen) || chosen,
+      },
+    };
+  } catch (err) {
+    return { ok: false, error: `Не удалось выбрать папку: ${err.message}` };
+  }
+}
+
+function exists(entry, payload, { hasPermissionFn } = {}) {
+  if (hasPermissionFn && !hasPermissionFn(entry, 'downloads')) {
+    return {
+      ok: false,
+      error: 'Нет разрешения downloads',
+      code: 'PERMISSION_DENIED',
+      permission: 'downloads',
+    };
+  }
+  const rawName = typeof payload?.filename === 'string' ? payload.filename.trim() : '';
+  if (!rawName) return { ok: false, error: 'Укажите имя файла (filename)' };
+  const dirRes = resolveDirectory(entry, { dirToken: payload?.dirToken, subdir: payload?.subdir });
+  if (!dirRes.ok) return { ok: false, error: dirRes.error };
+  const clean = sanitizeFilename(rawName, '');
+  const target = path.join(dirRes.dir, clean);
+  try {
+    const stat = fs.statSync(target);
+    if (stat.isFile()) return { ok: true, result: { exists: true, size: stat.size } };
+  } catch {
+    /* файла нет */
+  }
+  return { ok: true, result: { exists: false, size: 0 } };
+}
 
 function extFromMime(mime) {
   return MIME_TO_EXT[normalizeMime(mime)] || '';
@@ -76,8 +309,9 @@ function filenameFromHeaders(headers, urlObj, mimeType) {
 
 function sanitizeFilename(raw, fallbackExt = '') {
   const base = path.posix.basename(String(raw || '').replace(/\\/g, '/'));
-  let clean = downloadName.sanitize(base, 140);
-  if (!clean) clean = `download-${downloadName.formatDate()}`;
+  let clean = downloadName.sanitize(base, 140).replace(/[. ]+$/, '');
+  if (!clean || clean === '.' || clean === '..') clean = `download-${downloadName.formatDate()}`;
+  if (WINDOWS_RESERVED_RE.test(clean)) clean = `_${clean}`;
   const ext = path.extname(clean);
   if (!ext && fallbackExt) {
     clean = `${clean}.${fallbackExt.replace(/^\./, '')}`;
@@ -90,7 +324,10 @@ function buildHeaders(payload, isTikTok) {
   if (payload?.headers && typeof payload.headers === 'object') {
     for (const [key, value] of Object.entries(payload.headers).slice(0, 30)) {
       if (typeof value !== 'string' || value.length > 2000) continue;
-      if (/^(?:cookie|host|content-length|transfer-encoding)$/i.test(key)) continue;
+      if (/^(?:cookie|host|origin|content-length|transfer-encoding|x-octo-referer)$/i.test(key)) {
+        continue;
+      }
+      if (/^referer$/i.test(key) && !/^https:\/\//i.test(value.trim())) continue;
       headers[key] = value;
     }
   }
@@ -128,17 +365,21 @@ function isUrlPermitted(
   return { ok: false, error: 'Можно скачивать только файлы TikTok или разрешённых хостов' };
 }
 
-async function resolveTargetPath(payload, urlObj, response, mimeType) {
+async function resolveTargetPath(payload, urlObj, response, mimeType, dirInfo) {
   const dlSettings = downloads.readSettings();
-  const baseDir = app.getPath('downloads');
+  const baseDir = dirInfo?.dir || app.getPath('downloads');
   const mimeExt = extFromMime(mimeType);
   const rawProvided = typeof payload?.filename === 'string' ? payload.filename.trim() : '';
+  const conflictAction = ['uniquify', 'overwrite', 'skip'].includes(payload?.conflictAction)
+    ? payload.conflictAction
+    : 'uniquify';
 
+  let exactPath = '';
   let suggestedPath = '';
   if (rawProvided) {
     const clean = sanitizeFilename(rawProvided, mimeExt);
     fs.mkdirSync(baseDir, { recursive: true });
-    suggestedPath = downloads.uniquePath(path.join(baseDir, clean));
+    exactPath = path.join(baseDir, clean);
   } else if (dlSettings.auto) {
     const wc = ctx.view?.webContents;
     const pageUrl = wc && !wc.isDestroyed() ? wc.getURL() : '';
@@ -147,7 +388,7 @@ async function resolveTargetPath(payload, urlObj, response, mimeType) {
     const ext = (path.extname(headerName).slice(1) || mimeExt || 'mp4').toLowerCase();
     const { directory, file } = downloadName.buildPath({
       template: dlSettings.template,
-      folderPerAuthor: dlSettings.folderPerAuthor,
+      folderPerAuthor: dirInfo?.hasSubdir ? false : dlSettings.folderPerAuthor,
       baseDir,
       info: {
         author: authorFromUrl(pageUrl),
@@ -157,29 +398,43 @@ async function resolveTargetPath(payload, urlObj, response, mimeType) {
       },
     });
     fs.mkdirSync(directory, { recursive: true });
-    suggestedPath = downloads.uniquePath(path.join(directory, file));
+    exactPath = path.join(directory, file);
   } else {
     const headerName = filenameFromHeaders(response.headers, urlObj, mimeType);
     const clean = sanitizeFilename(headerName, mimeExt);
     fs.mkdirSync(baseDir, { recursive: true });
-    suggestedPath = downloads.uniquePath(path.join(baseDir, clean));
+    exactPath = path.join(baseDir, clean);
   }
 
+  if (conflictAction === 'skip') {
+    try {
+      const stat = fs.statSync(exactPath);
+      if (stat.isFile()) {
+        return { skipped: true, cancelled: false, targetPath: exactPath, size: stat.size };
+      }
+    } catch {
+      /* файла нет */
+    }
+  }
+
+  suggestedPath = conflictAction === 'overwrite' ? exactPath : downloads.uniquePath(exactPath);
+
   const askDialog =
-    payload?.saveAs === true || (payload?.saveAs !== false && !rawProvided && !dlSettings.auto);
+    payload?.saveAs === true ||
+    (payload?.saveAs !== false && !rawProvided && !dlSettings.auto && !dirInfo?.hasToken);
   if (!askDialog) {
-    return { cancelled: false, targetPath: suggestedPath };
+    return { skipped: false, cancelled: false, targetPath: suggestedPath };
   }
 
   const parent = ctx.win && !ctx.win.isDestroyed() ? ctx.win : undefined;
-  const result = await dialog.showSaveDialog(parent, {
+  const result = await showSaveDialog(parent, {
     title: 'Сохранить файл',
     defaultPath: suggestedPath,
   });
   if (result.canceled || !result.filePath) {
-    return { cancelled: true, targetPath: '' };
+    return { skipped: false, cancelled: true, targetPath: '' };
   }
-  return { cancelled: false, targetPath: result.filePath };
+  return { skipped: false, cancelled: false, targetPath: result.filePath };
 }
 
 function safeUnlink(filePath) {
@@ -210,7 +465,12 @@ async function startDownload(
   { defaultWait = false, hasPermissionFn, hostAllowedFn, getNetworkSession },
 ) {
   if (!hasPermissionFn(entry, 'downloads')) {
-    return { ok: false, error: 'Нет разрешения downloads' };
+    return {
+      ok: false,
+      error: 'Нет разрешения downloads',
+      code: 'PERMISSION_DENIED',
+      permission: 'downloads',
+    };
   }
 
   const raw = typeof payload?.url === 'string' ? payload.url.trim() : '';
@@ -234,412 +494,654 @@ async function startDownload(
     hostAllowedFn,
   });
   if (!initialPerm.ok) {
-    return { ok: false, error: initialPerm.error };
+    return { ok: false, error: initialPerm.error, code: 'HOST_DENIED' };
   }
 
-  const isTikTok = initialPerm.isTikTok;
-  const useSession = payload?.useSession !== undefined ? Boolean(payload.useSession) : isTikTok;
-  const pageSession =
-    ctx.view?.webContents && !ctx.view.webContents.isDestroyed()
-      ? ctx.view.webContents.session
-      : null;
-  const activeSession = useSession && isTikTok && pageSession ? pageSession : getNetworkSession();
-  const credentialsMode = useSession && isTikTok && pageSession ? 'include' : 'omit';
-  const headers = buildHeaders(payload, isTikTok);
+  const dirInfo = resolveDirectory(entry, {
+    dirToken: payload?.dirToken,
+    subdir: payload?.subdir,
+  });
+  if (!dirInfo.ok) {
+    return { ok: false, error: dirInfo.error };
+  }
 
-  const timeoutMs = Math.min(300_000, Math.max(2000, Number(payload?.timeoutMs) || 30_000));
-  const controller = new AbortController();
-  let idleTimer = null;
-  const resetIdle = () => {
-    clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(new Error('Таймаут загрузки')), timeoutMs);
-    if (typeof idleTimer.unref === 'function') idleTimer.unref();
-  };
-  resetIdle();
+  const conflictAction = ['uniquify', 'overwrite', 'skip'].includes(payload?.conflictAction)
+    ? payload.conflictAction
+    : 'uniquify';
+  const rawProvided = typeof payload?.filename === 'string' ? payload.filename.trim() : '';
+  if (conflictAction === 'skip' && rawProvided) {
+    const hintMime = Array.isArray(payload?.expectedMime)
+      ? payload.expectedMime[0]
+      : payload?.expectedMime || '';
+    const clean = sanitizeFilename(rawProvided, extFromMime(hintMime));
+    const exactPath = path.join(dirInfo.dir, clean);
+    try {
+      const stat = fs.statSync(exactPath);
+      if (stat.isFile()) {
+        logger.debug('plugin-dl', 'skipped existing file before fetch', {
+          id: entry.id,
+          filename: path.basename(exactPath),
+        });
+        return {
+          ok: true,
+          result: {
+            id: '',
+            url: urlObj.href,
+            filename: path.basename(exactPath),
+            path: exactPath,
+            state: 'skipped',
+            skipped: true,
+            status: 0,
+            mimeType: '',
+            totalBytes: stat.size,
+            receivedBytes: stat.size,
+          },
+        };
+      }
+    } catch {
+      /* файла ещё нет */
+    }
+  }
 
-  let response = null;
-  let finalUrl = urlObj;
+  const silent = payload?.silent === true;
+  const acquired = await acquireDownloadSlot(entry.id);
+  if (!acquired) {
+    return { ok: false, error: 'Загрузка отменена (плагин выгружен)' };
+  }
+  let handedOffToStream = false;
+
   try {
-    let currentUrl = urlObj;
-    for (let hop = 0; hop <= 5; hop += 1) {
-      response = await activeSession.fetch(currentUrl.toString(), {
-        method: 'GET',
-        headers,
-        signal: controller.signal,
-        cache: 'no-store',
-        credentials: credentialsMode,
-        redirect: 'manual',
-      });
-      if (response.status >= 300 && response.status < 400) {
-        const loc = response.headers.get('location');
-        if (!loc || hop === 5) {
-          clearTimeout(idleTimer);
-          return { ok: false, error: 'Слишком много редиректов', status: response.status };
-        }
-        let nextUrl;
-        try {
-          nextUrl = new URL(loc, currentUrl);
-        } catch {
-          clearTimeout(idleTimer);
-          return { ok: false, error: 'Некорректный URL редиректа' };
-        }
-        const hopPerm = isUrlPermitted(entry, nextUrl, {
-          allowLocal,
-          hasNetworkPerm,
-          allowedHosts,
-          hostAllowedFn,
-        });
-        if (!hopPerm.ok) {
-          clearTimeout(idleTimer);
-          return { ok: false, error: 'Редирект увёл на неразрешённый хост' };
-        }
-        currentUrl = nextUrl;
-        continue;
-      }
-      break;
+    if (!entry.active || !hasPermissionFn(entry, 'downloads')) {
+      return { ok: false, error: 'Загрузка отменена' };
     }
-    finalUrl = new URL(response.url || currentUrl.toString());
-  } catch (err) {
-    clearTimeout(idleTimer);
-    logger.warn('plugin-dl', 'fetch failed', {
-      id: entry.id,
-      error: String(err?.message || err),
-      url: logger.sanitizeUrl(urlObj.href),
+    const freshDirInfo = resolveDirectory(entry, {
+      dirToken: payload?.dirToken,
+      subdir: payload?.subdir,
     });
-    return {
-      ok: false,
-      error: `Ошибка загрузки: ${err?.name === 'AbortError' ? 'таймаут' : err?.message || err}`,
-    };
-  }
-
-  const mimeType = normalizeMime(response.headers.get('content-type'));
-  const status = Number(response.status) || 0;
-
-  if (status < 200 || status >= 300) {
-    clearTimeout(idleTimer);
-    try {
-      await response.body?.cancel();
-    } catch {
-      /* ignore */
+    if (!freshDirInfo.ok) {
+      return { ok: false, error: freshDirInfo.error };
     }
-    logger.warn('plugin-dl', 'http error response rejected', {
-      id: entry.id,
-      status,
-      mimeType,
-      url: logger.sanitizeUrl(finalUrl.href),
-    });
-    return {
-      ok: false,
-      error: `HTTP ${status}${mimeType ? ` (${mimeType})` : ''}`,
-      status,
-      mimeType,
-    };
-  }
 
-  const expectedMime = payload?.expectedMime || null;
-  if (expectedMime && !isGenericMime(mimeType) && !matchesExpectedMime(mimeType, expectedMime)) {
-    clearTimeout(idleTimer);
-    try {
-      await response.body?.cancel();
-    } catch {
-      /* ignore */
-    }
-    logger.warn('plugin-dl', 'unexpected mime rejected', {
-      id: entry.id,
-      status,
-      mimeType,
-      url: logger.sanitizeUrl(finalUrl.href),
-    });
-    return {
-      ok: false,
-      error: `Неожиданный MIME-тип: ${mimeType || 'неизвестен'}`,
-      status,
-      mimeType,
-    };
-  }
+    const pageSession =
+      ctx.view?.webContents && !ctx.view.webContents.isDestroyed()
+        ? ctx.view.webContents.session
+        : null;
 
-  const resolved = await resolveTargetPath(payload, finalUrl, response, mimeType);
-  if (resolved.cancelled || !resolved.targetPath) {
-    clearTimeout(idleTimer);
-    try {
-      await response.body?.cancel();
-    } catch {
-      /* ignore */
-    }
-    return {
-      ok: true,
-      result: {
-        id: '',
-        url: finalUrl.href,
-        filename: '',
-        path: '',
-        state: 'cancelled',
-        status,
-        mimeType,
-        totalBytes: 0,
-        receivedBytes: 0,
-      },
-    };
-  }
-
-  const targetPath = resolved.targetPath;
-  const partPath = `${targetPath}.octo.part`;
-  const totalBytes = Number(response.headers.get('content-length')) || 0;
-  const checkMagicBytes = payload?.checkMagicBytes !== false;
-
-  let paused = false;
-  let resumeWaiter = null;
-  let cancelled = false;
-
-  const dlCtrl = {
-    pause() {
-      paused = true;
-    },
-    resume() {
-      paused = false;
-      if (resumeWaiter) {
-        const resolve = resumeWaiter;
-        resumeWaiter = null;
-        resolve();
-      }
-    },
-    cancel() {
-      cancelled = true;
-      paused = false;
-      if (resumeWaiter) {
-        const resolve = resumeWaiter;
-        resumeWaiter = null;
-        resolve();
-      }
+    const timeoutMs = Math.min(300_000, Math.max(2000, Number(payload?.timeoutMs) || 30_000));
+    const controller = new AbortController();
+    const unregisterFetchCancel = registerPluginController(entry.id, () => {
       controller.abort(new Error('Отменено'));
-    },
-  };
+    });
+    let idleTimer = null;
+    const resetIdle = () => {
+      clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => controller.abort(new Error('Таймаут загрузки')), timeoutMs);
+      if (typeof idleTimer.unref === 'function') idleTimer.unref();
+    };
+    resetIdle();
 
-  const managed = downloads.registerManaged(
-    {
-      name: path.basename(targetPath),
-      percent: 0,
-      state: 'progressing',
-      path: targetPath,
-      totalBytes,
-      receivedBytes: 0,
-      url: finalUrl.href,
-      mimeType,
-      status,
-      pluginId: entry.id,
-    },
-    dlCtrl,
-  );
-
-  const runStream = async () => {
-    let writeStream = null;
-    let receivedBytes = 0;
-    let firstChunkChecked = false;
-    let lastPercent = -1;
-    let lastReportedBytes = 0;
-
+    let response = null;
+    let finalUrl = urlObj;
     try {
-      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-      writeStream = fs.createWriteStream(partPath);
-
-      const writeChunk = (buf) =>
-        new Promise((resolve, reject) => {
-          writeStream.once('error', reject);
-          const ok = writeStream.write(buf);
-          if (ok) {
-            writeStream.removeListener('error', reject);
-            resolve();
-          } else {
-            writeStream.once('drain', () => {
-              writeStream.removeListener('error', reject);
-              resolve();
-            });
-          }
-        });
-
-      const closeStream = () =>
-        new Promise((resolve, reject) => {
-          if (!writeStream) return resolve();
-          writeStream.once('error', reject);
-          writeStream.end(() => {
-            writeStream.removeListener('error', reject);
-            resolve();
-          });
-        });
-
-      const inspectFirstChunk = (buf) => {
-        if (firstChunkChecked || buf.length === 0) return null;
-        firstChunkChecked = true;
-        if (!checkMagicBytes) return null;
-        const sniffed = detectSniffedMime(buf);
-        if (
-          (sniffed === 'text/html' || sniffed === 'application/xml') &&
-          expectedMime &&
-          !matchesExpectedMime(sniffed, expectedMime)
-        ) {
-          return `Сервер вернул ${sniffed} вместо ожидаемого ${Array.isArray(expectedMime) ? expectedMime.join(', ') : expectedMime}`;
+      let currentUrl = urlObj;
+      let currentPerm = initialPerm;
+      let currentHeaders = buildHeaders(payload, currentPerm.isTikTok);
+      for (let hop = 0; hop <= 5; hop += 1) {
+        const ipCheck = await assertPublicHostIp(currentUrl.hostname, { allowLocal });
+        if (!ipCheck.ok) {
+          clearTimeout(idleTimer);
+          unregisterFetchCancel();
+          return {
+            ok: false,
+            error: ipCheck.error || 'Доступ к локальному адресу запрещён',
+            code: 'HOST_DENIED',
+          };
         }
-        if (expectedMime && isGenericMime(mimeType)) {
-          if (sniffed && !matchesExpectedMime(sniffed, expectedMime)) {
-            return `Неожиданный формат файла: ${sniffed}`;
-          }
-        }
-        return null;
-      };
+        const hopIsTikTok = currentPerm.isTikTok;
+        const hopUseSession =
+          payload?.useSession !== undefined ? Boolean(payload.useSession) : hopIsTikTok;
+        const hopSession =
+          hopUseSession && hopIsTikTok && pageSession ? pageSession : getNetworkSession();
+        const hopCreds = hopUseSession && hopIsTikTok && pageSession ? 'include' : 'omit';
 
-      if (response.body && typeof response.body.getReader === 'function') {
-        const reader = response.body.getReader();
-        while (true) {
-          if (paused && !cancelled) {
+        response = await hopSession.fetch(currentUrl.toString(), {
+          method: 'GET',
+          headers: currentHeaders,
+          signal: controller.signal,
+          cache: 'no-store',
+          credentials: hopCreds,
+          redirect: 'manual',
+        });
+        if (REDIRECT_STATUSES.has(response.status)) {
+          const loc = response.headers.get('location');
+          try {
+            await response.body?.cancel();
+          } catch {
+            /* ignore */
+          }
+          if (!loc || hop === 5) {
             clearTimeout(idleTimer);
-            await new Promise((resolve) => {
-              resumeWaiter = resolve;
-            });
-            resetIdle();
+            unregisterFetchCancel();
+            return { ok: false, error: 'Слишком много редиректов', status: response.status };
           }
-          if (cancelled) throw new Error('Отменено');
-          const { done, value } = await reader.read();
-          if (done) break;
-          resetIdle();
-          const buf = Buffer.from(value);
-          const sniffErr = inspectFirstChunk(buf);
-          if (sniffErr) {
-            try {
-              await reader.cancel();
-            } catch {
-              /* ignore */
-            }
-            throw new Error(sniffErr);
+          let nextUrl;
+          try {
+            nextUrl = new URL(loc, currentUrl);
+          } catch {
+            clearTimeout(idleTimer);
+            unregisterFetchCancel();
+            return { ok: false, error: 'Некорректный URL редиректа' };
           }
-          receivedBytes += buf.length;
-          if (receivedBytes > LIMITS.downloadStreamBytes) {
-            try {
-              await reader.cancel();
-            } catch {
-              /* ignore */
-            }
-            throw new Error('Файл превышает допустимый размер (1 ГБ)');
+          const hopPerm = isUrlPermitted(entry, nextUrl, {
+            allowLocal,
+            hasNetworkPerm,
+            allowedHosts,
+            hostAllowedFn,
+          });
+          if (!hopPerm.ok) {
+            clearTimeout(idleTimer);
+            unregisterFetchCancel();
+            return { ok: false, error: 'Редирект увёл на неразрешённый хост', code: 'HOST_DENIED' };
           }
-          await writeChunk(buf);
-
-          const percent =
-            totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0;
-          if (
-            totalBytes > 0 ? percent !== lastPercent : receivedBytes - lastReportedBytes >= 65536
-          ) {
-            lastPercent = percent;
-            lastReportedBytes = receivedBytes;
-            managed.update({ percent, receivedBytes, totalBytes });
+          if (nextUrl.origin !== currentUrl.origin) {
+            currentHeaders = stripCrossOriginHeaders(currentHeaders);
           }
+          currentUrl = nextUrl;
+          currentPerm = hopPerm;
+          continue;
         }
-      } else {
-        const buf = Buffer.from(await response.arrayBuffer());
-        const sniffErr = inspectFirstChunk(buf);
-        if (sniffErr) throw new Error(sniffErr);
-        if (buf.length > LIMITS.downloadStreamBytes) {
-          throw new Error('Файл превышает допустимый размер (1 ГБ)');
-        }
-        receivedBytes = buf.length;
-        await writeChunk(buf);
+        break;
       }
-
-      await closeStream();
-      writeStream = null;
-      moveFileSync(partPath, targetPath);
-      managed.finish('completed', {
-        path: targetPath,
-        percent: 100,
-        receivedBytes,
-        totalBytes: totalBytes || receivedBytes,
+      finalUrl = new URL(response.url || currentUrl.toString());
+      const finalPerm = isUrlPermitted(entry, finalUrl, {
+        allowLocal,
+        hasNetworkPerm,
+        allowedHosts,
+        hostAllowedFn,
       });
-      logger.info('plugin-dl', 'completed', {
-        id: entry.id,
-        dlId: managed.id,
-        bytes: receivedBytes,
-        mimeType,
-      });
-      return {
-        ok: true,
-        result: {
-          id: managed.id,
-          url: finalUrl.href,
-          filename: path.basename(targetPath),
-          path: targetPath,
-          state: 'completed',
-          status,
-          mimeType,
-          totalBytes: totalBytes || receivedBytes,
-          receivedBytes,
-        },
-      };
-    } catch (err) {
-      if (writeStream) {
+      if (!finalPerm.ok) {
+        clearTimeout(idleTimer);
+        unregisterFetchCancel();
         try {
-          writeStream.destroy();
+          await response.body?.cancel();
         } catch {
           /* ignore */
         }
+        return { ok: false, error: 'Редирект увёл на неразрешённый хост', code: 'HOST_DENIED' };
       }
-      safeUnlink(partPath);
-      const finalState = cancelled ? 'cancelled' : 'failed';
-      const errorMsg = cancelled
-        ? 'Загрузка отменена'
-        : String(err?.message || err || 'Ошибка загрузки');
-      managed.finish(finalState, {
-        path: '',
-        receivedBytes,
-        error: errorMsg,
-      });
-      logger.warn('plugin-dl', finalState, {
+      const finalIpCheck = await assertPublicHostIp(finalUrl.hostname, { allowLocal });
+      if (!finalIpCheck.ok) {
+        clearTimeout(idleTimer);
+        unregisterFetchCancel();
+        try {
+          await response.body?.cancel();
+        } catch {
+          /* ignore */
+        }
+        return {
+          ok: false,
+          error: finalIpCheck.error || 'Доступ к локальному адресу запрещён',
+          code: 'HOST_DENIED',
+        };
+      }
+    } catch (err) {
+      clearTimeout(idleTimer);
+      unregisterFetchCancel();
+      logger.warn('plugin-dl', 'fetch failed', {
         id: entry.id,
-        dlId: managed.id,
-        error: errorMsg,
+        error: String(err?.message || err),
+        url: logger.sanitizeUrl(urlObj.href),
       });
-      if (finalState === 'cancelled') {
+      const isTimeout =
+        err?.name === 'AbortError' && controller.signal?.reason?.message === 'Таймаут загрузки';
+      return {
+        ok: false,
+        error: `Ошибка загрузки: ${isTimeout ? 'таймаут' : err?.message || err}`,
+        ...(isTimeout ? { code: 'TIMEOUT' } : {}),
+      };
+    }
+
+    const mimeType = normalizeMime(response.headers.get('content-type'));
+    const status = Number(response.status) || 0;
+
+    if (status < 200 || status >= 300) {
+      clearTimeout(idleTimer);
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      logger.warn('plugin-dl', 'http error response rejected', {
+        id: entry.id,
+        status,
+        mimeType,
+        url: logger.sanitizeUrl(finalUrl.href),
+      });
+      return {
+        ok: false,
+        error: `HTTP ${status}${mimeType ? ` (${mimeType})` : ''}`,
+        status,
+        mimeType,
+      };
+    }
+
+    const expectedMime = payload?.expectedMime || null;
+    if (expectedMime && !isGenericMime(mimeType) && !matchesExpectedMime(mimeType, expectedMime)) {
+      clearTimeout(idleTimer);
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      logger.warn('plugin-dl', 'unexpected mime rejected', {
+        id: entry.id,
+        status,
+        mimeType,
+        url: logger.sanitizeUrl(finalUrl.href),
+      });
+      return {
+        ok: false,
+        error: `Неожиданный MIME-тип: ${mimeType || 'неизвестен'}`,
+        status,
+        mimeType,
+      };
+    }
+
+    clearTimeout(idleTimer);
+    let resolved;
+    try {
+      resolved = await resolveTargetPath(payload, finalUrl, response, mimeType, freshDirInfo);
+    } catch (err) {
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return { ok: false, error: `Не удалось подготовить путь сохранения: ${err.message}` };
+    }
+    if (resolved.skipped) {
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return {
+        ok: true,
+        result: {
+          id: '',
+          url: finalUrl.href,
+          filename: path.basename(resolved.targetPath),
+          path: resolved.targetPath,
+          state: 'skipped',
+          skipped: true,
+          status,
+          mimeType,
+          totalBytes: resolved.size || 0,
+          receivedBytes: resolved.size || 0,
+        },
+      };
+    }
+    if (resolved.cancelled || !resolved.targetPath) {
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      return {
+        ok: true,
+        result: {
+          id: '',
+          url: finalUrl.href,
+          filename: '',
+          path: '',
+          state: 'cancelled',
+          status,
+          mimeType,
+          totalBytes: 0,
+          receivedBytes: 0,
+        },
+      };
+    }
+
+    if (hasBlockedExtension(resolved.targetPath)) {
+      unregisterFetchCancel();
+      try {
+        await response.body?.cancel();
+      } catch {
+        /* ignore */
+      }
+      const blockedExt = path
+        .extname(resolved.targetPath.trim().replace(/[. ]+$/, ''))
+        .toLowerCase();
+      return {
+        ok: false,
+        error: `Сохранение файлов с расширением ${blockedExt} запрещено`,
+        code: 'BLOCKED_EXTENSION',
+      };
+    }
+    resetIdle();
+
+    const targetPath = resolved.targetPath;
+    const partPath = `${targetPath}.${crypto.randomUUID().slice(0, 8)}.octo.part`;
+    const totalBytes = Number(response.headers.get('content-length')) || 0;
+    const checkMagicBytes = payload?.checkMagicBytes !== false;
+
+    let paused = false;
+    let resumeWaiter = null;
+    let cancelled = false;
+
+    const dlCtrl = {
+      pause() {
+        paused = true;
+      },
+      resume() {
+        paused = false;
+        if (resumeWaiter) {
+          const resolve = resumeWaiter;
+          resumeWaiter = null;
+          resolve();
+        }
+      },
+      cancel() {
+        cancelled = true;
+        paused = false;
+        if (resumeWaiter) {
+          const resolve = resumeWaiter;
+          resumeWaiter = null;
+          resolve();
+        }
+        controller.abort(new Error('Отменено'));
+      },
+    };
+    unregisterFetchCancel();
+    const unregisterStreamCancel = registerPluginController(entry.id, () => dlCtrl.cancel());
+
+    const managed = downloads.registerManaged(
+      {
+        name: path.basename(targetPath),
+        percent: 0,
+        state: 'progressing',
+        path: targetPath,
+        totalBytes,
+        receivedBytes: 0,
+        url: finalUrl.href,
+        mimeType,
+        status,
+        pluginId: entry.id,
+      },
+      dlCtrl,
+    );
+
+    const maxStreamGb = Math.round(LIMITS.downloadStreamBytes / (1024 * 1024 * 1024));
+    const runStream = async () => {
+      let writeStream = null;
+      let streamErr = null;
+      let receivedBytes = 0;
+      let firstChunkChecked = false;
+      const sniffParts = [];
+      let sniffBytes = 0;
+      let lastPercent = -1;
+      let lastReportedBytes = 0;
+      let lastProgressAt = 0;
+
+      try {
+        fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+        writeStream = fs.createWriteStream(partPath);
+        writeStream.on('error', (err) => {
+          streamErr = err;
+        });
+
+        const writeChunk = (buf) =>
+          new Promise((resolve, reject) => {
+            if (streamErr) return reject(streamErr);
+            const onErr = (err) => {
+              writeStream.removeListener('drain', onDrain);
+              reject(err);
+            };
+            const onDrain = () => {
+              writeStream.removeListener('error', onErr);
+              resolve();
+            };
+            writeStream.once('error', onErr);
+            const ok = writeStream.write(buf);
+            if (ok) {
+              writeStream.removeListener('error', onErr);
+              resolve();
+            } else {
+              writeStream.once('drain', onDrain);
+            }
+          });
+
+        const closeStream = () =>
+          new Promise((resolve, reject) => {
+            if (!writeStream) return resolve();
+            if (streamErr) return reject(streamErr);
+            const onErr = (err) => reject(err);
+            writeStream.once('error', onErr);
+            writeStream.end(() => {
+              writeStream.removeListener('error', onErr);
+              if (streamErr) reject(streamErr);
+              else resolve();
+            });
+          });
+
+        const inspectHeadBuffer = (buf) => {
+          if (firstChunkChecked || !buf || buf.length === 0) return null;
+          firstChunkChecked = true;
+          if (!checkMagicBytes) return null;
+          const sniffed = detectSniffedMime(buf);
+          if (
+            (sniffed === 'text/html' || sniffed === 'application/xml') &&
+            expectedMime &&
+            !matchesExpectedMime(sniffed, expectedMime)
+          ) {
+            return `Сервер вернул ${sniffed} вместо ожидаемого ${Array.isArray(expectedMime) ? expectedMime.join(', ') : expectedMime}`;
+          }
+          if (expectedMime && isGenericMime(mimeType)) {
+            if (sniffed && !matchesExpectedMime(sniffed, expectedMime)) {
+              return `Неожиданный формат файла: ${sniffed}`;
+            }
+          }
+          return null;
+        };
+
+        const feedSniff = (buf, flush = false) => {
+          if (firstChunkChecked) return null;
+          if (buf && buf.length > 0) {
+            const need = Math.max(0, 128 - sniffBytes);
+            if (need > 0) {
+              const slice = buf.subarray(0, need);
+              sniffParts.push(slice);
+              sniffBytes += slice.length;
+            }
+          }
+          if (sniffBytes >= 16 || (flush && sniffBytes > 0)) {
+            return inspectHeadBuffer(Buffer.concat(sniffParts, sniffBytes));
+          }
+          return null;
+        };
+
+        if (response.body && typeof response.body.getReader === 'function') {
+          const reader = response.body.getReader();
+          while (true) {
+            if (paused && !cancelled) {
+              clearTimeout(idleTimer);
+              await new Promise((resolve) => {
+                resumeWaiter = resolve;
+              });
+              resetIdle();
+            }
+            if (cancelled) throw new Error('Отменено');
+            const { done, value } = await reader.read();
+            if (done) break;
+            resetIdle();
+            const buf = Buffer.from(value);
+            const sniffErr = feedSniff(buf, false);
+            if (sniffErr) {
+              try {
+                await reader.cancel();
+              } catch {
+                /* ignore */
+              }
+              throw new Error(sniffErr);
+            }
+            receivedBytes += buf.length;
+            if (receivedBytes > LIMITS.downloadStreamBytes) {
+              try {
+                await reader.cancel();
+              } catch {
+                /* ignore */
+              }
+              throw new Error(`Файл превышает допустимый размер (${maxStreamGb} ГБ)`);
+            }
+            await writeChunk(buf);
+
+            const now = Date.now();
+            const percent =
+              totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0;
+            if (
+              now - lastProgressAt >= 150 &&
+              (totalBytes > 0
+                ? percent !== lastPercent
+                : receivedBytes - lastReportedBytes >= 65536)
+            ) {
+              lastProgressAt = now;
+              lastPercent = percent;
+              lastReportedBytes = receivedBytes;
+              managed.update({ percent, receivedBytes, totalBytes });
+            }
+          }
+          const finalSniffErr = feedSniff(null, true);
+          if (finalSniffErr) throw new Error(finalSniffErr);
+        } else {
+          const buf = Buffer.from(await response.arrayBuffer());
+          const sniffErr = inspectHeadBuffer(buf);
+          if (sniffErr) throw new Error(sniffErr);
+          if (buf.length > LIMITS.downloadStreamBytes) {
+            throw new Error(`Файл превышает допустимый размер (${maxStreamGb} ГБ)`);
+          }
+          receivedBytes = buf.length;
+          await writeChunk(buf);
+        }
+
+        await closeStream();
+        writeStream = null;
+        moveFileSync(partPath, targetPath);
+        managed.finish(
+          'completed',
+          {
+            path: targetPath,
+            percent: 100,
+            receivedBytes,
+            totalBytes: totalBytes || receivedBytes,
+          },
+          { silent },
+        );
+        logger.info('plugin-dl', 'completed', {
+          id: entry.id,
+          dlId: managed.id,
+          bytes: receivedBytes,
+          mimeType,
+        });
         return {
           ok: true,
           result: {
             id: managed.id,
             url: finalUrl.href,
             filename: path.basename(targetPath),
-            path: '',
-            state: 'cancelled',
+            path: targetPath,
+            state: 'completed',
             status,
             mimeType,
-            totalBytes,
+            totalBytes: totalBytes || receivedBytes,
             receivedBytes,
           },
         };
+      } catch (err) {
+        if (writeStream) {
+          try {
+            writeStream.destroy();
+          } catch {
+            /* ignore */
+          }
+        }
+        safeUnlink(partPath);
+        const finalState = cancelled ? 'cancelled' : 'failed';
+        const errorMsg = cancelled
+          ? 'Загрузка отменена'
+          : String(err?.message || err || 'Ошибка загрузки');
+        managed.finish(
+          finalState,
+          {
+            path: '',
+            receivedBytes,
+            error: errorMsg,
+          },
+          { silent },
+        );
+        logger.warn('plugin-dl', finalState, {
+          id: entry.id,
+          dlId: managed.id,
+          error: errorMsg,
+        });
+        if (finalState === 'cancelled') {
+          return {
+            ok: true,
+            result: {
+              id: managed.id,
+              url: finalUrl.href,
+              filename: path.basename(targetPath),
+              path: '',
+              state: 'cancelled',
+              status,
+              mimeType,
+              totalBytes,
+              receivedBytes,
+            },
+          };
+        }
+        return { ok: false, error: errorMsg, status, mimeType };
+      } finally {
+        clearTimeout(idleTimer);
+        unregisterStreamCancel();
+        activeTasks.delete(managed.id);
+        releaseDownloadSlot(entry.id);
       }
-      return { ok: false, error: errorMsg, status, mimeType };
-    } finally {
-      clearTimeout(idleTimer);
-      activeTasks.delete(managed.id);
+    };
+
+    handedOffToStream = true;
+    const taskPromise = runStream();
+    activeTasks.set(managed.id, taskPromise);
+
+    const shouldWait = payload?.wait !== undefined ? Boolean(payload.wait) : Boolean(defaultWait);
+    if (shouldWait) {
+      return taskPromise;
     }
-  };
 
-  const taskPromise = runStream();
-  activeTasks.set(managed.id, taskPromise);
-
-  const shouldWait = payload?.wait !== undefined ? Boolean(payload.wait) : Boolean(defaultWait);
-  if (shouldWait) {
-    return taskPromise;
+    return {
+      ok: true,
+      result: {
+        id: managed.id,
+        url: finalUrl.href,
+        filename: path.basename(targetPath),
+        path: targetPath,
+        state: 'progressing',
+        status,
+        mimeType,
+        totalBytes,
+        receivedBytes: 0,
+      },
+    };
+  } finally {
+    if (!handedOffToStream) {
+      releaseDownloadSlot(entry.id);
+    }
   }
-
-  return {
-    ok: true,
-    result: {
-      id: managed.id,
-      url: finalUrl.href,
-      filename: path.basename(targetPath),
-      path: targetPath,
-      state: 'progressing',
-      status,
-      mimeType,
-      totalBytes,
-      receivedBytes: 0,
-    },
-  };
 }
 
 async function saveData(entry, payload) {
@@ -663,19 +1165,67 @@ async function saveData(entry, payload) {
     return { ok: false, error: 'Неподдерживаемый формат данных (нужна строка или Uint8Array)' };
   }
 
+  const maxSaveMb = Math.round(LIMITS.downloadSaveBytes / 1024 / 1024);
   if (buf.length > LIMITS.downloadSaveBytes) {
-    return { ok: false, error: 'Размер данных превышает лимит 128 МБ' };
+    return { ok: false, error: `Размер данных превышает лимит ${maxSaveMb} МБ` };
   }
+
+  const dirInfo = resolveDirectory(entry, {
+    dirToken: payload?.dirToken,
+    subdir: payload?.subdir,
+  });
+  if (!dirInfo.ok) {
+    return { ok: false, error: dirInfo.error };
+  }
+
+  const conflictAction = ['uniquify', 'overwrite', 'skip'].includes(payload?.conflictAction)
+    ? payload.conflictAction
+    : 'uniquify';
 
   const mimeExt = extFromMime(payload?.mimeType || '');
   const cleanName = sanitizeFilename(filenameRaw, mimeExt);
-  const baseDir = app.getPath('downloads');
-  fs.mkdirSync(baseDir, { recursive: true });
-  let targetPath = downloads.uniquePath(path.join(baseDir, cleanName));
+  if (hasBlockedExtension(cleanName)) {
+    const blockedExt = path.extname(cleanName.trim().replace(/[. ]+$/, '')).toLowerCase();
+    return {
+      ok: false,
+      error: `Сохранение файлов с расширением ${blockedExt} запрещено`,
+      code: 'BLOCKED_EXTENSION',
+    };
+  }
+  const baseDir = dirInfo.dir;
+  try {
+    fs.mkdirSync(baseDir, { recursive: true });
+  } catch (err) {
+    return { ok: false, error: `Не удалось создать папку: ${err.message}` };
+  }
+  const exactPath = path.join(baseDir, cleanName);
+
+  if (conflictAction === 'skip') {
+    try {
+      const stat = fs.statSync(exactPath);
+      if (stat.isFile()) {
+        return {
+          ok: true,
+          result: {
+            id: '',
+            filename: path.basename(exactPath),
+            path: exactPath,
+            totalBytes: stat.size,
+            state: 'skipped',
+            skipped: true,
+          },
+        };
+      }
+    } catch {
+      /* файла нет */
+    }
+  }
+
+  let targetPath = conflictAction === 'overwrite' ? exactPath : downloads.uniquePath(exactPath);
 
   if (payload?.saveAs === true) {
     const parent = ctx.win && !ctx.win.isDestroyed() ? ctx.win : undefined;
-    const res = await dialog.showSaveDialog(parent, {
+    const res = await showSaveDialog(parent, {
       title: 'Сохранить файл',
       defaultPath: targetPath,
     });
@@ -686,9 +1236,17 @@ async function saveData(entry, payload) {
       };
     }
     targetPath = res.filePath;
+    if (hasBlockedExtension(targetPath)) {
+      const blockedExt = path.extname(targetPath.trim().replace(/[. ]+$/, '')).toLowerCase();
+      return {
+        ok: false,
+        error: `Сохранение файлов с расширением ${blockedExt} запрещено`,
+        code: 'BLOCKED_EXTENSION',
+      };
+    }
   }
 
-  const partPath = `${targetPath}.octo.part`;
+  const partPath = `${targetPath}.${crypto.randomUUID().slice(0, 8)}.octo.part`;
   try {
     fs.mkdirSync(path.dirname(targetPath), { recursive: true });
     fs.writeFileSync(partPath, buf);
@@ -804,6 +1362,11 @@ module.exports = {
   isTikTokMediaUrl,
   detectSniffedMime,
   matchesExpectedMime,
+  sanitizeSubdir,
+  cancelPluginDownloads,
+  clearPluginDirs,
+  pickDirectory,
+  exists,
   startDownload,
   saveData,
   waitDownload,

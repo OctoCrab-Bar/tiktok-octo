@@ -1,0 +1,244 @@
+# TikTok Octo Plugin API (v1 / Plugins 2.0)
+
+> Concise single-file reference for building, debugging, and publishing TikTok Octo plugins (for AI assistants & developers).
+
+## Architecture & Runtime
+
+- **Plugin host**: hidden sandboxed BrowserWindow (`sandbox: true`, `contextIsolation: true`, no Node.js / `require` / `process` / filesystem). Local WebAssembly (`'wasm-unsafe-eval'`), Web Workers (`worker-src 'self' blob:`), and local `fetch(octo.assets.url(...))` / `fetch(octo.files.url(...))` / `blob:` / `data:` work in host & HTML panel windows; all external HTTP/HTTPS/WS traffic stays blocked at the session layer (use `octo.net`).
+- **Entry file (`main`)**: Classic script (`.js`) or ES module (`.mjs` or `"module": true` in `plugin.json`, relative `./` imports only). Lifecycle: `octo.onActivate(fn)`, `octo.onDeactivate(fn)`, `octo.onSettingsChange(fn)`, `octo.onSettingAction(fn)`, `octo.onThemeChange(fn)`.
+- **Page world (`page:script`)**: Isolated Chromium world on TikTok pages & mini-tabs (`target: 'active' | 'feed' | 'chat' | { tabId }`). Shared DOM; own CSP (`default-src 'none'`, no `eval` / direct `fetch`); site cookies/storage locked; `octoBridge` exposes messaging, RPC, and cleanup.
+- **Sandboxed HTML panels (`ui:window`)**: `octo-plugin://<id>/<file>.html` with `octoPanel` bridge, external `<script src="..."></script>` (CSP `script-src 'self' 'wasm-unsafe-eval'`), local WASM/Workers, and optional MD3 stylesheet `<link rel="stylesheet" href="__octo_ui.css" />`. Supports `transparent`, `x`/`y`, `skipTaskbar`, `focusable`, `ignoreMouseEvents`, and runtime `update()`.
+- **Installation**: Local `.octoplugin`/`.zip` (file picker or Drag & Drop), catalog, or **by URL / GitHub** (`owner/repo` or `https://.../plugin.octoplugin` / feed `.json`).
+
+---
+
+## `plugin.json` Manifest
+
+```json
+{
+  "id": "com.example.my-plugin",
+  "name": "My Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minAppVersion": "2.0.0",
+  "description": "What the plugin does.",
+  "author": { "name": "Author", "url": "https://github.com/author" },
+  "license": "MIT",
+  "main": "index.js",
+  "module": false,
+  "permissions": ["downloads", "page:script", "ui:window"],
+  "networkHosts": ["api.example.com"],
+  "update": {
+    "github": "owner/repo",
+    "assetPattern": "*.octoplugin",
+    "prerelease": false
+  },
+  "contentScripts": [
+    {
+      "id": "main-ui",
+      "file": "content.js",
+      "css": ["content.css"],
+      "matches": ["https://www.tiktok.com/*"],
+      "target": "page"
+    }
+  ],
+  "settings": []
+}
+```
+
+### `update` field
+- `{ "github": "owner/repo", "assetPattern"?: "*.octoplugin", "prerelease"?: false }` — auto-checks GitHub Releases API (supports `.sha256` sidecars / `checksums.txt`).
+- `{ "url": "https://example.com/feed.json" }` or `"https://example.com/feed.json"` — custom JSON update feed (`{ "version": "1.2.0", "url": "https://.../.octoplugin", "sha256"?: "...", "changelog"?: "...", "minAppVersion"?: "..." }` or `{ "latest": { ... } }`).
+- Updates that keep the same or narrower `permissions`, `networkHosts`, and publisher apply **silently** (when auto-update is enabled). Expanding permissions/hosts/publisher holds `pendingUpdate` for explicit user approval.
+
+### `contentScripts` field
+- Up to **10** entries; each requires `page:script` if `file` is set, and `page:css` if `css` is set.
+- `target`: `'page' | 'chat' | 'both'` — `'page'` applies to both main feed and mini-tabs.
+- Scripts automatically re-inject per tab on navigation (`did-finish-load` and SPA URL changes) and run `octoBridge` cleanup hooks cleanly before teardown without leaking CSS across tabs.
+
+### `settings` field (up to 64 entries)
+- Key: `lower_snake_case` (`^[a-z][a-z0-9_]{0,47}$`). Required: `key`, `type`, `title`.
+- Optional common fields: `description`, `default`, `showIf`: `{ "key": "other_key", "equals"?: any, "notEquals"?: any }`.
+- Supported types:
+  - `boolean` (`default: boolean`)
+  - `string` (`placeholder`, `maxLength`, `default`)
+  - `textarea` (`placeholder`, `maxLength`, `default`)
+  - `number` (`min`, `max`, `step`, `default`)
+  - `range` (`min`, `max`, `step`, `unit` e.g. `"%"` / `"мс"`, `default`)
+  - `select` (`options: [{ value, label }]`, `default`)
+  - `color` (`default: "#rrggbb"`)
+  - `tags` (`maxItems` up to 200, `placeholder`, `default: string[]`)
+  - `secret` (encrypted via `safeStorage`, read via `octo.secrets.get(key)`)
+  - `action` (`buttonLabel`, triggers `octo.onSettingAction(key => ...)`)
+  - `section` (visual divider heading + optional `description`, no value)
+
+### Permissions (`permissions[]`, max 30)
+- Baseline (built-in, always available — do **not** put in `permissions[]`): `ui`, `storage`, `notify` (plus `alarms` and `tabs.list`/`getActive`/`onChange`).
+- Optional (`permissions[]` values): `page:css`, `page:script`, `network`, `page:network`, `page:session`, `navigation`, `shortcuts`, `links`, `playback`, `feed`, `downloads`, `files`, `overlay`, `ui:window`, `ui:atmosphere`, `library`, `history`, `capture`, `clipboard`, `clipboard:read`, `os:notify`, `presence:discord`, `i18n`, `ai`.
+
+---
+
+## Limits & Quotas
+
+| Resource | Limit |
+| :--- | :--- |
+| `.octoplugin` package / unpacked total | **25 MB** zip / **64 MB** unpacked / **500** files |
+| Entry file (`main`) / single asset | **6 MB** entry / **16 MB** file / **128 KB** manifest |
+| `octo.storage` | **32 MB** JSON per plugin (stored per-plugin in `plugins/.storage/<id>.json`) |
+| `octo.files` (`files` permission) | **512 MB** quota / **64 MB** per file / **2 000** files / **32 MB** IPC / **600/min** |
+| IPC message payload (`postMessage`, RPC, `page.run` args/result) | **8 MB** (supports `Uint8Array`/`ArrayBuffer` in panel/page messages) |
+| `page.run` / `page.runFile` script size | **2 MB** code, default timeout 10s (up to 60s) |
+| `page.injectCSS` / `setCSS` | **512 KB** CSS block |
+| `net.fetch` / `session.fetch` | **32 MB** request body / **64 MB** response body |
+| `downloads.save` / `downloads.download` | **256 MB** buffer / **2 GB** stream |
+| Per-plugin concurrency (`downloads.download`) | **6** parallel active slots, **300/min** queue rate |
+| Registration caps | **128** commands, **128** panel rows, **8** windows, **8** toolbar buttons, **64** settings |
+
+### Error properties
+Rejected API promises attach structured fields when applicable:
+- `err.code`: `'RATE_LIMITED'` (includes `err.retryAfterMs`), `'PERMISSION_DENIED'` (includes `err.permission`), `'QUOTA_EXCEEDED'`, `'ENOENT'`, `'SECURITY_ERROR'`, `'BLOCKED_EXTENSION'`, `'CONFLICT'`, `'CANCELLED'`, etc.
+
+---
+
+## `window.octo` API Summary
+
+### Core, Settings, Storage, Secrets, Assets
+- `octo.onActivate(cb)`, `octo.onDeactivate(cb)`, `octo.onSettingsChange(cb)`, `octo.onSettingAction(cb)`, `octo.onThemeChange(cb)`, `octo.onDeepLink(cb: ({ url, path, query, ts }) => void)`
+- `octo.settings`: `get()`, `set(key, value)` (disallowed for `secret`/`action`/`section`)
+- `octo.storage`: `get(k)`, `set(k, v)`, `remove(k)`, `clear()`, `keys()`, `usage()`, `getAll()`, `setMany(obj)`
+- `octo.secrets`: `get(k)`, `set(k, v)`, `remove(k)`, `clear()`
+- `octo.assets`: `read(relPath, 'utf8' | 'base64' | 'bytes')`, `list()`, `url(relPath)`
+- `octo.app`: `{ version, electron, platform, channel: 'stable' | 'dev', updateChannel: 'stable' | 'dev', deepLinkUrl(subPath?, query?), getState(), onStateChange(cb) }`, `octo.theme.get()`, `octo.i18n`: `get()` (`i18n`), plus baseline `locales/*.json` localization: `t(key, paramsOrFallback?, fallback?)`, `locale()`, `dir()`, `messages()`, `onChange(cb)`, `octo.log(...args)`, `octo.notify(text)` (`tiktok-octo://plugin/<pluginId>/<subPath>?...` routes to `onDeepLink`)
+- `octo.services`: `provide(name, async (args, meta) => result)`, `revoke(name)`, `has(name)`, `list()`, `call(name, args?, { timeoutMs? })` (inter-plugin RPC)
+- `octo.bus`: `emit(topic, data?)`, `on(topic, (data, { topic, from }) => void)` (inter-plugin pub/sub event bus)
+- `octo.chat`: `getStatus()`, `onStatusChange(cb)`, `replies.list()`, `slash.register({ id, command, title?, description?, run({ command, args, text }) })`, `slash.unregister(id)` (baseline); `open(url?)`, `close()`, `toggle(url?)` (`navigation`); `insertText(text)` (`page:script`)
+- `octo.streaks`: `get()`, `onChange(cb)` (baseline read-only DM Streaks snapshot & updates)
+- `app.getState()` / `onStateChange`: `{ version, electron, platform, locale, dir, focused, fullscreen, pip, chatOpen, playing, profile, pageUrl, activeTabId, tabsCount, lowSpecMode, channel, updateChannel }`
+
+### Sandboxed Plugin Files (`files` permission — `plugins/.data/<id>`)
+- `octo.files.url(path)` -> `octo-plugin://<id>/__data/<path>` streaming URL with HTTP `Range` (`206 Partial Content`) support for `<video>`, `<audio>`, `fetch()`, and large `.wasm`/media assets
+- `octo.files.readText(path, { gzip?, fallback? })`, `readJson(path, { gzip?, fallback? })`, `readBytes(path, { gzip? })`, `readRange(path, { offset?, length?, encoding? })`
+- `octo.files.writeText(path, text, { gzip? })`, `writeJson(path, value, { pretty?, gzip? })`, `writeBytes(path, data, { encoding?, gzip? })`, `append(path, text)`
+- `octo.files.exists(path)`, `stat(path)`, `list(dir?, { recursive?, prefix?, ext?, limit? })`, `mkdir(path)`, `move(from, to, { overwrite? })`, `copy(from, to, { overwrite? })`, `remove(path, { recursive? })`, `clear()`, `usage()`
+- `octo.files.jsonl`: `append(path, recordOrRecords)`, `query(path, { offset?, limit?, reverse?, match?, search?, searchFields?, timeField?, since?, until?, includeTotal? })`, `count(path, filter?)`, `compact(path, { keepLast?, maxBytes?, dedupeBy?, dedupeKeep?, dropInvalid? })`
+- `octo.files.pickOpen({ title?, filters?, encoding?, multiple? })` (returns `{ name, size, ext, data }` without exposing OS path), `pickSave({ title?, suggestedName?, filters?, data, encoding?, gzip? })`, `reveal(path?)`
+- Note: Symlinks and executable extensions (`.exe`, `.sh`, `.bat`, `.ps1`, `.js`, `.dll`, `.desktop`, etc.) are blocked. Use `.json`, `.jsonl`, `.gz`, `.csv`, `.bin`, media files.
+
+### Runtime Permissions (`octo.permissions`)
+- `octo.permissions.list(): string[]`
+- `octo.permissions.has(permission: string): boolean`
+- `octo.permissions.request(permission: string, reason?: string): Promise<boolean>` — shows explicit user confirmation dialog
+- `octo.permissions.onChange(cb: (permissions: string[]) => void): () => void`
+
+### Self-hosted Updates (`octo.updates`)
+- `octo.updates.getInfo(): Promise<{ version, currentVersion, source, sourceType, hasSource, autoUpdate, pendingUpdate, update }>`
+- `octo.updates.check(): Promise<{ ok, available, update?, error? }>`
+- `octo.updates.propose({ version, url?, downloadUrl?, releaseUrl?, sha256?, changelog?, minAppVersion? })` — proposes an update (always requires user confirmation via card/dialog)
+
+### UI, Commands, Windows, Toolbar, Overlay
+- `octo.commands`: `add({ id, title, description?, run })`, `remove(id)`
+- `octo.ui`:
+  - `panelRow({ id, label, description?, badge?, run })`, `updatePanelRow(id, patch)`, `removePanelRow(id)`
+  - `confirm(...)`, `prompt(...)`, `pick(...)`
+  - `contextMenu.add({ id, title, description?, run(ctx) })`, `contextMenu.remove(id)`
+  - `overlay.show({ id?, text, subtext?, progress?, position?, tone?, timeoutMs?, target? })`, `overlay.hide(id, { target? })`
+  - `toolbar.add({ id, title, icon?, badge?, active?, run })`, `update(id, patch)`, `remove(id)`
+  - `atmosphere.set(spec)`, `clear()` (`ui:atmosphere`)
+  - `window`: (`ui:window`) `open({ id?, title?, file, width?, height?, minWidth?, minHeight?, x?, y?, resizable?, alwaysOnTop?, closeOnEscape?, customChrome?, transparent?, skipTaskbar?, focusable?, ignoreMouseEvents? })`, `update(idOrPatch, maybePatch?)`, `close(id?)`, `postMessage(idOrData, maybeData)`, `onMessage(cb)`, `onClose(cb)`, `list()`, `isOpen(id?)`, `handle(method, fn)`, `invoke(idOrMethod, ...)`
+  - `sidebar`: (`ui:window`, embedded `WebContentsView` docked inside main window) `open({ file, title?, width?, side?: 'left' | 'right', customChrome? })`, `update(patch)`, `close()`, `get()`, `isOpen()`, `postMessage(data)`, `onMessage(cb)`, `onClose(cb)`, `handle(method, fn)`, `invoke(method, data?, opts?)`
+  - `popover`: (`ui:window`, embedded `WebContentsView` popup inside main window) `open({ file, title?, width?, height?, anchor?: 'left' | 'center' | 'right', x?, customChrome? })`, `update(patch)`, `close()`, `get()`, `isOpen()`, `postMessage(data)`, `onMessage(cb)`, `onClose(cb)`, `handle(method, fn)`, `invoke(method, data?, opts?)`
+  - `statusWidget`: (`ui:window`, live topbar status pill) `set({ id, text, tooltip?, icon?, tone?, progress?, onClick? })`, `update(id, patch)`, `remove(id)` (max 4 per plugin)
+- `octo.omnibox`: `registerProvider({ id, prefix?, title?, placeholder?, onQuery(query, meta), onSelect?(itemId, meta) })`, `unregisterProvider(id)` (baseline async `Ctrl+K` provider)
+- `octo.shortcuts`: `add({ id, title, accelerator, run })`, `remove(id)` (`shortcuts`)
+- `octo.alarms`: `create(id, { delayMs?, periodMs? })`, `clear(id)`, `clearAll()`, `list()`, `onAlarm(cb)` (max 16 timers, cleared on plugin unload)
+
+### Page, Chat & Mini-Tabs (`page:css`, `page:script`, `page:network`, `page:session`, `navigation`)
+Options accept `target: 'active' | 'feed' | 'chat' | { tabId }` (`'active'` defaults to currently focused feed or mini-tab):
+- `octo.page.injectCSS(css)` / `setCSS(id, css, { targets?: Array<'page' | 'chat' | 'frames'> })` / `removeCSS(id)`
+- `octo.page.run(code, args?, { target?, timeoutMs? })`
+- `octo.page.runFile(relPath, args?, { target?, timeoutMs? })` — runs a `.js` file inside the plugin package in the page/tab/chat isolated world
+- `octo.page.postMessage(channel, data?, { target? })` / `onMessage(channel?, cb)` (`meta.tabId` included)
+- `octo.page.handle(method, fn)` / `octo.page.invoke(method, data?, { target?, timeoutMs? })` — bidirectional RPC with `octoBridge`
+- `octo.page.waitFor(selector, { timeoutMs?, target? })`, `getMediaInfo({ target? })`, `onVideoChange(cb)`, `watch(id, selector, cb, opts?)`, `unwatch(id)`
+- `octo.page.getResources(filter?)`, `onResource(cb, filter?)`, `clearResources()` (`page:network`, captures feed & mini-tabs)
+- `octo.session.fetch(url, options?)` (`page:session`)
+- `octo.tabs`: `list()`, `getActive()`, `onChange(cb)` (baseline); `open(url, { background?, forceNew?, title? })`, `activate(id)`, `close(id)` (`navigation`)
+
+In page/chat isolated world, **`octoBridge`**:
+- `octoBridge.emit(channel, data?)`
+- `octoBridge.on(channel, callback): () => void`
+- `octoBridge.handle(method, handler): () => void`
+- `octoBridge.invoke(method, data?, { timeoutMs? }): Promise<any>`
+- `octoBridge.onCleanup(fn): () => void` — runs automatically on unload, permission revocation, or re-injection
+
+### Downloads (`downloads`)
+- `octo.downloads.download(url, options?)` & `add(url, options?)`:
+  - `filename`, `subdir` (safe relative subfolder under base dir), `dirToken` (from `pickDirectory()`), `conflictAction?: 'uniquify' | 'skip' | 'overwrite'`, `silent?: boolean` (suppress completion/failure toast & OS notifications), `expectedMime`, `checkMagicBytes`, `referer`, `headers`, `useSession`, `saveAs`, `wait`, `timeoutMs`.
+- `octo.downloads.save({ filename, data, encoding?, mimeType?, subdir?, dirToken?, conflictAction?, saveAs?, silent? })`
+- `octo.downloads.downloadBatch(items, { concurrency?: 4, silent?: true, subdir?, dirToken?, conflictAction?: 'skip', timeoutMs?, onProgress? })` -> `{ total, completed, failed, skipped, results }`
+- `octo.downloads.pickDirectory({ title? })` -> `{ token, name }` (folder access scoped strictly to this plugin session via opaque token)
+- `octo.downloads.exists(filename, { subdir?, dirToken? })` -> `{ exists, size }`
+- `octo.downloads.clearFinished()`, `list()`, `get(id)`, `wait(id, timeoutMs?)`, `pause(id)`, `resume(id)`, `cancel(id)`, `showInFolder(id)`, `extractAudio(id)`, `onChange(cb)`
+
+### Media, Library, History, Clipboard, Network, Links, AI
+- `octo.playback`: `status()`, `playPause()`, `play()`, `pause()`, `setMuted()`, `toggleMute()`, `seek()`, `setVolume(0..2)`, `setSpeed(0.5..3)`, `setLoop()`, `setEqualizer()`, `setFit()`, `setPicture()`, `resetPicture()`, `setAbLoop()`, `clearAbLoop()`, `stepFrame()`, `togglePip()`, `setNormalize(bool)`, `setMono(bool)`, `setMarkers([{ id?, time, endTime?, label?, color?, videoId?, url? }])`, `clearMarkers()`, `onChange()` (`playback`)
+- `octo.feed`: `next()`, `prev()` (`feed`)
+- `octo.library`: `list()`, `addCurrent({ queue?, note?, tags? })`, `add({ ..., tags? })`, `remove()`, `setNote()`, `setTags(id, tags)`, `openOffline(id)`, `toggleQueue()`, `clearQueue()`, `open()` (`library`)
+- `octo.notes`: `list()`, `get()`, `set()`, `remove()` (`library`)
+- `octo.history`: `list()`, `remove()`, `clear()`, `open()` (`history`), `octo.stats.get()` -> `{ today, week, topAuthors }` (`history`)
+- `octo.capture.frame({ format?, quality?, encoding?, rect?, save?, target? })` (`capture`)
+- `octo.net.fetch(url, options?)`, `octo.net.stream(url, { mode?: 'text' | 'bytes' | 'lines' | 'sse', method?, headers?, body?, timeoutMs?, redirect?, signal? }, onChunk)` -> `{ abort(), meta, done }`, `octo.net.ws.connect(url, { protocols?, timeoutMs? })` -> `{ ready, send(data), close(code?, reason?), onMessage(cb), onClose(cb), onError(cb) }`, `octo.net.listenLocal(handler, { port?, timeoutMs? })` -> `{ serverId, host, port, url, close() }` (1 loopback-only `127.0.0.1` server per plugin for OAuth/OBS) (`network`, respects `networkHosts`)
+- `octo.clipboard.write(text)`, `writeImage(img)` (`clipboard`), `readText()` (`clipboard:read`)
+- `octo.os.notify({ title?, body? })` (`os:notify`), `octo.navigate(url)` (`navigation`), `octo.openExternal(url)` (`links`)
+- `octo.discord`: `setActivity({ clientId, type?, details?, state?, startTimestamp?, endTimestamp?, largeImage?, largeImageText?, smallImage?, smallImageText?, buttons? })`, `clearActivity()`, `disconnect()`, `status()` (`presence:discord`, local IPC only)
+- `octo.ai`: `status()`, `complete({ prompt?, messages?, image?, images?, system?, timeoutMs? })`, `stream(optsOrCb, maybeCb?)` -> `{ abort(), done }`, `registerTool({ name, description, parameters?, run })` -> `() => Promise<boolean>`, `unregisterTool(name)` (`ai`, API key & chat history never exposed to plugin; up to 4 PNG/JPEG/WebP images, 4 MB total)
+
+---
+
+## `octoPanel` API (Inside Plugin HTML Windows)
+
+Include built-in MD3 components if desired: `<link rel="stylesheet" href="__octo_ui.css" />`
+Classes: `.octo-page`, `.octo-card`, `.octo-row`, `.octo-stack`, `.octo-muted`, `.octo-btn`, `.octo-btn--primary`, `.octo-btn--tonal`, `.octo-btn--ghost`, `.octo-btn--danger`, `.octo-input`, `.octo-textarea`, `.octo-select`, `.octo-range`, `.octo-switch`, `.octo-badge`, `.octo-tabs`, `.octo-tab`, `.octo-empty`.
+
+Available on global `window.octoPanel`:
+- `octoPanel.plugin`: `{ id, name, version }`, `octoPanel.windowId`, `octoPanel.surface`: `'window' | 'sidebar' | 'popover'`
+- `octoPanel.theme`: `get()`, `onChange(cb)`
+- `octoPanel.settings`: `get()`, `set(key, value)`, `onChange(cb)`
+- `octoPanel.storage`: `get(k)`, `set(k, v)`, `remove(k)`, `getAll()`
+- `octoPanel.files`: full `octo.files` + `url(path)` + `octo.files.jsonl` API (requires `files` permission)
+- `octoPanel.assets`: `url(path)`, `read(path, encoding?)`, `list()`
+- `octoPanel.clipboard`: `write(text)`, `writeImage(img)` (`clipboard`), `readText()` (`clipboard:read`)
+- `octoPanel.openExternal(url)` (`links`)
+- `octoPanel.i18n`: `get()`, `t(key, paramsOrFallback?, fallback?)`, `locale()`, `dir()`, `messages()`, `onChange(cb)`
+- `octoPanel.notify(text)`
+- `octoPanel.postMessage(data)` / `onMessage(cb)`
+- `octoPanel.handle(method, fn)` / `invoke(method, data?, { timeoutMs? })` (RPC with `octo.ui.window`)
+- `octoPanel.window`: `minimize()`, `maximize()`, `close()`, `setTitle(title)`, `setBounds({ x?, y?, width?, height? })`, `setAlwaysOnTop(bool)`, `setIgnoreMouseEvents(bool)`, `focus()`, `hide()`, `show()`
+
+---
+
+## Minimal Batch Downloader & RPC Example
+
+```js
+// index.js
+octo.onActivate(() => {
+  octo.page.handle('fetchMeta', async ({ url }) => {
+    const res = await octo.session.fetch(url, { responseType: 'json' });
+    return res.json;
+  });
+
+  octo.commands.add({
+    id: 'batch',
+    title: 'Download Liked Batch',
+    run: async () => {
+      const dir = await octo.downloads.pickDirectory({ title: 'Save videos to' });
+      if (!dir) return;
+      await octo.downloads.downloadBatch(
+        [{ url: 'https://cdn.example.com/1.mp4', filename: '1.mp4' }],
+        { dirToken: dir.token, subdir: 'liked', conflictAction: 'skip', silent: true },
+      );
+      octo.notify('Batch finished');
+    },
+  });
+});
+```

@@ -174,8 +174,17 @@ const PAGE_SCRIPT = `(() => {
    * Текстовая метка: берём только короткие видимые элементы внутри ленты,
    * иначе «реклама» в комментарии или описании тоже считалась бы роликом.
    */
+  function activeItemRoot() {
+    for (const video of document.querySelectorAll('video')) {
+      if (!isVisible(video)) continue;
+      const item = feedItem(video);
+      if (item) return item;
+    }
+    return document.querySelector('main, [role="main"], [id^="main-content-"]') || document;
+  }
+
   function fromText() {
-    const root = document.querySelector('main, [role="main"], [id^="main-content-"]') || document;
+    const root = activeItemRoot();
     let snapshot;
     try {
       snapshot = document.evaluate(
@@ -283,7 +292,7 @@ const PAGE_SCRIPT = `(() => {
   }
 
   function tick() {
-    if (!running) return;
+    if (!running || document.visibilityState === 'hidden') return;
 
     const marker = fromSelector() || fromText();
     if (!marker) return;
@@ -355,6 +364,7 @@ const JOURNAL_MAX = 20;
 let pollTimer = null;
 let lastPageCount = 0;
 let lastInstanceId = '';
+let everEnabled = false;
 
 function readSettings() {
   const saved = readState();
@@ -373,6 +383,7 @@ function readSettings() {
 function sync() {
   const settings = readSettings();
   ctx.adsSkip = settings.enabled;
+  if (settings.enabled) everEnabled = true;
   ctx.adsInPip = settings.inPip;
   ctx.adsSkipped = settings.skipped;
   ctx.adJournal = settings.journal;
@@ -447,7 +458,10 @@ function apply() {
   if (!wc || wc.isDestroyed()) return;
 
   const active = isEnabled() && (ctx.adsInPip || !ctx.pipActive);
-  evalInPage(wc, [active ? PAGE_SCRIPT : CLEANUP_SCRIPT]);
+  if (active) everEnabled = true;
+  if (active || everEnabled) {
+    evalInPage(wc, [active ? PAGE_SCRIPT : CLEANUP_SCRIPT]);
+  }
   if (active) startPoll();
   else stopPoll();
 }

@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Discord Rich Presence</title>
+    <link rel="stylesheet" href="__octo_ui.css" />
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <main class="octo-page rpc-page">
+      <section class="octo-card rpc-preview-card">
+        <div class="octo-row rpc-head">
+          <div class="rpc-title-wrap">
+            <span class="rpc-dot" id="connDot" data-state="idle"></span>
+            <div>
+              <div class="rpc-title">Discord Rich Presence</div>
+              <div class="octo-muted" id="connText">Проверка подключения…</div>
+            </div>
+          </div>
+          <label class="rpc-master-toggle" title="Включить или выключить передачу статуса">
+            <span class="octo-muted">Статус</span>
+            <input type="checkbox" class="octo-switch" id="masterEnabled" />
+          </label>
+        </div>
+
+        <div class="discord-card" id="discordCard">
+          <div class="discord-card__header">
+            <span class="discord-card__verb" id="previewVerb">СМОТРИТ</span>
+            <span class="octo-badge" id="previewPrivacyBadge">Приватно</span>
+          </div>
+          <div class="discord-card__body">
+            <div class="discord-card__art">TT</div>
+            <div class="discord-card__info">
+              <div class="discord-card__app" id="previewModeLabel">Авто</div>
+              <div class="discord-card__details" id="previewDetails">Смотрит TikTok</div>
+              <div class="discord-card__state" id="previewState">Рекомендации</div>
+              <div class="discord-card__timer" id="previewTimer" hidden>00:12 прошло</div>
+            </div>
+          </div>
+          <div class="discord-card__btn" id="previewBtn" hidden>Открыть в TikTok</div>
+        </div>
+
+        <div class="rpc-actions">
+          <button type="button" class="octo-btn octo-btn--tonal" id="btnReconnect">
+            Переподключить
+          </button>
+          <button type="button" class="octo-btn octo-btn--ghost" id="btnClear">
+            Очистить статус
+          </button>
+          <button type="button" class="octo-btn octo-btn--ghost" id="btnResetCounter">
+            Сброс счётчика (<span id="videoCount">0</span>)
+          </button>
+        </div>
+      </section>
+
+      <section class="octo-card octo-stack" id="permWarning" hidden>
+        <div class="octo-row">
+          <div>
+            <strong>Нет разрешения presence:discord</strong>
+            <div class="octo-muted">
+              Включите разрешение в менеджере плагинов или запросите его здесь.
+            </div>
+          </div>
+          <button type="button" class="octo-btn octo-btn--primary" id="btnGrantPerm">
+            Разрешить
+          </button>
+        </div>
+      </section>
+
+      <section class="octo-card octo-stack">
+        <div class="octo-row">
+          <div>
+            <strong>Приватность просмотра</strong>
+            <div class="octo-muted">
+              Скрывает ник автора, описание ролика, поиск и ссылки — в Discord остаётся только
+              «Смотрит TikTok».
+            </div>
+          </div>
+          <input type="checkbox" class="octo-switch" id="hideMediaToggle" />
+        </div>
+
+        <div class="rpc-field-row">
+          <label class="octo-muted" for="privacyLevel">Уровень приватности</label>
+          <select class="octo-select" id="privacyLevel">
+            <option value="standard">Обычный (раздел и плеер видны)</option>
+            <option value="strict">Строгий (только «Смотрит TikTok», без чата и поиска)</option>
+            <option value="ghost">Максимальный (только «В TikTok Octo»)</option>
+          </select>
+        </div>
+      </section>
+
+      <section class="octo-card octo-stack">
+        <div class="octo-row">
+          <div>
+            <strong>Режим и набор статусов</strong>
+            <div class="octo-muted">Автоматическое определение или готовый статус в один клик</div>
+          </div>
+        </div>
+        <div class="rpc-chips" id="presetGrid"></div>
+
+        <div class="octo-stack rpc-custom-box" id="customBox" hidden>
+          <div class="rpc-field-row">
+            <label class="octo-muted" for="customDetails">Верхняя строка</label>
+            <input
+              type="text"
+              class="octo-input"
+              id="customDetails"
+              maxlength="128"
+              placeholder="Смотрит TikTok · {section}"
+            />
+          </div>
+          <div class="rpc-field-row">
+            <label class="octo-muted" for="customState">Нижняя строка</label>
+            <input
+              type="text"
+              class="octo-input"
+              id="customState"
+              maxlength="128"
+              placeholder="Роликов за сессию: {count} · {state}"
+            />
+          </div>
+          <div class="octo-muted">
+            Переменные: <code>{author}</code>, <code>{title}</code>, <code>{music}</code>,
+            <code>{section}</code>, <code>{count}</code>, <code>{speed}</code>,
+            <code>{state}</code>
+          </div>
+        </div>
+      </section>
+
+      <section class="octo-card octo-stack">
+        <div class="octo-row">
+          <div>
+            <strong>Дополнительные статусы и детали</strong>
+            <div class="octo-muted">Отметки плеера, таймкод и поведение при сворачивании</div>
+          </div>
+        </div>
+
+        <div class="rpc-toggles-grid">
+          <label class="rpc-check">
+            <span>Статус «На паузе»</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_pause_status" />
+          </label>
+          <label class="rpc-check">
+            <span>Мини-плеер (PiP)</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_pip_status" />
+          </label>
+          <label class="rpc-check">
+            <span>Полный экран</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_fullscreen_status" />
+          </label>
+          <label class="rpc-check">
+            <span>Статус в чате</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_chat_status" />
+          </label>
+          <label class="rpc-check">
+            <span>Скорость и без звука</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_speed_mute" />
+          </label>
+          <label class="rpc-check">
+            <span>Счётчик видео</span>
+            <input type="checkbox" class="octo-switch" data-setting="show_session_counter" />
+          </label>
+        </div>
+
+        <div class="rpc-two-cols">
+          <div class="rpc-field-row">
+            <label class="octo-muted" for="timestampMode">Таймер</label>
+            <select class="octo-select" id="timestampMode">
+              <option value="video">Таймкод ролика</option>
+              <option value="session">Время сессии</option>
+              <option value="none">Без таймера</option>
+            </select>
+          </div>
+          <div class="rpc-field-row">
+            <label class="octo-muted" for="idleMode">Окно не в фокусе</label>
+            <select class="octo-select" id="idleMode">
+              <option value="keep">Оставлять статус</option>
+              <option value="away">«Отошёл / на фоне»</option>
+              <option value="clear">Скрывать из Discord</option>
+            </select>
+          </div>
+        </div>
+      </section>
+
+      <section class="octo-card octo-stack">
+        <div>
+          <strong>Discord Application ID (опционально)</strong>
+          <div class="octo-muted">
+            По умолчанию используется встроенное приложение <strong>TikTok Octo</strong> — ничего
+            настраивать не нужно. Укажите свой ID из
+            <code>discord.com/developers/applications</code> только если хотите своё имя статуса или
+            ассеты.
+          </div>
+        </div>
+        <div class="rpc-id-row">
+          <input
+            type="text"
+            class="octo-input"
+            id="clientIdInput"
+            placeholder="1579098868203917384 (встроенный)"
+            maxlength="32"
+          />
+          <button type="button" class="octo-btn octo-btn--primary" id="btnSaveClientId">
+            Сохранить
+          </button>
+        </div>
+      </section>
+    </main>
+    <script src="panel.js"></script>
+  </body>
+</html>

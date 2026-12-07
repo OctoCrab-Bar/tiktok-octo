@@ -1,19 +1,17 @@
 'use strict';
 
 const { app } = require('electron');
-const { toast } = require('./app-context');
+const { ctx, pushState, toast } = require('./app-context');
+const { readState, writeState } = require('./store');
 const updateWindow = require('./update-window');
 const logger = require('./logger');
 
 /**
  * Автообновление (electron-updater) — только для упакованной сборки.
  *
- * Работает, если в build.publish указан репозиторий GitHub (см. package.json
- * и README). В dev-режиме модуль молчит, чтобы не мешать отладке.
- *
- * Скачивание не начинается само: при запуске проверяем релиз и показываем
- * окно с предложением. Если пользователь закрыл окно, на следующем запуске
- * предложение появится снова. После загрузки окно просит перезапуститься.
+ * Поддерживает два канала: стабильный (`latest`) и ранний доступ (`dev`,
+ * pre-release из ветки `dev`). В dev-режиме запуска из исходников автопроверка
+ * молчит, но выбранный канал сохраняется в состоянии приложения.
  */
 
 /**
@@ -21,6 +19,7 @@ const logger = require('./logger');
  * качал бы мимо песочницы и нарушал правила Flathub.
  */
 const IS_FLATPAK = Boolean(process.env.FLATPAK_ID);
+const CHANNELS = ['stable', 'dev'];
 
 /** @type {import('electron-updater').AppUpdater | null} */
 let autoUpdater = null;
@@ -30,6 +29,83 @@ let packaged = false;
 let phase = 'idle';
 let offeredVersion = '';
 let checking = false;
+
+function isPrereleaseVersion(version) {
+  return /-(?:dev|beta|alpha|rc)(?:\.|$)/i.test(String(version || ''));
+}
+
+function detectBuildChannel(version = app.getVersion()) {
+  return isPrereleaseVersion(version) ? 'dev' : 'stable';
+}
+
+function normalizeChannel(value) {
+  if (value === 'dev') return 'dev';
+  if (value === 'stable') return 'stable';
+  return '';
+}
+
+function getUpdateChannel() {
+  if (ctx.updateChannel === 'dev' || ctx.updateChannel === 'stable') {
+    return ctx.updateChannel;
+  }
+  return initUpdateChannelState();
+}
+
+/**
+ * Настраивает канал у electron-updater.
+ *
+ * Сеттер `updater.channel = ...` внутри electron-updater принудительно
+ * включает `allowDowngrade = true`, поэтому `allowDowngrade` выставляется строго
+ * после `channel`.
+ */
+function applyUpdaterChannel(updater, channel, currentVersion = app.getVersion()) {
+  if (!updater) return;
+  const normalized = normalizeChannel(channel) || 'stable';
+  if (normalized === 'dev') {
+    updater.allowPrerelease = true;
+    updater.channel = 'dev';
+    updater.allowDowngrade = false;
+  } else {
+    updater.allowPrerelease = false;
+    updater.channel = 'latest';
+    updater.allowDowngrade = isPrereleaseVersion(currentVersion);
+  }
+}
+
+function initUpdateChannelState() {
+  const stored = normalizeChannel(readState().updateChannel);
+  ctx.buildChannel = detectBuildChannel();
+  ctx.updateChannel = stored || ctx.buildChannel;
+  return ctx.updateChannel;
+}
+
+function setUpdateChannel(rawChannel, { silent = false } = {}) {
+  const next = normalizeChannel(rawChannel);
+  if (!next) return getUpdateChannel();
+
+  const prev = getUpdateChannel();
+  ctx.buildChannel = detectBuildChannel();
+  ctx.updateChannel = next;
+  writeState({ updateChannel: next });
+
+  if (autoUpdater) {
+    applyUpdaterChannel(autoUpdater, next);
+  }
+  if (prev !== next && phase === 'available') {
+    phase = 'idle';
+    offeredVersion = '';
+    updateWindow.close();
+  }
+
+  logger.info('updates', 'channel changed', { prev, next });
+  if (!silent) {
+    toast(
+      next === 'dev' ? 'Канал обновлений: Dev (тестовые сборки)' : 'Канал обновлений: Стабильный',
+    );
+  }
+  pushState();
+  return next;
+}
 
 async function startDownload() {
   if (!autoUpdater || (phase !== 'available' && phase !== 'error')) return;
@@ -68,10 +144,11 @@ function offer(info, { force = false } = {}) {
 
   phase = 'available';
   offeredVersion = version;
-  updateWindow.show({ phase, version, percent: 0 });
+  updateWindow.show({ phase, version, channel: detectBuildChannel(version), percent: 0 });
 }
 
 function initUpdates() {
+  initUpdateChannelState();
   // В Electron 45 app.isPackaged бывает true и при запуске из папки,
   // поэтому дополнительно проверяем process.defaultApp («это Electron, а не
   // собранное приложение»).
@@ -92,6 +169,7 @@ function initUpdates() {
 
   autoUpdater.autoDownload = false;
   autoUpdater.autoInstallOnAppQuit = true;
+  applyUpdaterChannel(autoUpdater, getUpdateChannel());
 
   autoUpdater.on('error', (err) => {
     logger.error('updates', 'autoUpdater error', err?.message ?? err);
@@ -119,17 +197,19 @@ function initUpdates() {
   });
 
   autoUpdater.on('update-downloaded', (info) => {
-    logger.info('updates', 'update-downloaded', { version: info?.version || offeredVersion });
+    const version = String(info?.version || offeredVersion);
+    logger.info('updates', 'update-downloaded', { version });
     phase = 'ready';
     updateWindow.show({
       phase,
-      version: String(info?.version || offeredVersion),
+      version,
+      channel: detectBuildChannel(version),
       percent: 100,
     });
   });
 
   checking = true;
-  logger.info('updates', 'startup checkForUpdates');
+  logger.info('updates', 'startup checkForUpdates', { channel: getUpdateChannel() });
   autoUpdater
     .checkForUpdates()
     .then((result) => {
@@ -152,7 +232,12 @@ async function checkNow(overrides = null) {
   const updater =
     testOverrides?.autoUpdater !== undefined ? testOverrides.autoUpdater : autoUpdater;
 
-  logger.info('updates', 'manual checkNow', { packaged: isPackaged, flatpak: isFlatpak, phase });
+  logger.info('updates', 'manual checkNow', {
+    packaged: isPackaged,
+    flatpak: isFlatpak,
+    phase,
+    channel: getUpdateChannel(),
+  });
   if (isFlatpak) {
     toast('Обновления приходят через Flathub');
     return;
@@ -182,6 +267,7 @@ async function checkNow(overrides = null) {
   checking = true;
 
   try {
+    applyUpdaterChannel(updater, getUpdateChannel());
     const result = await updater.checkForUpdates();
     if (!result) {
       logger.info('updates', 'manual check skipped (updater inactive)');
@@ -198,11 +284,28 @@ async function checkNow(overrides = null) {
       toast('Обновлений нет');
     }
   } catch (err) {
-    logger.warn('updates', 'manual check failed', err?.message ?? err);
-    toast('Не удалось проверить обновления');
+    const msg = String(err?.message || err || '');
+    logger.warn('updates', 'manual check failed', msg);
+    if (
+      getUpdateChannel() === 'dev' &&
+      (err?.code === 'ERR_UPDATER_NO_PUBLISHED_VERSIONS' || /No published versions/i.test(msg))
+    ) {
+      toast('Тестовые сборки пока недоступны');
+    } else {
+      toast('Не удалось проверить обновления');
+    }
   } finally {
     checking = false;
   }
 }
 
-module.exports = { initUpdates, checkNow };
+module.exports = {
+  CHANNELS,
+  initUpdates,
+  initUpdateChannelState,
+  checkNow,
+  setUpdateChannel,
+  getUpdateChannel,
+  detectBuildChannel,
+  applyUpdaterChannel,
+};

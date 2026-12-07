@@ -127,12 +127,17 @@ function remove(rawAuthor) {
   return true;
 }
 
-function openAuthor(rawAuthor) {
+function openAuthor(rawAuthor, { inTab = false } = {}) {
   const author = normalizeAuthor(rawAuthor);
   if (!author) return false;
+  const url = `https://www.tiktok.com/${author}`;
+  if (inTab) {
+    require('./tabs').open(url, { title: author });
+    return true;
+  }
   const wc = ctx.view?.webContents;
   if (!wc || wc.isDestroyed()) return false;
-  wc.loadURL(`https://www.tiktok.com/${author}`).catch(() => {});
+  wc.loadURL(url).catch(() => {});
   return true;
 }
 

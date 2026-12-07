@@ -10,10 +10,16 @@ const uiFont = require('./ui-font');
 const MAX_ICON_BYTES = 2 * 1024 * 1024;
 const MAX_FONT_BYTES = 10 * 1024 * 1024;
 const MAX_COMPONENTS = 500;
-const MAX_TOPBAR_BUTTONS = 24;
+const MAX_TOPBAR_BUTTONS = 32;
 const ICON_TYPES = new Set(['default', 'preset', 'emoji', 'file', 'none']);
 const TOPBAR_SLOTS = new Set(['nav', 'actions', 'tools', 'extra']);
 const TOPBAR_ICON_TYPES = new Set(['preset', 'emoji', 'file', 'none']);
+const BORDER_STYLES = new Set(['', 'solid', 'dashed', 'dotted', 'double']);
+const SHADOW_MODES = new Set(['', 'soft', 'elevated', 'glow', 'inset']);
+const HOVER_EFFECTS = new Set(['', 'lift', 'scale', 'glow', 'pulse']);
+const TEXT_TRANSFORMS = new Set(['', 'uppercase', 'lowercase', 'capitalize']);
+const PACK_KIND = 'tiktok-octo-components-pack';
+const PACK_SCHEMA = 1;
 const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 const UNHIDEABLE_IDS = new Set([
   'titlebar',
@@ -25,6 +31,7 @@ const UNHIDEABLE_IDS = new Set([
 ]);
 const FONT_PRESETS = new Set([
   'inherit',
+  'onest',
   'google-sans-medium',
   'inter',
   'system',
@@ -148,6 +155,14 @@ const UI_COMPONENTS = [
     defaultTooltip: 'Сообщения сбоку (Ctrl+Shift+C)',
     supportsLabel: true,
     supportsIcon: true,
+  },
+  {
+    id: 'btnAgent',
+    group: 'titlebar',
+    label: 'Кнопка «Окти (ИИ-агент)»',
+    defaultTooltip: 'Окти (Ctrl+Shift+A)',
+    supportsLabel: true,
+    supportsIcon: false,
   },
   {
     id: 'btnPanel',
@@ -385,8 +400,33 @@ function normalizeComponentConfig(id, raw) {
   const bgColor = normalizeHex(raw.bgColor, '');
   if (bgColor) next.bgColor = bgColor;
 
+  const bgGradientColor = normalizeHex(raw.bgGradientColor, '');
+  if (bgGradientColor) {
+    next.bgGradientColor = bgGradientColor;
+    next.bgGradientAngle = clampInt(raw.bgGradientAngle, 0, 360, 135);
+  }
+
   const borderColor = normalizeHex(raw.borderColor, '');
   if (borderColor) next.borderColor = borderColor;
+
+  const borderWidth = Number(raw.borderWidth) > 0 ? clampInt(raw.borderWidth, 1, 6, 0) : 0;
+  if (borderWidth > 0) next.borderWidth = borderWidth;
+
+  const borderStyle = BORDER_STYLES.has(String(raw.borderStyle || ''))
+    ? String(raw.borderStyle || '')
+    : '';
+  if (borderStyle) next.borderStyle = borderStyle;
+
+  const shadow = SHADOW_MODES.has(String(raw.shadow || '')) ? String(raw.shadow || '') : '';
+  if (shadow) next.shadow = shadow;
+
+  const backdropBlur = Number(raw.backdropBlur) > 0 ? clampInt(raw.backdropBlur, 1, 24, 0) : 0;
+  if (backdropBlur > 0) next.backdropBlur = backdropBlur;
+
+  const hoverEffect = HOVER_EFFECTS.has(String(raw.hoverEffect || ''))
+    ? String(raw.hoverEffect || '')
+    : '';
+  if (hoverEffect) next.hoverEffect = hoverEffect;
 
   const fontPreset = FONT_PRESETS.has(raw.fontPreset) ? raw.fontPreset : 'inherit';
   if (fontPreset === 'custom-name') {
@@ -416,6 +456,19 @@ function normalizeComponentConfig(id, raw) {
     : '';
   if (fontWeight) next.fontWeight = fontWeight;
 
+  const textTransform = TEXT_TRANSFORMS.has(String(raw.textTransform || ''))
+    ? String(raw.textTransform || '')
+    : '';
+  if (textTransform) next.textTransform = textTransform;
+
+  if (raw.letterSpacing !== undefined && raw.letterSpacing !== '') {
+    const num = Number(raw.letterSpacing);
+    if (Number.isFinite(num)) {
+      const snapped = Math.round(Math.min(6, Math.max(-1, num)) * 2) / 2;
+      if (snapped !== 0) next.letterSpacing = snapped;
+    }
+  }
+
   if (meta.supportsIcon) {
     const iconSize = Number(raw.iconSize) > 0 ? clampInt(raw.iconSize, 10, 28, 0) : 0;
     if (iconSize > 0) next.iconSize = iconSize;
@@ -423,6 +476,14 @@ function normalizeComponentConfig(id, raw) {
 
   if (raw.radius !== undefined && raw.radius !== '' && Number(raw.radius) >= 0) {
     next.radius = clampInt(raw.radius, 0, 32, 0);
+  }
+
+  if (raw.paddingX !== undefined && raw.paddingX !== '' && Number(raw.paddingX) >= 0) {
+    next.paddingX = clampInt(raw.paddingX, 0, 32, 0);
+  }
+
+  if (raw.paddingY !== undefined && raw.paddingY !== '' && Number(raw.paddingY) >= 0) {
+    next.paddingY = clampInt(raw.paddingY, 0, 20, 0);
   }
 
   const opacity = raw.opacity !== undefined ? clampInt(raw.opacity, 20, 100, 100) : 100;
@@ -501,8 +562,14 @@ function normalizeTopbarButton(raw, index, usedIds) {
   usedIds?.add(id);
 
   const slot = TOPBAR_SLOTS.has(raw.slot) ? raw.slot : 'extra';
+  if (cmd === 'separator') {
+    return { id, cmd: 'separator', slot };
+  }
+
   const label = sanitizeText(raw.label, 40);
   const tooltip = sanitizeText(raw.tooltip, 100);
+  const badge = sanitizeText(raw.badge, 8);
+  const accentColor = normalizeHex(raw.accentColor, '');
   const payload = normalizeTopbarPayload(cmd, raw.payload);
   if (cmd === 'openUrl' && !payload) return null;
 
@@ -537,6 +604,8 @@ function normalizeTopbarButton(raw, index, usedIds) {
   if (iconValue) entry.iconValue = iconValue;
   if (label) entry.label = label;
   if (tooltip) entry.tooltip = tooltip;
+  if (badge) entry.badge = badge;
+  if (accentColor) entry.accentColor = accentColor;
   if (payload !== undefined && payload !== '') entry.payload = payload;
   return entry;
 }
@@ -550,6 +619,114 @@ function normalizeTopbarButtons(raw) {
     if (item) out.push(item);
   }
   return out;
+}
+
+function reorderTopbarButtons(rawList, orderedIds) {
+  const list = normalizeTopbarButtons(rawList);
+  if (!Array.isArray(orderedIds) || !orderedIds.length) return list;
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const reordered = [];
+  const seen = new Set();
+  for (const rawId of orderedIds) {
+    if (typeof rawId !== 'string' || seen.has(rawId)) continue;
+    const item = byId.get(rawId);
+    if (item) {
+      reordered.push(item);
+      seen.add(rawId);
+    }
+  }
+  for (const item of list) {
+    if (!seen.has(item.id)) reordered.push(item);
+  }
+  return normalizeTopbarButtons(reordered);
+}
+
+function sanitizePackCustomMap(rawMap) {
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return {};
+  const cleaned = {};
+  let count = 0;
+  for (const key of Object.keys(rawMap)) {
+    if (count >= MAX_COMPONENTS) break;
+    if (!isValidComponentId(key)) continue;
+    const src = rawMap[key];
+    if (!src || typeof src !== 'object' || Array.isArray(src)) continue;
+    const copy = { ...src };
+    delete copy.iconDataUrl;
+    delete copy.fontDataBase64;
+    if (copy.iconType === 'file') {
+      delete copy.iconType;
+      delete copy.iconValue;
+    }
+    if (copy.fontPreset === 'custom-file') {
+      delete copy.fontPreset;
+      delete copy.fontFileName;
+    }
+    if (Object.keys(copy).length > 0) {
+      cleaned[key] = copy;
+      count += 1;
+    }
+  }
+  return cleaned;
+}
+
+function sanitizePackTopbarButtons(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+    .slice(0, MAX_TOPBAR_BUTTONS)
+    .map((item) => {
+      const copy = { ...item };
+      delete copy.iconDataUrl;
+      if (copy.iconType === 'file') {
+        copy.iconType = 'preset';
+        copy.iconValue = 'sparkle';
+      }
+      return copy;
+    });
+}
+
+function buildComponentsPack(uiCustomMap, topbarButtons, appVersion = '') {
+  const cleanCustom = sanitizePackCustomMap(normalizeUiCustom(uiCustomMap));
+  const cleanButtons = sanitizePackTopbarButtons(normalizeTopbarButtons(topbarButtons));
+  return {
+    app: 'TikTok Octo',
+    kind: PACK_KIND,
+    schema: PACK_SCHEMA,
+    appVersion: typeof appVersion === 'string' ? appVersion : '',
+    exportedAt: new Date().toISOString(),
+    uiCustom: cleanCustom,
+    topbarButtons: cleanButtons,
+  };
+}
+
+function parseComponentsPack(rawInput) {
+  let parsed = rawInput;
+  if (typeof rawInput === 'string') {
+    const trimmed = rawInput.trim();
+    if (!trimmed) return { ok: false, error: 'Файл пака компонентов пустой' };
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return { ok: false, error: 'Некорректный JSON-файл пака компонентов' };
+    }
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { ok: false, error: 'Неверная структура пака компонентов' };
+  }
+  if (parsed.kind && parsed.kind !== PACK_KIND) {
+    return { ok: false, error: 'Файл не является паком компонентов TikTok Octo' };
+  }
+  const hasCustom =
+    parsed.uiCustom && typeof parsed.uiCustom === 'object' && !Array.isArray(parsed.uiCustom);
+  const hasButtons = Array.isArray(parsed.topbarButtons);
+  if (!hasCustom && !hasButtons) {
+    return { ok: false, error: 'В файле нет настроек компонентов или кнопок полосы' };
+  }
+  const nextCustom = hasCustom ? normalizeUiCustom(sanitizePackCustomMap(parsed.uiCustom)) : {};
+  const nextButtons = hasButtons
+    ? normalizeTopbarButtons(sanitizePackTopbarButtons(parsed.topbarButtons))
+    : [];
+  return { ok: true, uiCustom: nextCustom, topbarButtons: nextButtons };
 }
 
 function toTopbarPayload(rawList) {
@@ -608,6 +785,11 @@ function installComponentIcon(compId, sourcePath) {
   const dest = path.join(dir, `${prefix}${ext}`);
   fs.copyFileSync(resolved, dest);
   fileCache.delete(`${dest}:dataUrl`);
+  try {
+    require('./app-context').bumpUiAssetsRevision?.();
+  } catch {
+    /* тестовая среда */
+  }
   return {
     ok: true,
     fileName: path.basename(resolved).slice(0, 120),
@@ -646,6 +828,11 @@ function installComponentFont(compId, sourcePath) {
   const dest = path.join(dir, `${prefix}${ext}`);
   fs.copyFileSync(resolved, dest);
   fileCache.delete(`${dest}:base64`);
+  try {
+    require('./app-context').bumpUiAssetsRevision?.();
+  } catch {
+    /* тестовая среда */
+  }
   return {
     ok: true,
     fileName: path.basename(resolved).slice(0, 120),
@@ -653,6 +840,11 @@ function installComponentFont(compId, sourcePath) {
 }
 
 function removeAllStoredComponentFiles() {
+  try {
+    require('./app-context').bumpUiAssetsRevision?.();
+  } catch {
+    /* тестовая среда */
+  }
   try {
     const dir = iconsDir();
     if (fs.existsSync(dir)) {
@@ -729,6 +921,11 @@ function toRendererPayload(uiCustom) {
 }
 
 function broadcastUiCustom(uiCustom) {
+  try {
+    require('./app-context').bumpUiAssetsRevision?.();
+  } catch {
+    /* тестовая среда */
+  }
   const payload = toRendererPayload(uiCustom);
   try {
     for (const win of BrowserWindow.getAllWindows()) {
@@ -742,6 +939,7 @@ function broadcastUiCustom(uiCustom) {
       }
     }
     require('./context-menu').syncUiCustom?.(payload);
+    require('./chat-ui').syncUiCustom?.(payload);
   } catch {
     /* тестовая среда */
   }
@@ -767,12 +965,17 @@ module.exports = {
   UI_COMPONENTS,
   COMPONENT_MAP,
   ALLOWED_ICON_EXTS,
+  PACK_KIND,
+  PACK_SCHEMA,
   isValidComponentId,
   safeFilePrefix,
   normalizeComponentConfig,
   normalizeUiCustom,
   normalizeTopbarButton,
   normalizeTopbarButtons,
+  reorderTopbarButtons,
+  buildComponentsPack,
+  parseComponentsPack,
   toTopbarPayload,
   installComponentIcon,
   installComponentFont,

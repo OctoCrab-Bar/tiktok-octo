@@ -1,6 +1,7 @@
 'use strict';
 
 const { session, nativeImage } = require('electron');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { readZip } = require('./zip');
@@ -9,11 +10,79 @@ const {
   applySettings,
   settingsDefaults,
   isSafeRelativePath,
+  isAllowedNetworkHost,
 } = require('./manifest');
-const { SIGNATURE_FILES, sha256 } = require('./signature');
+const {
+  SIGNATURE_FILES,
+  sha256,
+  verifyEmbeddedSignature,
+  verifySignature,
+} = require('./signature');
+const { signerFingerprint, publisherOf } = require('./update-trust');
+const { trustNotice, needsTrustWarning } = require('./plugin-trust');
+const { fetchWithSafeRedirects, isLoopbackHost, readResponseLimited } = require('./net-guard');
 const { LIMITS } = require('./constants');
 const { describePermissions, baselinePermissions, resolvePermissions } = require('./permissions');
 const state = require('./state');
+
+const BLOCKED_PACKAGE_EXTENSIONS = new Set([
+  '.exe',
+  '.bat',
+  '.cmd',
+  '.com',
+  '.msi',
+  '.msp',
+  '.scr',
+  '.pif',
+  '.vbs',
+  '.vbe',
+  '.wsf',
+  '.wsh',
+  '.ps1',
+  '.psm1',
+  '.psd1',
+  '.sh',
+  '.bash',
+  '.zsh',
+  '.csh',
+  '.ksh',
+  '.command',
+  '.app',
+  '.dmg',
+  '.pkg',
+  '.deb',
+  '.rpm',
+  '.appimage',
+  '.desktop',
+  '.lnk',
+  '.url',
+  '.dll',
+  '.so',
+  '.dylib',
+  '.node',
+  '.sys',
+  '.drv',
+  '.cpl',
+  '.inf',
+  '.reg',
+  '.hta',
+  '.jar',
+]);
+
+const RESERVED_PACKAGE_PATH_RE = /^(?:__data(?:\/|$)|__octo_)/i;
+
+function checkPackageFilePaths(files) {
+  for (const name of files.keys()) {
+    if (RESERVED_PACKAGE_PATH_RE.test(name)) {
+      return `Зарезервированный путь внутри пакета: «${name}»`;
+    }
+    const ext = path.posix.extname(name).toLowerCase();
+    if (ext && BLOCKED_PACKAGE_EXTENSIONS.has(ext)) {
+      return `Исполняемый файл «${name}» запрещён в пакете плагина`;
+    }
+  }
+  return '';
+}
 
 /**
  * Установка, проверка манифеста и удаление плагинов.
@@ -146,6 +215,27 @@ function inspectPackage(
   for (const shot of manifest.screenshots || []) {
     if (!files.has(shot)) return { ok: false, error: `В пакете нет скриншота «${shot}»` };
   }
+  for (const cs of manifest.contentScripts || []) {
+    if (cs.file) {
+      if (!files.has(cs.file)) {
+        return { ok: false, error: `В пакете нет скрипта страницы «${cs.file}»` };
+      }
+      if (files.get(cs.file).length > LIMITS.pageScriptBytes) {
+        return { ok: false, error: `Скрипт страницы «${cs.file}» слишком большой` };
+      }
+    }
+    for (const cssFile of cs.css || []) {
+      if (!files.has(cssFile)) {
+        return { ok: false, error: `В пакете нет файла стилей «${cssFile}»` };
+      }
+      if (files.get(cssFile).length > LIMITS.cssBytes) {
+        return { ok: false, error: `Файл стилей «${cssFile}» слишком большой` };
+      }
+    }
+  }
+
+  const pathErr = checkPackageFilePaths(files);
+  if (pathErr) return { ok: false, error: pathErr };
 
   const hash = sha256(buffer);
 
@@ -164,6 +254,33 @@ function inspectPackage(
     }
   }
 
+  const embedded = verifyEmbeddedSignature(files, { id: manifest.id, version: manifest.version });
+  if (embedded.status === 'invalid') {
+    return { ok: false, error: embedded.error || 'Встроенная подпись пакета недействительна' };
+  }
+  let registrySigStatus = 'unsigned';
+  if (registryEntry?.signature) {
+    registrySigStatus = verifySignature({
+      id: manifest.id,
+      version: manifest.version,
+      sha256: hash,
+      signature: registryEntry.signature,
+    });
+    if (registrySigStatus === 'invalid') {
+      return { ok: false, error: 'Подпись пакета в каталоге недействительна' };
+    }
+  }
+  const signature =
+    embedded.status === 'verified' || registrySigStatus === 'verified' ? 'verified' : 'unsigned';
+  const signatureNote = signature === 'verified' ? '' : embedded.note || '';
+  const signer = signerFingerprint({
+    files,
+    manifest,
+    sha256: hash,
+    signature,
+    registrySignature: registryEntry?.signature || '',
+  });
+
   return {
     ok: true,
     buffer,
@@ -171,6 +288,9 @@ function inspectPackage(
     manifest,
     rawManifest: raw,
     sha256: hash,
+    signature,
+    signatureNote,
+    signer,
     icon: manifest.icon ? dataUriFor(manifest.icon, files.get(manifest.icon)) : '',
     screenshots: (manifest.screenshots || [])
       .map((shot) => screenshotUriFor(files.get(shot)))
@@ -202,6 +322,9 @@ function readDirectoryFiles(
     if (!entry.isFile()) continue;
     if (!isSafeRelativePath(relative)) throw new Error(`Недопустимый путь: ${relative}`);
     if (files.size >= LIMITS.files) throw new Error('Слишком много файлов');
+    const st = fs.statSync(absolute);
+    if (st.size > LIMITS.fileBytes) throw new Error(`Файл «${relative}» слишком большой`);
+    if (bytes.total + st.size > LIMITS.totalBytes) throw new Error('Плагин слишком большой');
     const data = fs.readFileSync(absolute);
     if (data.length > LIMITS.fileBytes) throw new Error(`Файл «${relative}» слишком большой`);
     bytes.total += data.length;
@@ -244,13 +367,34 @@ function inspectDirectory(dir, { allowDevHosts = isDevMode() } = {}) {
     return { ok: false, error: `В папке нет точки входа «${manifest.main}»` };
   }
   if (files.get(manifest.main).length > LIMITS.entryBytes) {
-    return { ok: false, error: 'Точка входа больше 2 МБ' };
+    return {
+      ok: false,
+      error: `Точка входа больше ${Math.round(LIMITS.entryBytes / 1024 / 1024)} МБ`,
+    };
   }
   if (manifest.icon && !files.has(manifest.icon)) {
     return { ok: false, error: `В папке нет иконки «${manifest.icon}»` };
   }
   for (const shot of manifest.screenshots || []) {
     if (!files.has(shot)) return { ok: false, error: `В папке нет скриншота «${shot}»` };
+  }
+  for (const cs of manifest.contentScripts || []) {
+    if (cs.file) {
+      if (!files.has(cs.file)) {
+        return { ok: false, error: `В папке нет скрипта страницы «${cs.file}»` };
+      }
+      if (files.get(cs.file).length > LIMITS.pageScriptBytes) {
+        return { ok: false, error: `Скрипт страницы «${cs.file}» слишком большой` };
+      }
+    }
+    for (const cssFile of cs.css || []) {
+      if (!files.has(cssFile)) {
+        return { ok: false, error: `В папке нет файла стилей «${cssFile}»` };
+      }
+      if (files.get(cssFile).length > LIMITS.cssBytes) {
+        return { ok: false, error: `Файл стилей «${cssFile}» слишком большой` };
+      }
+    }
   }
 
   return {
@@ -285,14 +429,19 @@ const MAX_PREVIEW_FILE_BYTES = 64 * 1024;
 const MAX_PREVIEW_TOTAL_BYTES = 256 * 1024;
 
 function extractSourcePreview(files, manifest) {
-  if (!(files instanceof Map)) return [];
+  if (!(files instanceof Map)) return { files: [], omittedFilesCount: 0 };
+  const required = new Set();
+  if (manifest?.main) required.add(manifest.main);
+  for (const cs of manifest?.contentScripts || []) {
+    if (cs?.file) required.add(cs.file);
+    for (const cssFile of cs?.css || []) required.add(cssFile);
+  }
   const candidates = [];
   for (const [name, buf] of files.entries()) {
     if (!Buffer.isBuffer(buf)) continue;
     const ext = path.extname(name).toLowerCase();
-    if (!TEXT_PREVIEW_EXTS.has(ext) && name !== manifest?.main) continue;
-    // Пропускаем бинарные файлы с нулевым байтом.
-    if (buf.subarray(0, 1024).includes(0)) continue;
+    const isCodeOrText = TEXT_PREVIEW_EXTS.has(ext) || required.has(name);
+    if (!isCodeOrText) continue;
     candidates.push([name, buf]);
   }
   candidates.sort(([a], [b]) => {
@@ -300,7 +449,9 @@ function extractSourcePreview(files, manifest) {
     if (b === manifest?.main) return 1;
     if (a === 'plugin.json') return -1;
     if (b === 'plugin.json') return 1;
-    return a.localeCompare(b);
+    if (required.has(a) && !required.has(b)) return -1;
+    if (required.has(b) && !required.has(a)) return 1;
+    return a < b ? -1 : a > b ? 1 : 0;
   });
 
   const out = [];
@@ -311,20 +462,27 @@ function extractSourcePreview(files, manifest) {
     const limit = Math.min(MAX_PREVIEW_FILE_BYTES, remaining);
     const truncated = buf.length > limit;
     const slice = truncated ? buf.subarray(0, limit) : buf;
+    const hasNullBytes = slice.includes(0);
     total += slice.length;
     out.push({
       path: name,
       size: buf.length,
       truncated,
-      content: slice.toString('utf8'),
+      ...(hasNullBytes ? { hasNullBytes: true } : {}),
+      content: slice.toString('utf8').replace(/\u0000/g, '\uFFFD'),
     });
   }
-  return out;
+  return { files: out, omittedFilesCount: Math.max(0, candidates.length - out.length) };
 }
 
 /** Данные для диалога подтверждения. */
 function preview(inspection, { source = 'file', entry = null } = {}) {
   if (!inspection?.ok) return null;
+  const permissions = describePermissions(inspection.manifest.permissions);
+  const extracted = extractSourcePreview(inspection.files, inspection.manifest);
+  const signature = inspection.signature || 'unsigned';
+  const signatureNote = inspection.signatureNote || '';
+  const summaryForTrust = { signature, signatureNote, permissions };
   return {
     id: inspection.manifest.id,
     name: inspection.manifest.name,
@@ -335,12 +493,17 @@ function preview(inspection, { source = 'file', entry = null } = {}) {
     homepage: inspection.manifest.homepage,
     source,
     registryVersion: entry?.version || '',
-    permissions: describePermissions(inspection.manifest.permissions),
+    signature,
+    signatureNote,
+    trustNotice: trustNotice(summaryForTrust),
+    needsTrustWarning: needsTrustWarning(summaryForTrust),
+    permissions,
     baseline: baselinePermissions(),
     networkHosts: inspection.manifest.networkHosts || [],
     icon: inspection.icon || '',
     size: inspection.size,
-    sourceFiles: extractSourcePreview(inspection.files, inspection.manifest),
+    sourceFiles: extracted.files,
+    omittedFilesCount: extracted.omittedFilesCount,
   };
 }
 
@@ -385,6 +548,9 @@ function installRecord(inspection, { source, registryUrl = '', previous = null, 
     installedAt: previous?.installedAt || now,
     updatedAt: now,
     sha256: inspection.sha256,
+    signature: inspection.signature || 'unsigned',
+    signatureNote: inspection.signatureNote || '',
+    publisher: publisherOf(inspection),
     permissions,
     permissionOverrides,
     networkHosts: manifest.networkHosts,
@@ -405,6 +571,8 @@ function historyEntry(record) {
     version: record.version,
     name: record.name,
     author: record.author,
+    publisher: record.publisher || null,
+    signature: record.signature || 'unsigned',
     description: record.description,
     license: record.license,
     homepage: record.homepage,
@@ -421,8 +589,6 @@ function historyEntry(record) {
     icon: record.icon,
     screenshots: record.screenshots,
     settings: record.settings,
-    storage: record.storage,
-    secrets: record.secrets,
   };
 }
 
@@ -462,47 +628,77 @@ function install(inspection, options = {}) {
   const id = inspection.manifest.id;
   const root = state.pluginsDir();
   const target = state.pluginDir(id);
-  const stamp = `${Date.now()}-${process.pid}`;
+  const stamp = crypto.randomUUID();
   const temp = path.join(root, `.tmp-${id}-${stamp}`);
   const backup = path.join(root, `.old-${id}-${stamp}`);
   const history = Array.isArray(existing?.history) ? [...existing.history] : [];
-  let currentEntry = null;
+  let swapped = false;
 
   try {
     state.ensureDirs();
     writeFiles(temp, inspection.files);
 
-    if (existing && fs.existsSync(target)) {
-      try {
-        currentEntry = backupVersion(existing, target);
-      } catch {
-        currentEntry = null;
-      }
-      if (currentEntry) {
-        history.unshift(currentEntry);
-        trimHistory(id, history);
-      }
-    }
-
     if (fs.existsSync(target)) fs.renameSync(target, backup);
     try {
       fs.renameSync(temp, target);
+      swapped = true;
     } catch (err) {
       if (fs.existsSync(backup) && !fs.existsSync(target)) fs.renameSync(backup, target);
       throw err;
     }
-    if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true, force: true });
 
     const keepData = options.keepData !== false;
     const record = installRecord(inspection, { ...options, previous: existing, keepData });
-    record.history = history;
-    state.set(record);
+    let backedUpVersion = '';
+    if (existing && fs.existsSync(backup)) {
+      try {
+        const entry = backupVersion(existing, backup);
+        if (entry) {
+          backedUpVersion = entry.version;
+          const deduped = history.filter((item) => item?.version !== entry.version);
+          deduped.unshift(entry);
+          record.history = deduped;
+        } else {
+          record.history = history;
+        }
+      } catch {
+        record.history = history;
+      }
+    } else {
+      record.history = history;
+    }
+
+    const saved = state.set(record);
+    if (saved === false) {
+      if (backedUpVersion) {
+        fs.rmSync(path.join(state.versionsDir(id), backedUpVersion), {
+          recursive: true,
+          force: true,
+        });
+      }
+      throw new Error('Не удалось сохранить состояние плагинов');
+    }
+
+    trimHistory(id, record.history);
+    if (typeof state.patch === 'function' && record.history.length !== history.length) {
+      state.patch(id, { history: record.history });
+    }
+    if (fs.existsSync(backup)) fs.rmSync(backup, { recursive: true, force: true });
+    if (existing && !keepData) {
+      if (typeof state.removePluginStorage === 'function') state.removePluginStorage(id);
+      if (typeof state.removePluginDataDir === 'function') state.removePluginDataDir(id);
+    }
 
     return { ok: true, record, dataKept: Boolean(existing) && keepData };
   } catch (err) {
     try {
       fs.rmSync(temp, { recursive: true, force: true });
-      if (fs.existsSync(backup) && !fs.existsSync(target)) fs.renameSync(backup, target);
+      if (swapped && fs.existsSync(backup)) {
+        fs.rmSync(target, { recursive: true, force: true });
+        fs.renameSync(backup, target);
+      } else if (fs.existsSync(backup) && !fs.existsSync(target)) {
+        fs.renameSync(backup, target);
+      }
     } catch {
       /* уборка не должна скрывать исходную ошибку */
     }
@@ -528,19 +724,23 @@ function rollback(id, version) {
   }
 
   let currentEntry = null;
-  const tempOld = path.join(state.pluginsDir(), `.rollback-${id}-${Date.now()}`);
+  const stamp = crypto.randomUUID();
+  const staged = path.join(state.pluginsDir(), `.tmp-rollback-${id}-${stamp}`);
+  const tempOld = path.join(state.pluginsDir(), `.rollback-${id}-${stamp}`);
+  let swapped = false;
   try {
     state.ensureDirs();
-    currentEntry = backupVersion(record, target);
+    fs.cpSync(backupDir, staged, { recursive: true });
     if (fs.existsSync(target)) fs.renameSync(target, tempOld);
     try {
-      fs.cpSync(backupDir, target, { recursive: true });
+      fs.renameSync(staged, target);
+      swapped = true;
     } catch (err) {
       if (fs.existsSync(tempOld) && !fs.existsSync(target)) fs.renameSync(tempOld, target);
       throw err;
     }
-    if (fs.existsSync(tempOld)) fs.rmSync(tempOld, { recursive: true, force: true });
-    fs.rmSync(backupDir, { recursive: true, force: true });
+
+    currentEntry = fs.existsSync(tempOld) ? backupVersion(record, tempOld) : null;
 
     const manifest = entry.manifest;
     const permissionOverrides =
@@ -556,6 +756,8 @@ function rollback(id, version) {
       version: entry.version,
       name: entry.name || manifest?.name || record.name,
       author: entry.author || manifest?.author || record.author,
+      publisher: entry.publisher || record.publisher || null,
+      signature: entry.signature || 'unsigned',
       description:
         entry.description !== undefined
           ? entry.description
@@ -584,18 +786,29 @@ function rollback(id, version) {
     restored.settings = applySettings(entry.manifest || { settings: [] }, record.settings);
     restored.history = [
       ...(currentEntry ? [currentEntry] : []),
-      ...history.filter((item) => item.version !== version),
+      ...history.filter(
+        (item) => item.version !== version && item.version !== currentEntry?.version,
+      ),
     ];
+    const saved = state.set(restored);
+    if (saved === false) {
+      throw new Error('Не удалось сохранить состояние плагинов');
+    }
     trimHistory(id, restored.history);
-    state.set(restored);
+    if (fs.existsSync(tempOld)) fs.rmSync(tempOld, { recursive: true, force: true });
+    fs.rmSync(backupDir, { recursive: true, force: true });
     return { ok: true, record: restored };
   } catch (err) {
-    if (fs.existsSync(tempOld) && !fs.existsSync(target)) {
-      try {
+    try {
+      fs.rmSync(staged, { recursive: true, force: true });
+      if (swapped && fs.existsSync(tempOld)) {
+        fs.rmSync(target, { recursive: true, force: true });
         fs.renameSync(tempOld, target);
-      } catch {
-        /* восстановление уже не критично */
+      } else if (fs.existsSync(tempOld) && !fs.existsSync(target)) {
+        fs.renameSync(tempOld, target);
       }
+    } catch {
+      /* восстановление уже не критично */
     }
     return { ok: false, error: `Не удалось откатить версию: ${err.message}` };
   }
@@ -654,7 +867,11 @@ function setRecordSettings(record, patch) {
   if (!manifest) return record;
   const next = { ...record.settings, ...patch };
   record.settings = applySettings(manifest, next);
-  saveRecord(record);
+  if (typeof state.patch === 'function') {
+    state.patch(record.id, { settings: record.settings });
+  } else {
+    saveRecord(record);
+  }
   return record;
 }
 
@@ -666,37 +883,20 @@ function getDownloadSessionForTests() {
   return getDownloadSession();
 }
 
-async function readLimited(response, maxBytes) {
-  const length = Number(response.headers.get('content-length')) || 0;
-  if (length > maxBytes) throw new Error('Ответ больше допустимого размера');
-
-  if (!response.body || typeof response.body.getReader !== 'function') {
-    const buffer = Buffer.from(await response.arrayBuffer());
-    if (buffer.length > maxBytes) throw new Error('Ответ больше допустимого размера');
-    return buffer;
-  }
-
-  const reader = response.body.getReader();
-  const chunks = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > maxBytes) {
-      try {
-        await reader.cancel();
-      } catch {
-        /* поток уже закрыт */
-      }
-      throw new Error('Ответ больше допустимого размера');
-    }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks, total);
+function readLimited(response, maxBytes) {
+  return readResponseLimited(response, maxBytes);
 }
 
-async function downloadPackage(release) {
+function isLocalAllowedByEnv() {
+  if (isDevMode() || process.env.OCTO_E2E === '1') return true;
+  try {
+    return state.getSettings().developerMode === true;
+  } catch {
+    return false;
+  }
+}
+
+async function downloadPackage(release, { allowLocal } = {}) {
   if (!release?.download) throw new Error('В каталоге нет ссылки на пакет');
 
   let downloadUrl;
@@ -705,22 +905,26 @@ async function downloadPackage(release) {
   } catch {
     throw new Error('Некорректная ссылка на пакет');
   }
-  const local =
-    downloadUrl.protocol === 'http:' &&
-    (downloadUrl.hostname === '127.0.0.1' ||
-      downloadUrl.hostname === 'localhost' ||
-      downloadUrl.hostname === '[::1]');
-  if (downloadUrl.protocol !== 'https:' && !local) {
+  const effectiveLocal = allowLocal !== undefined ? Boolean(allowLocal) : isLocalAllowedByEnv();
+  const isUrlAllowed = (url) => {
+    if (url.protocol === 'https:') {
+      return isAllowedNetworkHost(url.hostname, { allowDevHosts: effectiveLocal });
+    }
+    return effectiveLocal && url.protocol === 'http:' && isLoopbackHost(url.hostname);
+  };
+  if (!isUrlAllowed(downloadUrl)) {
     throw new Error('Пакет можно скачать только по https');
   }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
+  if (typeof timer.unref === 'function') timer.unref();
   try {
-    const response = await getDownloadSession().fetch(downloadUrl.toString(), {
+    const ses = getDownloadSession();
+    const { response } = await fetchWithSafeRedirects(ses.fetch.bind(ses), downloadUrl, {
+      isUrlAllowed,
+      allowLocal: effectiveLocal,
       signal: controller.signal,
-      cache: 'no-store',
-      credentials: 'omit',
       headers: { Accept: 'application/octet-stream' },
     });
     if (!response.ok) throw new Error(`Не удалось скачать пакет: ${response.status}`);

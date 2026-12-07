@@ -755,6 +755,20 @@ function feedDateScript(locale = 'ru') {
     const fallbackIsoDate = (date) =>
       date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate());
 
+    const rtfCache = new Map();
+    const dtfShortCache = new Map();
+    const dtfYearCache = new Map();
+    const dtfFullCache = new Map();
+
+    const getCachedFormatter = (cache, key, factory) => {
+      let fmt = cache.get(key);
+      if (!fmt) {
+        fmt = factory();
+        cache.set(key, fmt);
+      }
+      return fmt;
+    };
+
     const formatFeedDate = (ts, loc) => {
       const nowMs = Date.now();
       const date = new Date(ts * 1000);
@@ -762,7 +776,11 @@ function feedDateScript(locale = 'ru') {
       const diffSec = Math.max(0, Math.floor((nowMs - ts * 1000) / 1000));
       try {
         if (diffSec < 7 * 86400 && typeof Intl !== 'undefined' && Intl.RelativeTimeFormat) {
-          const rtf = new Intl.RelativeTimeFormat(loc, { numeric: 'auto', style: 'short' });
+          const rtf = getCachedFormatter(
+            rtfCache,
+            loc,
+            () => new Intl.RelativeTimeFormat(loc, { numeric: 'auto', style: 'short' }),
+          );
           if (diffSec < 5) return rtf.format(0, 'second');
           if (diffSec < 60) return rtf.format(-diffSec, 'second');
           if (diffSec < 3600) return rtf.format(-Math.floor(diffSec / 60), 'minute');
@@ -771,13 +789,22 @@ function feedDateScript(locale = 'ru') {
         }
         if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
           if (date.getFullYear() === now.getFullYear()) {
-            return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(date);
+            return getCachedFormatter(
+              dtfShortCache,
+              loc,
+              () => new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }),
+            ).format(date);
           }
-          return new Intl.DateTimeFormat(loc, {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-          }).format(date);
+          return getCachedFormatter(
+            dtfYearCache,
+            loc,
+            () =>
+              new Intl.DateTimeFormat(loc, {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              }),
+          ).format(date);
         }
       } catch {}
       return fallbackIsoDate(date);
@@ -787,13 +814,18 @@ function feedDateScript(locale = 'ru') {
       const date = new Date(ts * 1000);
       try {
         if (typeof Intl !== 'undefined' && Intl.DateTimeFormat) {
-          return new Intl.DateTimeFormat(loc, {
-            day: '2-digit',
-            month: '2-digit',
-            year: 'numeric',
-            hour: '2-digit',
-            minute: '2-digit',
-          }).format(date);
+          return getCachedFormatter(
+            dtfFullCache,
+            loc,
+            () =>
+              new Intl.DateTimeFormat(loc, {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              }),
+          ).format(date);
         }
       } catch {}
       return fallbackIsoDate(date) + ' ' + pad2(date.getHours()) + ':' + pad2(date.getMinutes());
@@ -819,12 +851,22 @@ function feedDateScript(locale = 'ru') {
       return false;
     };
 
+    const collectTextSkippingDates = (node, parts) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 3) {
+          parts.push(child.nodeValue || '');
+        } else if (child.nodeType === 1 && !child.classList?.contains(CLS)) {
+          collectTextSkippingDates(child, parts);
+        }
+      }
+    };
+
     const textWithoutDate = (el) => {
       if (!el) return '';
       if (!el.querySelector('.' + CLS)) return (el.textContent || '').trim();
-      const clone = el.cloneNode(true);
-      clone.querySelectorAll('.' + CLS).forEach((node) => node.remove());
-      return (clone.textContent || '').trim();
+      const parts = [];
+      collectTextSkippingDates(el, parts);
+      return parts.join('').trim();
     };
 
     const isElementVisible = (el) => {
@@ -1063,6 +1105,16 @@ function feedDateScript(locale = 'ru') {
       let badge = existing[0] || null;
       for (let i = 1; i < existing.length; i += 1) existing[i].remove();
 
+      if (
+        badge &&
+        badge.getAttribute(TS_ATTR) === String(ts) &&
+        badge.getAttribute(LOCALE_ATTR) === currentLocale &&
+        Date.now() - (badge.__octoFmtAt || 0) < 30_000
+      ) {
+        placeBadge(scope, authorEl, badge);
+        return;
+      }
+
       if (!badge) {
         badge = document.createElement('span');
         badge.className = CLS;
@@ -1079,6 +1131,7 @@ function feedDateScript(locale = 'ru') {
 
       const shortText = formatFeedDate(ts, currentLocale);
       const fullText = formatFullDate(ts, currentLocale);
+      badge.__octoFmtAt = Date.now();
       if (badge.getAttribute(TS_ATTR) !== String(ts)) {
         badge.setAttribute(TS_ATTR, String(ts));
       }
@@ -1089,7 +1142,13 @@ function feedDateScript(locale = 'ru') {
       if (badge.textContent !== shortText) badge.textContent = shortText;
 
       const authorColor = getComputedStyle(authorEl).color;
-      if (authorColor && authorColor !== 'rgba(0, 0, 0, 0)' && authorColor !== 'transparent') {
+      if (
+        authorColor &&
+        authorColor !== 'rgba(0, 0, 0, 0)' &&
+        authorColor !== 'transparent' &&
+        badge.__octoColor !== authorColor
+      ) {
+        badge.__octoColor = authorColor;
         badge.style.setProperty('--octo-video-date-color', authorColor);
       }
 
@@ -1182,7 +1241,9 @@ function feedDateScript(locale = 'ru') {
 
         // Cinema / полноэкранная сцена: поднимаемся от <video> до общего предка с автором.
         const activeVideo = pickActiveVideo();
-        if (activeVideo) {
+        const activeInHandledCard =
+          activeVideo && cards.some((card) => card.contains(activeVideo) && card.querySelector('.' + CLS));
+        if (activeVideo && !activeInHandledCard) {
           const cinema = findCinemaStage(activeVideo);
           if (cinema) {
             nextStats.cinemaStage = true;
@@ -1236,13 +1297,18 @@ function feedDateScript(locale = 'ru') {
     const onVisibility = () => {
       if (document.visibilityState !== 'hidden' && dirtyWhileHidden) schedule();
     };
-    const onMediaEvent = () => {
-      scanCache = new WeakMap();
+    let lastMediaUrl = location.href;
+    const onMediaEvent = (event) => {
+      const href = location.href;
+      if (href !== lastMediaUrl || event?.type === 'emptied' || event?.type === 'play') {
+        lastMediaUrl = href;
+        scanCache = new WeakMap();
+      }
       schedule();
     };
     document.addEventListener('visibilitychange', onVisibility);
     document.addEventListener('play', onMediaEvent, true);
-    document.addEventListener('playing', onMediaEvent, true);
+    document.addEventListener('emptied', onMediaEvent, true);
     document.addEventListener('loadedmetadata', onMediaEvent, true);
     document.addEventListener('durationchange', onMediaEvent, true);
 
@@ -1300,7 +1366,7 @@ function feedDateScript(locale = 'ru') {
         observer.disconnect();
         document.removeEventListener('visibilitychange', onVisibility);
         document.removeEventListener('play', onMediaEvent, true);
-        document.removeEventListener('playing', onMediaEvent, true);
+        document.removeEventListener('emptied', onMediaEvent, true);
         document.removeEventListener('loadedmetadata', onMediaEvent, true);
         document.removeEventListener('durationchange', onMediaEvent, true);
         if (timer) clearTimeout(timer);

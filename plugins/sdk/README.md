@@ -46,14 +46,15 @@ expect(state.commands.has('hello')).toBe(true);
 
 ## Лимиты и возможности
 
-- Хранилище `octo.storage` — до **8 МБ** JSON на плагин (`getAll`, `setMany`, `usage`).
-- Настройки и ассеты — `octo.settings.set()`, `octo.assets.read()` / `list()` / `url()`.
-- Загрузки — `octo.downloads.download()` (поток до **1 ГБ** с проверкой HTTP, MIME и magic bytes), `save()` до **128 МБ**, `list()`, `get()`, `wait()`, `pause()`, `resume()`, `cancel()`, `extractAudio()`, `onChange()`.
-- Сеть и сессия — `octo.net.fetch` (`bytes`/`base64`/`json`, `HEAD`/`OPTIONS`, ответ до **32 МБ**, тело до **10 МБ**), `octo.page.getResources()` / `onResource()` (`page:network`), `octo.session.fetch()` (`page:session`).
-- Страница — `octo.page.run(code, args)` (таймаут 10 секунд, аргументы/результат до 256 КБ), `waitFor()`, `watch()`, `getMediaInfo()`, `onVideoChange()`, двусторонний мост `octoBridge`.
-- Интеграции и свой UI — `library`, `notes`, `history`, `capture.frame()`, `playback.*` (до 200%, EQ, fit, picture, A–B, PiP), `clipboard.writeImage`/`readText`, `app.getState()`, до **4** окон `octo.ui.window` (`octoPanel`) и до **4** кнопок `octo.ui.toolbar`.
-- Команды — до 64, строки панели — до 64.
-- Пакет — до 8 МБ (распакованный — до 24 МБ), точка входа — до 2 МБ, файл — до 6 МБ.
+- Хранилище `octo.storage` — до **32 МБ** JSON на плагин (`getAll`, `setMany`, `usage`).
+- Настройки и ассеты — `boolean`, `string`, `textarea`, `number`, `range`, `select`, `color`, `tags`, `secret`, `action`, `section`, условный показ `showIf`, `octo.settings.set()`, `octo.assets.read()` / `list()` / `url()`.
+- Загрузки — `octo.downloads.download()` (поток до **2 ГБ**, до **6** параллельных слотов и 300/мин), `downloadBatch()`, `pickDirectory()`, `exists()`, `clearFinished()`, `subdir`, `silent: true`, `conflictAction: 'uniquify' | 'skip' | 'overwrite'`, `save()` до **256 МБ**, управление очередью и `extractAudio()`.
+- Сеть и сессия — `octo.net.fetch` (`bytes`/`base64`/`json`, `HEAD`/`OPTIONS`, ответ до **64 МБ**, тело до **32 МБ**), `octo.page.getResources()` / `onResource()` (`page:network`), `octo.session.fetch()` (`page:session`).
+- Страница и чат — `manifest.contentScripts` (автоинъекция), `octo.page.run()` и `octo.page.runFile()` (`target: 'page' | 'chat'`, код до **2 МБ**, данные до **8 МБ**), `waitFor()`, `watch()`, `getMediaInfo()`, `onVideoChange()`, двусторонний мост `octoBridge` (`emit`/`on`/`handle`/`invoke`/`onCleanup`).
+- Обновления и права — `manifest.update` (`github` или `url`), `octo.updates` (`getInfo`, `check`, `propose`), `octo.permissions` (`list`, `has`, `request`, `onChange`).
+- Интеграции и свой UI — `library`, `notes`, `history`, `capture.frame()`, `playback.*` (до 200%, EQ, fit, picture, A–B, PiP), `clipboard.writeImage`/`readText`, `app.getState()`, до **8** окон `octo.ui.window` (`octoPanel.settings/storage/notify/i18n/handle/invoke` + `__octo_ui.css`) и до **8** кнопок `octo.ui.toolbar`.
+- Команды — до **128**, строки панели — до **128**, настройки — до **64**.
+- Пакет — до **25 МБ** zip (**64 МБ** и 500 файлов распакованный), точка входа — до **6 МБ**, файл — до **16 МБ**.
 
 Точные значения карточка плагина показывает в разделе «О плагине»: сколько
 занято хранилище, сколько команд и строк панели зарегистрировано.

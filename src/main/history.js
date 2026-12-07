@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { app } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { isTikTokUrl, authorFromUrl } = require('./shared');
@@ -13,8 +14,11 @@ const { isTikTokUrl, authorFromUrl } = require('./shared');
  */
 
 const MAX_ITEMS = 300;
+const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 1500;
 
 let items = [];
+let dirty = false;
+let flushTimer = null;
 
 function cleanTitle(raw) {
   return String(raw || '')
@@ -43,13 +47,36 @@ function readSettings() {
     }));
 }
 
+function flush() {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (!dirty) return;
+  dirty = false;
+  writeState({ watchHistory: items });
+}
+
+function scheduleFlush() {
+  dirty = true;
+  if (flushTimer) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    flush();
+  }, FLUSH_DEBOUNCE_MS);
+  if (typeof flushTimer.unref === 'function') flushTimer.unref();
+}
+
 function sync() {
   items = readSettings();
+  dirty = false;
   ctx.history = items.map((entry) => ({ ...entry }));
 }
 
-function save() {
-  writeState({ watchHistory: items });
+function save({ immediate = false } = {}) {
+  dirty = true;
+  if (immediate) flush();
+  else scheduleFlush();
   ctx.history = items.map((entry) => ({ ...entry }));
   pushState();
 }
@@ -99,9 +126,13 @@ function updateTitle(rawUrl, rawTitle) {
   save();
 }
 
-function open(id) {
+function open(id, { inTab = false } = {}) {
   const target = items.find((entry) => entry.id === id);
   if (!target) return false;
+  if (inTab) {
+    require('./tabs').open(target.url, { title: target.title || target.author || '' });
+    return true;
+  }
   const wc = ctx.view?.webContents;
   if (!wc || wc.isDestroyed()) return false;
   wc.loadURL(target.url).catch(() => {});
@@ -112,17 +143,22 @@ function remove(id) {
   const next = items.filter((entry) => entry.id !== id);
   if (next.length === items.length) return false;
   items = next;
-  save();
+  save({ immediate: true });
   return true;
 }
 
 function clear() {
   if (items.length === 0) return;
   items = [];
-  save();
+  save({ immediate: true });
   toast('История просмотров очищена');
+}
+
+if (app && typeof app.on === 'function') {
+  app.on('before-quit', flush);
+  app.on('will-quit', flush);
 }
 
 sync();
 
-module.exports = { sync, noteVideo, updateTitle, open, remove, clear };
+module.exports = { sync, noteVideo, updateTitle, open, remove, clear, flush };

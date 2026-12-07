@@ -165,7 +165,7 @@ const PROMO_JS = `(() => {
   // Промо дорисовывается лениво: следим за сайдбаром целиком, а по body —
   // только за узлами, похожими на баннер (иначе скан на каждое видео).
   const looksLikePromo = (node) => {
-    if (node.nodeType !== 1) return false;
+    if (node.nodeType !== 1 || node.childElementCount > 40) return false;
     const cls = node.getAttribute('class') || '';
     if (/promo|banner|download|sidenav|sidebar/i.test(cls)) return true;
     return /скачать|download|get app|open app|открыть в приложении|open in app|watch in app/i.test(
@@ -177,7 +177,10 @@ const PROMO_JS = `(() => {
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
         for (const node of mutation.addedNodes) {
-          if (looksLikePromo(node)) {
+          if (node.closest?.('[data-e2e="recommend-list-item-container"], [class*="Comment"]')) {
+          continue;
+        }
+        if (looksLikePromo(node)) {
             scheduleScan();
             return;
           }
@@ -343,20 +346,30 @@ function brandScript() {
   // чтобы оригинальный SVG TikTok не успевал мигнуть до следующей отрисовки кадра.
   const isSelfBrandImg = (node) => node.nodeType === 1 && node.hasAttribute(IMG);
 
-  const looksLikeBrand = (node) =>
-    node.nodeType === 1 &&
-    !isSelfBrandImg(node) &&
-    (node.matches('[data-e2e="tiktok-logo"]') ||
-      Boolean(node.querySelector && node.querySelector('[data-e2e="tiktok-logo"]')) ||
+  const looksLikeBrand = (node) => {
+    if (node.nodeType !== 1 || isSelfBrandImg(node)) return false;
+    if (
       node.matches(
-        '[class*="DivSideNavContainer"], [class*="DivHeaderContainer"], [data-octo-md3-surface="sidenav"]',
-      ));
+        '[data-e2e="tiktok-logo"], [class*="DivSideNavContainer"], [class*="DivHeaderContainer"], [data-octo-md3-surface="sidenav"]',
+      )
+    ) {
+      return true;
+    }
+    if (
+      node.closest?.(
+        '[data-e2e="recommend-list-item-container"], [class*="Comment"], [class*="Chat"]',
+      )
+    ) {
+      return false;
+    }
+    return Boolean(node.querySelector && node.querySelector('[data-e2e="tiktok-logo"]'));
+  };
 
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes) {
         if (looksLikeBrand(node)) {
-          scan();
+          schedule();
           return;
         }
       }
@@ -365,7 +378,7 @@ function brandScript() {
         const onlySelfAdded =
           mutation.removedNodes.length === 0 && added.length > 0 && added.every(isSelfBrandImg);
         if (!onlySelfAdded) {
-          scan();
+          schedule();
           return;
         }
       }
@@ -373,16 +386,12 @@ function brandScript() {
   });
   observer.observe(document.documentElement || document, { childList: true, subtree: true });
 
-  const heartbeat = setInterval(() => {
-    if (document.visibilityState !== 'hidden') scan();
-  }, 3000);
-
   window.__octoBrand = {
     scan,
     stop() {
       observer.disconnect();
       resizers.forEach((resizer) => resizer.disconnect());
-      clearInterval(heartbeat);
+      if (timer) clearTimeout(timer);
       if (timer) clearTimeout(timer);
       document.querySelectorAll('[data-e2e="tiktok-logo"]').forEach((anchor) => {
         anchor.querySelectorAll('img[' + IMG + ']').forEach((img) => img.remove());
@@ -825,6 +834,8 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     'main, [role="main"], [id^="main-content-"], [class*="DivMainContainer"], [class*="DivBodyContainer"], [class*="DivLayoutContainer"], [class*="DivFeedContainer"], [class*="DivRecommendList"], [class*="OneColumn"], .live-room-container, [data-e2e="live-room-content"]';
 
   let scanning = false;
+  let lastScanAt = 0;
+  let dirtyWhileHidden = false;
 
   const setAttr = (el, name, val) => {
     if (el.getAttribute(name) !== val) el.setAttribute(name, val);
@@ -833,6 +844,13 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const delAttr = (el, name) => {
     if (el.hasAttribute(name)) el.removeAttribute(name);
   };
+
+  const isOctoEl = (el) =>
+    Boolean(
+      el &&
+        typeof el.getAttribute === 'function' &&
+        (el.getAttribute('id') || '').startsWith('octo-'),
+    );
 
   const clearFlushAttrs = () => {
     for (const attr of [FLUSH, WIDE, POS, GRID]) {
@@ -846,8 +864,11 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
   };
 
+  const EXPLICIT_NAV_SELECTOR =
+    '[class*="DivSideNavContainer"], [class*="SideNavContainer"], [class*="DivSideNavPlaceholder"], [class*="SideNavPlaceholder"]';
+
   const isEmptySpacer = (el) => {
-    if (!el || el.nodeType !== 1 || el.id?.startsWith('octo-')) return false;
+    if (!el || el.nodeType !== 1 || isOctoEl(el)) return false;
     if (
       el.matches(
         'header, [role="banner"], [role="dialog"], [aria-modal="true"], ' +
@@ -864,7 +885,25 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     ) {
       return false;
     }
-    if ((el.innerText || '').trim().length > 0) return false;
+    if ((el.textContent || '').trim().length > 0) {
+      const elHidden = getComputedStyle(el).display === 'none';
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let node = walker.nextNode();
+      while (node) {
+        if (node.nodeValue && node.nodeValue.trim().length > 0) {
+          const parent = node.parentElement;
+          if (parent) {
+            if (elHidden) {
+              const nav = parent.closest(EXPLICIT_NAV_SELECTOR);
+              if (!nav || !el.contains(nav)) return false;
+            } else if (isVisibleBox(parent)) {
+              return false;
+            }
+          }
+        }
+        node = walker.nextNode();
+      }
+    }
     for (const child of el.querySelectorAll(
       'video, iframe, canvas, img, svg, input, textarea, select, [contenteditable="true"], button, a[href]',
     )) {
@@ -884,7 +923,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     if (!parent) return false;
     const er = el.getBoundingClientRect();
     for (const sib of parent.children) {
-      if (sib === el || sib.id?.startsWith('octo-') || sib.getAttribute(MARK) === '1') continue;
+      if (sib === el || isOctoEl(sib) || sib.getAttribute(MARK) === '1') continue;
       if (!isVisibleBox(sib) || isEmptySpacer(sib)) continue;
       const sr = sib.getBoundingClientRect();
       if (side === 'start') {
@@ -898,8 +937,6 @@ const NATIVE_NAV_HIDE_JS = `(() => {
     return false;
   };
 
-  const EXPLICIT_NAV_SELECTOR =
-    '[class*="DivSideNavContainer"], [class*="SideNavContainer"], [class*="DivSideNavPlaceholder"], [class*="SideNavPlaceholder"]';
   const GUARD_SELF_SELECTOR =
     '[role="dialog"], [aria-modal="true"], ' + CONTENT_GUARD + ', ' + CHAT_CONTAINER_GUARD;
   const GUARD_ANCESTOR_SELECTOR =
@@ -910,7 +947,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const isGuardedNav = (el) =>
     !el ||
     el.nodeType !== 1 ||
-    el.id?.startsWith('octo-') ||
+    isOctoEl(el) ||
     el.matches(GUARD_SELF_SELECTOR) ||
     Boolean(el.closest(GUARD_ANCESTOR_SELECTOR)) ||
     Boolean(el.querySelector(GUARD_INNER_SELECTOR));
@@ -948,6 +985,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const scan = () => {
     if (scanning) return;
     scanning = true;
+    lastScanAt = Date.now();
     try {
       const vw = window.innerWidth || document.documentElement?.clientWidth || 0;
       const isRtl =
@@ -1080,7 +1118,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
 
       let contentRoots = Array.from(document.querySelectorAll(ROOT_SELECTOR)).filter((el) => {
         if (
-          el.id?.startsWith('octo-') ||
+          isOctoEl(el) ||
           el.closest(
             '[role="dialog"], [aria-modal="true"], [role="menu"], [role="tooltip"], ' +
               CHAT_CONTAINER_GUARD,
@@ -1095,7 +1133,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       if (!contentRoots.length) {
         contentRoots = Array.from(document.querySelectorAll(FALLBACK_ITEM_SELECTOR)).filter((el) => {
           if (
-            el.id?.startsWith('octo-') ||
+            isOctoEl(el) ||
             el.closest(
               '[role="dialog"], [aria-modal="true"], [role="menu"], [role="tooltip"], ' +
                 CHAT_CONTAINER_GUARD,
@@ -1118,7 +1156,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
         let el = rootEl;
         while (el && el !== document.body && el !== document.documentElement) {
           if (
-            el.id?.startsWith('octo-') ||
+            isOctoEl(el) ||
             el.matches('[role="dialog"], [aria-modal="true"], [role="menu"], [role="tooltip"]')
           ) {
             break;
@@ -1141,7 +1179,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
 
           if (parent && parent !== document.documentElement && startDist >= 40) {
             for (const sib of parent.children) {
-              if (sib === el || sib.id?.startsWith('octo-')) continue;
+              if (sib === el || isOctoEl(sib)) continue;
               if (sib.getAttribute(MARK) === '1') {
                 if (isEmptySpacer(sib)) activeMarked.add(sib);
                 continue;
@@ -1190,7 +1228,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
                 (isMainShellEl || secondTrack >= Math.max(firstTrack + 40, 320))
               ) {
                 const hasLeftContent = Array.from(parent.children).some((sib) => {
-                  if (sib === el || sib.id?.startsWith('octo-') || sib.getAttribute(MARK) === '1') {
+                  if (sib === el || isOctoEl(sib) || sib.getAttribute(MARK) === '1') {
                     return false;
                   }
                   if (!isVisibleBox(sib) || isEmptySpacer(sib)) return false;
@@ -1295,7 +1333,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       );
       for (const tip of tips) {
         if (
-          tip.id?.startsWith('octo-') ||
+          isOctoEl(tip) ||
           tip.closest('[id^="octo-"], [role="dialog"], [aria-modal="true"]')
         ) {
           continue;
@@ -1334,30 +1372,78 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   };
 
   if (!window.__octoNativeNavHide) {
+    const IGNORE_MUTATION_SCOPE =
+      '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [data-octo-md3-surface="player-seekbar"], [data-octo-md3-surface="player-controls"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [class*="DivBasicPlayerWrapper"]';
+    const LAYOUT_ATTR_TARGET =
+      '[' +
+      MARK +
+      '], [' +
+      FLUSH +
+      '], [' +
+      WIDE +
+      '], [' +
+      POS +
+      '], [' +
+      GRID +
+      '], [data-octo-md3-surface="sidenav"], [class*="SideNav"], [class*="Sidebar"], [class*="Layout"], [class*="MainContainer"], [class*="BodyContainer"], [role="tooltip"], [class*="TUXTooltip"], [class*="TUXPopover"], [data-floating-ui-portal]';
+    const SKIP_ADDED_TAGS = new Set(['SVG', 'PATH', 'VIDEO', 'IMG', 'CANVAS']);
     let timer = null;
     const schedule = () => {
+      if (document.visibilityState === 'hidden') {
+        dirtyWhileHidden = true;
+        return;
+      }
       if (timer || scanning) return;
+      const elapsed = Date.now() - lastScanAt;
+      const delay = elapsed < 400 ? Math.max(180, 400 - elapsed) : 180;
       timer = setTimeout(() => {
         timer = null;
+        if (document.visibilityState === 'hidden') {
+          dirtyWhileHidden = true;
+          return;
+        }
         scan();
-      }, 150);
+      }, delay);
     };
     const root = document.documentElement || document.body;
     if (root) {
       const obs = new MutationObserver((mutations) => {
         if (scanning) return;
         for (const m of mutations) {
-          if (m.type === 'childList' && m.addedNodes.length) {
-            schedule();
-            return;
+          const t = m.target;
+          if (t instanceof Element) {
+            if (isOctoEl(t) || t.closest(IGNORE_MUTATION_SCOPE)) continue;
           }
-          if (
-            m.type === 'attributes' &&
-            m.target instanceof Element &&
-            !m.target.id?.startsWith('octo-')
-          ) {
-            schedule();
-            return;
+          if (m.type === 'childList' && m.addedNodes.length) {
+            for (const node of m.addedNodes) {
+              if (
+                node.nodeType === 1 &&
+                !isOctoEl(node) &&
+                !SKIP_ADDED_TAGS.has(node.tagName)
+              ) {
+                schedule();
+                return;
+              }
+            }
+            continue;
+          }
+          if (m.type === 'attributes' && t instanceof Element) {
+            if (m.attributeName === 'data-octo-md3-chat-layout') {
+              schedule();
+              return;
+            }
+            if (
+              t === document.documentElement ||
+              t === document.body ||
+              t.id === 'app' ||
+              t.id === 'root' ||
+              t.parentElement?.id === 'app' ||
+              t.parentElement?.id === 'root' ||
+              t.matches(LAYOUT_ATTR_TARGET)
+            ) {
+              schedule();
+              return;
+            }
           }
         }
       });
@@ -1368,6 +1454,12 @@ const NATIVE_NAV_HIDE_JS = `(() => {
         attributeFilter: ['class', 'style', 'data-octo-md3-chat-layout'],
       });
     }
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'hidden' && dirtyWhileHidden) {
+        dirtyWhileHidden = false;
+        schedule();
+      }
+    });
     window.addEventListener('resize', schedule, { passive: true });
     window.addEventListener('popstate', schedule, { passive: true });
     window.__octoNativeNavHide = { scan };
@@ -1376,14 +1468,43 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   return 1;
 })()`;
 
+let cachedDocKey = '';
+let cachedDocCss = '';
+let cachedShadowKey = '';
+let cachedShadowCss = '';
+
+const LOW_SPEC_PAGE_CSS = `
+[data-octo-low-spec="1"] .octo-user-badge *,
+[data-octo-low-spec="1"] .octo-badge-svg * {
+  animation: none !important;
+  transition: none !important;
+}
+[data-octo-low-spec="1"] #octo-badge-modal,
+[data-octo-low-spec="1"] #octo-fs-nav button {
+  backdrop-filter: none !important;
+}
+`;
+
+function cssCacheKey() {
+  const bits = RULES.map((rule) => (isEnabled(rule.id) ? '1' : '0')).join('');
+  return `${bits}|${getThemePalette()}|${isEffectiveAmoled() ? '1' : '0'}|${lowSpec ? '1' : '0'}|${JSON.stringify(getThemeCustom())}`;
+}
+
 function enabledCss() {
+  const key = cssCacheKey();
+  if (key === cachedDocKey) return cachedDocCss;
   const rulesCss = RULES.filter((rule) => isEnabled(rule.id))
     .map((rule) => resolveValue(rule.css))
     .filter(Boolean);
-  return [NATIVE_NAV_HIDE_CSS, VIDEO_NO_SELECT_CSS, ...rulesCss].join('\n');
+  if (lowSpec) rulesCss.push(LOW_SPEC_PAGE_CSS);
+  cachedDocKey = key;
+  cachedDocCss = [NATIVE_NAV_HIDE_CSS, VIDEO_NO_SELECT_CSS, ...rulesCss].join('\n');
+  return cachedDocCss;
 }
 
 function enabledShadowCss() {
+  const key = cssCacheKey();
+  if (key === cachedShadowKey) return cachedShadowCss;
   const parts = [VIDEO_NO_SELECT_CSS];
   if (isEnabled('modern-font')) parts.push(shadowFontRule());
   if (isEnabled('md3-design')) {
@@ -1397,7 +1518,9 @@ function enabledShadowCss() {
       ),
     );
   }
-  return parts.join('\n');
+  cachedShadowKey = key;
+  cachedShadowCss = parts.join('\n');
+  return cachedShadowCss;
 }
 
 /**
@@ -1405,34 +1528,91 @@ function enabledShadowCss() {
  * Основной документ уже получает CSS через insertCSS, поэтому ему передаём
  * только правило для shadow root.
  */
-async function injectFrameStyles(wc = ctx.view?.webContents) {
+function resetFrameState(wc) {
+  if (!wc) return;
+  const state = insertionState.get(wc);
+  if (!state) return;
+  state.mainShadowKey = '';
+  state.frameKeys?.clear();
+}
+
+async function injectFrameStyles(
+  wc = ctx.view?.webContents,
+  { frame = null, forceMain = false } = {},
+) {
   if (!wc || wc.isDestroyed()) return;
 
-  const documentCss = enabledCss();
+  const state = stateOf(wc);
   const shadowCss = enabledShadowCss();
+  const baseKey = cssCacheKey();
+  const useRainbow = isEnabled('rainbow-theme') && !lowSpec;
 
-  try {
-    await wc.mainFrame.executeJavaScript(frameInjectionScript('', shadowCss), false);
-  } catch {
-    /* документ сменился во время инъекции */
+  if (frame) {
+    if (frame.isDestroyed?.() || frame === wc.mainFrame) return;
+    const fId = `${frame.processId}:${frame.routingId}`;
+    const fUrl = frame.url || '';
+    const fKey = `${fUrl}\0${baseKey}`;
+    if (state.frameKeys.get(fId) === fKey) return;
+    const documentCss = enabledCss();
+    const frameMd3Script = isEnabled('md3-design')
+      ? md3Site.syncScript(isEnabled('dark-theme'), isEffectiveAmoled(), lowSpec)
+      : md3Site.CLEANUP_JS;
+    const frameRainbowScript = useRainbow ? rainbowScript() : RAINBOW_CLEANUP_JS;
+    await frame
+      .executeJavaScript(frameInjectionScript(documentCss, shadowCss), false)
+      .catch(() => false);
+    await frame.executeJavaScript(frameMd3Script, false).catch(() => false);
+    await frame.executeJavaScript(frameRainbowScript, false).catch(() => false);
+    await frame.executeJavaScript(EMOJI_SCRIPT, false).catch(() => false);
+    state.frameKeys.set(fId, fKey);
+    return;
+  }
+
+  if (forceMain || state.mainShadowKey !== baseKey) {
+    try {
+      await wc.mainFrame.executeJavaScript(frameInjectionScript('', shadowCss), false);
+      state.mainShadowKey = baseKey;
+    } catch {
+      /* документ сменился во время инъекции */
+    }
   }
 
   const frames = framesOf(wc);
-  if (!frames.length) return;
+  if (!frames.length) {
+    state.frameKeys.clear();
+    return;
+  }
 
+  const aliveIds = new Set();
+  const pendingFrames = [];
+  for (const subframe of frames) {
+    const fId = `${subframe.processId}:${subframe.routingId}`;
+    aliveIds.add(fId);
+    const fKey = `${subframe.url || ''}\0${baseKey}`;
+    if (state.frameKeys.get(fId) !== fKey) {
+      pendingFrames.push({ subframe, fId, fKey });
+    }
+  }
+  for (const existingId of Array.from(state.frameKeys.keys())) {
+    if (!aliveIds.has(existingId)) state.frameKeys.delete(existingId);
+  }
+  if (!pendingFrames.length) return;
+
+  const documentCss = enabledCss();
   const frameMd3Script = isEnabled('md3-design')
-    ? md3Site.syncScript(isEnabled('dark-theme'), isEffectiveAmoled())
+    ? md3Site.syncScript(isEnabled('dark-theme'), isEffectiveAmoled(), lowSpec)
     : md3Site.CLEANUP_JS;
-  const frameRainbowScript = isEnabled('rainbow-theme') ? rainbowScript() : RAINBOW_CLEANUP_JS;
+  const frameRainbowScript = useRainbow ? rainbowScript() : RAINBOW_CLEANUP_JS;
 
   await Promise.all(
-    frames.map(async (frame) => {
-      await frame
+    pendingFrames.map(async ({ subframe, fId, fKey }) => {
+      await subframe
         .executeJavaScript(frameInjectionScript(documentCss, shadowCss), false)
         .catch(() => false);
-      await frame.executeJavaScript(frameMd3Script, false).catch(() => false);
-      await frame.executeJavaScript(frameRainbowScript, false).catch(() => false);
-      await frame.executeJavaScript(EMOJI_SCRIPT, false).catch(() => false);
+      await subframe.executeJavaScript(frameMd3Script, false).catch(() => false);
+      await subframe.executeJavaScript(frameRainbowScript, false).catch(() => false);
+      await subframe.executeJavaScript(EMOJI_SCRIPT, false).catch(() => false);
+      state.frameKeys.set(fId, fKey);
     }),
   );
 }
@@ -1777,11 +1957,11 @@ const IMPLEMENTATIONS = {
         isEffectiveAmoled(),
         isEnabled('rainbow-theme'),
       ),
-    js: () => md3Site.syncScript(isEnabled('dark-theme'), isEffectiveAmoled()),
+    js: () => md3Site.syncScript(isEnabled('dark-theme'), isEffectiveAmoled(), lowSpec),
     cleanupJs: md3Site.CLEANUP_JS,
   },
   'rainbow-theme': {
-    js: () => rainbowScript(),
+    js: () => (lowSpec ? RAINBOW_CLEANUP_JS : rainbowScript()),
     cleanupJs: RAINBOW_CLEANUP_JS,
   },
   'modern-font': { css: siteFontCss() },
@@ -1809,6 +1989,33 @@ const IMPLEMENTATIONS = {
     js: () => videoDate.feedDateScript(i18n.currentLanguage()),
     cleanupJs: videoDate.FEED_DATE_CLEANUP_JS,
   },
+  'hide-metrics': {
+    css:
+      [
+        '[data-e2e="like-count"]',
+        '[data-e2e="browse-like-count"]',
+        '[data-e2e="comment-count"]',
+        '[data-e2e="browse-comment-count"]',
+        '[data-e2e="share-count"]',
+        '[data-e2e="browse-share-count"]',
+        '[data-e2e="undefined-count"]',
+        '[data-e2e="collect-count"]',
+        '[data-e2e="favorite-count"]',
+        '[data-e2e="video-views"]',
+        '[data-e2e="comment-like-count"]',
+        '[data-e2e="search-card-like-container"]',
+        '[data-e2e="live-viewer-count"]',
+        '[data-e2e="live-like-count"]',
+        '[data-e2e="followers-count"]',
+        '[data-e2e="following-count"]',
+        '[data-e2e="likes-count"]',
+        '[data-e2e="followers"]',
+        '[data-e2e="following"]',
+        '[data-e2e="likes"]',
+        '[class*="StrongVideoCount"]',
+        '[class*="DivNumber"]:has([data-e2e="followers-count"], [data-e2e="following-count"], [data-e2e="likes-count"])',
+      ].join(',\n') + ' {\n  display: none !important;\n}',
+  },
 };
 
 /**
@@ -1833,19 +2040,39 @@ const insertionState = new WeakMap();
 function stateOf(wc) {
   let state = insertionState.get(wc);
   if (!state) {
-    state = { generation: 0, keys: [] };
+    state = { generation: 0, keys: [], mainShadowKey: '', frameKeys: new Map() };
     insertionState.set(wc, state);
   }
   return state;
 }
 
-let timer = null;
+const scheduleTimers = new WeakMap();
+const activeScheduleTimers = new Set();
 let scriptTimer = null;
 let onChange = null;
 let eco = false;
+let lowSpec = false;
+let cachedState = null;
+
+function readCachedState() {
+  if (!cachedState) {
+    try {
+      cachedState = readState();
+    } catch {
+      return {};
+    }
+  }
+  return cachedState;
+}
+
+function invalidateCache() {
+  cachedState = null;
+  cachedDocKey = '';
+  cachedShadowKey = '';
+}
 
 function settings() {
-  const value = readState().cosmetics;
+  const value = readCachedState().cosmetics;
   return value && typeof value === 'object' ? value : {};
 }
 
@@ -1854,28 +2081,28 @@ function normalizeThemeMode(mode) {
 }
 
 function getThemeMode() {
-  return normalizeThemeMode(readState().themeMode);
+  return normalizeThemeMode(readCachedState().themeMode);
 }
 
 /** Тёмная ли сейчас оболочка приложения. Сайт TikTok может быть светлым отдельно. */
 function isThemeDark() {
-  return getThemeMode() === 'system' ? Boolean(nativeTheme.shouldUseDarkColors) : true;
+  return getThemeMode() === 'system' ? Boolean(nativeTheme?.shouldUseDarkColors) : true;
 }
 
 function getThemePalette() {
-  return normalizePaletteId(readState().themePalette);
+  return normalizePaletteId(readCachedState().themePalette);
 }
 
 function getThemeCustom() {
-  return normalizeCustomTheme(readState().themeCustom);
+  return normalizeCustomTheme(readCachedState().themeCustom);
 }
 
 function getThemeAmoled() {
-  return readState().themeAmoled === true;
+  return readCachedState().themeAmoled === true;
 }
 
 function getThemeRandomOnStart() {
-  return readState().themeRandomOnStart === true;
+  return readCachedState().themeRandomOnStart === true;
 }
 
 function pickRandomPaletteId(currentPalette, random = Math.random) {
@@ -1891,7 +2118,7 @@ function pickRandomPaletteId(currentPalette, random = Math.random) {
 }
 
 function getThemeRainbow() {
-  return normalizeRainbowConfig(readState().themeRainbow);
+  return normalizeRainbowConfig(readCachedState().themeRainbow);
 }
 
 function isEffectiveAmoled() {
@@ -1924,6 +2151,22 @@ function pageBackgroundColor(payload = getThemePayload()) {
   return payload?.dark ? '#000000' : '#ffffff';
 }
 
+function tabViews() {
+  try {
+    return require('./tabs').allViews();
+  } catch {
+    return [];
+  }
+}
+
+function tabWebContents() {
+  try {
+    return require('./tabs').allWebContents();
+  } catch {
+    return [];
+  }
+}
+
 function syncThemeContext() {
   const payload = getThemePayload();
   ctx.themeDark = payload.dark;
@@ -1945,6 +2188,15 @@ function syncThemeContext() {
     ) {
       ctx.chatView.setBackgroundColor(bg);
     }
+    for (const tabView of tabViews()) {
+      if (
+        tabView &&
+        typeof tabView.setBackgroundColor === 'function' &&
+        !tabView.webContents?.isDestroyed()
+      ) {
+        tabView.setBackgroundColor(bg);
+      }
+    }
   } catch {
     /* тестовая среда */
   }
@@ -1965,6 +2217,7 @@ function broadcastTheme() {
       }
     }
     require('./context-menu').syncTheme?.(payload);
+    require('./chat-ui').syncTheme?.(payload);
   } catch {
     /* тестовая среда */
   }
@@ -2010,6 +2263,7 @@ async function applyNow(wc) {
   const currentGeneration = ++state.generation;
   const previous = state.keys;
   state.keys = [];
+  state.mainShadowKey = '';
 
   const css = enabledCss();
 
@@ -2083,13 +2337,75 @@ async function runScripts(wc = ctx.view?.webContents) {
   }
 }
 
+const SCRIPT_GLOBALS = [
+  { id: 'octo-brand', global: '__octoBrand', method: 'scan' },
+  { id: 'md3-design', global: '__octoMd3', method: 'apply' },
+  { id: 'rainbow-theme', global: '__octoRainbow', method: 'sync' },
+  { id: 'hide-app-promo', global: '__octoPromo', method: 'scan' },
+  { id: 'comments-panel', global: '__octoCommentsPanel', method: '' },
+  { id: 'user-badges', global: '__octoBadges', method: 'scan' },
+  { id: 'feed-publish-date', global: '__octoVideoDate', method: 'scan' },
+];
+
+async function rescanScripts(wc = ctx.view?.webContents) {
+  if (!wc || wc.isDestroyed()) return;
+  if (scriptRunning.has(wc)) {
+    scriptPending.add(wc);
+    return;
+  }
+
+  const required = ['__octoNativeNavHide', '__octoEmoji'];
+  const calls = ['window.__octoNativeNavHide.scan?.()'];
+  const forbidden = [];
+
+  for (const entry of SCRIPT_GLOBALS) {
+    const active =
+      entry.id === 'rainbow-theme' ? isEnabled(entry.id) && !lowSpec : isEnabled(entry.id);
+    if (active) {
+      required.push(entry.global);
+      if (entry.method) calls.push(`window.${entry.global}.${entry.method}?.()`);
+    } else {
+      forbidden.push(entry.global);
+    }
+  }
+
+  const md3Check = isEnabled('md3-design')
+    ? `window.__octoMd3.mode !== ${JSON.stringify(isEnabled('dark-theme') ? 'dark' : 'light')} || Boolean(window.__octoMd3.amoled) !== ${isEffectiveAmoled()} || Boolean(window.__octoMd3.lowSpec) !== ${lowSpec}`
+    : '';
+
+  const checkScript = `(() => {
+    if (${required.map((g) => `!window.${g}`).join(' || ')}) return false;
+    ${md3Check ? `if (${md3Check}) return false;` : ''}
+    if (${forbidden.length ? forbidden.map((g) => `window.${g}`).join(' || ') : 'false'}) return false;
+    ${calls.join(';\n    ')};
+    return true;
+  })()`;
+
+  let ok = false;
+  try {
+    const target = wc.mainFrame || wc;
+    ok = Boolean(await target.executeJavaScript(checkScript, false));
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    logger.debug('cosmetics', 'rescan miss -> full runScripts');
+    await runScripts(wc);
+  }
+}
+
 function scheduleScripts(delay = 500) {
   clearTimeout(scriptTimer);
-  if (eco) return;
+  if (eco || lowSpec) return;
   scriptTimer = setTimeout(() => {
     runScripts();
     injectFrameStyles().catch(() => {});
   }, delay);
+}
+
+function clearScheduledTimers() {
+  for (const id of activeScheduleTimers) clearTimeout(id);
+  activeScheduleTimers.clear();
 }
 
 /** Экономный режим на батарее: декоративные скрипты не пересканируют DOM. */
@@ -2098,20 +2414,57 @@ function setEco(value) {
   if (eco === next) return;
   eco = next;
   if (eco) {
-    clearTimeout(timer);
+    clearScheduledTimers();
     clearTimeout(scriptTimer);
-  } else {
+  } else if (!lowSpec) {
     scheduleScripts(0);
   }
 }
 
+function setLowSpec(value) {
+  const next = Boolean(value);
+  if (lowSpec === next) return;
+  lowSpec = next;
+  cachedDocKey = '';
+  cachedShadowKey = '';
+  if (lowSpec) {
+    clearScheduledTimers();
+    clearTimeout(scriptTimer);
+  }
+  const viewWc = ctx.view?.webContents;
+  if (viewWc && !viewWc.isDestroyed()) {
+    resetFrameState(viewWc);
+    apply(viewWc);
+  }
+  const chatWc = ctx.chatView?.webContents;
+  if (chatWc && !chatWc.isDestroyed()) {
+    resetFrameState(chatWc);
+    apply(chatWc);
+  }
+  for (const tabWc of tabWebContents()) {
+    if (!tabWc || tabWc.isDestroyed()) continue;
+    resetFrameState(tabWc);
+    apply(tabWc);
+  }
+}
+
 /** SPA-переходы и поздние баннеры: пересканировать DOM без перевставки CSS ленты. */
-function schedule(delay = 300) {
-  clearTimeout(timer);
-  timer = setTimeout(() => {
-    if (!eco) runScripts();
-    injectFrameStyles().catch(() => {});
+function schedule(delay = 300, wc = ctx.view?.webContents, { force = false } = {}) {
+  if (!wc || wc.isDestroyed()) return;
+  const previous = scheduleTimers.get(wc);
+  if (previous) {
+    clearTimeout(previous);
+    activeScheduleTimers.delete(previous);
+  }
+  const id = setTimeout(() => {
+    activeScheduleTimers.delete(id);
+    if (scheduleTimers.get(wc) === id) scheduleTimers.delete(wc);
+    if (wc.isDestroyed()) return;
+    if (force || (!eco && !lowSpec)) rescanScripts(wc).catch(() => {});
+    injectFrameStyles(wc).catch(() => {});
   }, delay);
+  scheduleTimers.set(wc, id);
+  activeScheduleTimers.add(id);
 }
 
 function applyThemeMode(mode) {
@@ -2124,6 +2477,7 @@ function applyThemeMode(mode) {
 
   ctx.themeMode = nextMode;
   writeState({ themeMode: nextMode });
+  invalidateCache();
   broadcastTheme();
   logger.info('cosmetics', 'applyThemeMode', {
     mode: nextMode,
@@ -2138,10 +2492,12 @@ function applyThemePalette(paletteId) {
   const nextPalette = normalizePaletteId(paletteId);
   ctx.themePalette = nextPalette;
   writeState({ themePalette: nextPalette });
+  invalidateCache();
   syncThemeContext();
   apply();
   const chatWc = ctx.chatView?.webContents;
   if (chatWc && !chatWc.isDestroyed()) apply(chatWc);
+  for (const tabWc of tabWebContents()) apply(tabWc);
   pushState();
   broadcastTheme();
   if (onChange) onChange();
@@ -2152,10 +2508,12 @@ function applyThemeAmoled(enabled) {
   const nextAmoled = Boolean(enabled);
   ctx.themeAmoled = nextAmoled;
   writeState({ themeAmoled: nextAmoled });
+  invalidateCache();
   syncThemeContext();
   apply();
   const chatWc = ctx.chatView?.webContents;
   if (chatWc && !chatWc.isDestroyed()) apply(chatWc);
+  for (const tabWc of tabWebContents()) apply(tabWc);
   pushState();
   broadcastTheme();
   if (onChange) onChange();
@@ -2166,6 +2524,7 @@ function applyThemeRandomOnStart(enabled) {
   const next = Boolean(enabled);
   ctx.themeRandomOnStart = next;
   writeState({ themeRandomOnStart: next });
+  invalidateCache();
   pushState();
   if (onChange) onChange();
   return next;
@@ -2177,10 +2536,12 @@ function applyThemeCustom(customRaw, { activate = true } = {}) {
   ctx.themeCustom = nextCustom;
   ctx.themePalette = nextPalette;
   writeState({ themeCustom: nextCustom, themePalette: nextPalette });
+  invalidateCache();
   syncThemeContext();
   apply();
   const chatWc = ctx.chatView?.webContents;
   if (chatWc && !chatWc.isDestroyed()) apply(chatWc);
+  for (const tabWc of tabWebContents()) apply(tabWc);
   pushState();
   broadcastTheme();
   if (onChange) onChange();
@@ -2192,6 +2553,7 @@ function applyThemeRainbow(patch) {
   const nextRainbow = normalizeRainbowConfig({ ...current, ...(patch || {}) });
   ctx.themeRainbow = nextRainbow;
   writeState({ themeRainbow: nextRainbow });
+  invalidateCache();
   syncThemeContext();
   if (isEnabled('rainbow-theme')) {
     runScripts();
@@ -2200,6 +2562,11 @@ function applyThemeRainbow(patch) {
     if (chatWc && !chatWc.isDestroyed()) {
       runScripts(chatWc);
       injectFrameStyles(chatWc).catch(() => {});
+    }
+    for (const tabWc of tabWebContents()) {
+      if (!tabWc || tabWc.isDestroyed()) continue;
+      runScripts(tabWc);
+      injectFrameStyles(tabWc).catch(() => {});
     }
   }
   pushState();
@@ -2210,6 +2577,7 @@ function applyThemeRainbow(patch) {
 
 function initThemeListener() {
   try {
+    invalidateCache();
     nativeTheme.themeSource = getThemeMode();
     setCosmeticsState(effectiveSettings());
     syncThemeContext();
@@ -2231,13 +2599,18 @@ function toggle(id) {
     // но не меняет тему оболочки приложения.
     const nextDark = !isEnabled('dark-theme');
     writeState({ cosmetics: { ...settings(), 'dark-theme': nextDark } });
+    invalidateCache();
     setCosmeticsState(effectiveSettings());
     apply();
     const chatWc = ctx.chatView?.webContents;
     if (chatWc && !chatWc.isDestroyed()) apply(chatWc);
+    const tabsWc = tabWebContents();
+    for (const tabWc of tabsWc) apply(tabWc);
 
     autoTheme.setMd3Enabled(isEnabled('md3-design'));
-    const views = [ctx.view?.webContents, chatWc].filter((wc) => wc && !wc.isDestroyed());
+    const views = [ctx.view?.webContents, chatWc, ...tabsWc].filter(
+      (wc) => wc && !wc.isDestroyed(),
+    );
     for (const wc of views) autoTheme.setEnabled(wc, nextDark).catch(() => {});
     const ses = ctx.view?.webContents?.session || ctx.chatView?.webContents?.session;
     syncThemeCookies(ses, nextDark).finally(() => {
@@ -2254,14 +2627,17 @@ function toggle(id) {
   const next = !isEnabled(id);
   logger.info('cosmetics', 'toggle', { id, enabled: next });
   writeState({ cosmetics: { ...settings(), [id]: next } });
+  invalidateCache();
   setCosmeticsState(effectiveSettings());
   if (id === 'rainbow-theme') syncThemeContext();
   if (id === 'md3-design') autoTheme.setMd3Enabled(next);
   apply();
   const chatWc = ctx.chatView?.webContents;
   if (chatWc && !chatWc.isDestroyed()) apply(chatWc);
+  const tabsWc = tabWebContents();
+  for (const tabWc of tabsWc) apply(tabWc);
   if (id === 'md3-design') {
-    for (const wc of [ctx.view?.webContents, chatWc]) {
+    for (const wc of [ctx.view?.webContents, chatWc, ...tabsWc]) {
       if (wc && !wc.isDestroyed()) autoTheme.sync(wc).catch(() => {});
     }
   }
@@ -2291,6 +2667,7 @@ ctx.themeRandomOnStart = getThemeRandomOnStart();
 if (ctx.themeRandomOnStart) {
   const nextPalette = pickRandomPaletteId(getThemePalette());
   writeState({ themePalette: nextPalette });
+  invalidateCache();
   ctx.themePalette = nextPalette;
 } else {
   ctx.themePalette = getThemePalette();
@@ -2340,6 +2717,10 @@ module.exports = {
   toggle,
   isEnabled,
   setEco,
+  setLowSpec,
+  invalidateCache,
+  resetFrameState,
+  cssCacheKey,
   menuItems,
   setOnChange,
 };

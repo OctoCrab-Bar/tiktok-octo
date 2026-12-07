@@ -18,7 +18,7 @@ const app = electron && typeof electron === 'object' ? electron.app : null;
 const MAX_RING_LINES = 2500;
 const MAX_LINE_CHARS = 2000;
 const MAX_FILE_BYTES = 1536 * 1024;
-const FLUSH_INTERVAL_MS = 200;
+const FLUSH_INTERVAL_MS = 1500;
 const MAX_THROTTLE_KEYS = 500;
 
 const LEVEL_WEIGHT = {
@@ -45,6 +45,12 @@ let flushTimer = null;
 let initialized = false;
 let errorHandlersInstalled = false;
 let flushing = false;
+let asyncFlushing = false;
+let cachedRootsKey = '';
+let cachedRoots = null;
+let dirEnsuredPath = '';
+let currentLogFile = '';
+let currentBytes = -1;
 
 function logsDir() {
   if (process.env.OCTO_LOGS_DIR) return process.env.OCTO_LOGS_DIR;
@@ -64,19 +70,26 @@ function prevLogFile() {
 }
 
 function sensitiveRoots() {
-  const roots = [];
+  let userData = '';
+  let home = '';
   try {
-    roots.push(app.getPath('userData'));
+    userData = app.getPath('userData');
   } catch {
     /* app ещё не инициализирован */
   }
   try {
-    roots.push(app.getPath('home'));
+    home = app.getPath('home');
   } catch {
     /* игнорируем */
   }
-  roots.push(os.homedir());
-  return [...new Set(roots.filter(Boolean))].sort((a, b) => b.length - a.length);
+  const osHome = os.homedir();
+  const key = `${userData}\0${home}\0${osHome}`;
+  if (cachedRoots && cachedRootsKey === key) return cachedRoots;
+  cachedRootsKey = key;
+  cachedRoots = [...new Set([userData, home, osHome].filter(Boolean))].sort(
+    (a, b) => b.length - a.length,
+  );
+  return cachedRoots;
 }
 
 /** Убрать пути пользователя, пароли в URL, токены, cookies и секреты из текста. */
@@ -159,7 +172,11 @@ function sanitizeValue(value, depth = 0) {
   if (value == null) return value;
   if (typeof value === 'boolean' || typeof value === 'number') return value;
   if (typeof value === 'string') {
-    if (/^(?:https?|octo-plugin|octo-sticker|tiktok-octo|about|data|blob|file):/i.test(value)) {
+    if (
+      /^(?:https?|octo-plugin|octo-sticker|octo-media|tiktok-octo|about|data|blob|file):/i.test(
+        value,
+      )
+    ) {
       return sanitizeUrl(value);
     }
     const clean = sanitizeText(value).replace(/\s+/g, ' ').trim();
@@ -256,10 +273,24 @@ function formatLine(level, scope, message, meta) {
   return full.length > MAX_LINE_CHARS ? `${full.slice(0, MAX_LINE_CHARS - 1)}…` : full;
 }
 
+function ensureBytesTracked(file) {
+  if (currentLogFile !== file) {
+    currentLogFile = file;
+    currentBytes = -1;
+  }
+  if (currentBytes < 0) {
+    try {
+      currentBytes = fs.statSync(file).size;
+    } catch {
+      currentBytes = 0;
+    }
+  }
+}
+
 function rotateIfNeeded(file) {
+  ensureBytesTracked(file);
+  if (currentBytes < MAX_FILE_BYTES) return;
   try {
-    const stat = fs.statSync(file);
-    if (stat.size < MAX_FILE_BYTES) return;
     const prev = prevLogFile();
     try {
       fs.rmSync(prev, { force: true });
@@ -267,6 +298,30 @@ function rotateIfNeeded(file) {
       /* игнорируем */
     }
     fs.renameSync(file, prev);
+    currentBytes = 0;
+  } catch {
+    /* файла ещё нет или недоступен */
+  }
+}
+
+async function rotateIfNeededAsync(file) {
+  if (currentLogFile !== file) {
+    currentLogFile = file;
+    currentBytes = -1;
+  }
+  if (currentBytes < 0) {
+    try {
+      currentBytes = (await fs.promises.stat(file)).size;
+    } catch {
+      currentBytes = 0;
+    }
+  }
+  if (currentBytes < MAX_FILE_BYTES) return;
+  try {
+    const prev = prevLogFile();
+    await fs.promises.rm(prev, { force: true }).catch(() => {});
+    await fs.promises.rename(file, prev);
+    currentBytes = 0;
   } catch {
     /* файла ещё нет или недоступен */
   }
@@ -281,10 +336,14 @@ function flush() {
   const chunk = `${pending.splice(0, pending.length).join('\n')}\n`;
   try {
     const dir = logsDir();
-    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (dirEnsuredPath !== dir) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      dirEnsuredPath = dir;
+    }
     const file = activeLogFile();
     rotateIfNeeded(file);
     fs.appendFileSync(file, chunk, { encoding: 'utf8', mode: 0o600 });
+    currentBytes += Buffer.byteLength(chunk, 'utf8');
   } catch {
     /* журнал никогда не должен ломать основное приложение */
   } finally {
@@ -292,11 +351,33 @@ function flush() {
   }
 }
 
+async function flushAsync() {
+  if (flushing || asyncFlushing || pending.length === 0) return;
+  asyncFlushing = true;
+  const chunk = `${pending.splice(0, pending.length).join('\n')}\n`;
+  try {
+    const dir = logsDir();
+    if (dirEnsuredPath !== dir) {
+      await fs.promises.mkdir(dir, { recursive: true, mode: 0o700 });
+      dirEnsuredPath = dir;
+    }
+    const file = activeLogFile();
+    await rotateIfNeededAsync(file);
+    await fs.promises.appendFile(file, chunk, { encoding: 'utf8', mode: 0o600 });
+    currentBytes += Buffer.byteLength(chunk, 'utf8');
+  } catch {
+    /* журнал никогда не должен ломать основное приложение */
+  } finally {
+    asyncFlushing = false;
+    if (pending.length > 0) scheduleFlush();
+  }
+}
+
 function scheduleFlush() {
-  if (flushTimer) return;
+  if (flushTimer || asyncFlushing) return;
   flushTimer = setTimeout(() => {
     flushTimer = null;
-    flush();
+    flushAsync().catch(() => {});
   }, FLUSH_INTERVAL_MS);
   if (typeof flushTimer.unref === 'function') flushTimer.unref();
 }
@@ -401,6 +482,9 @@ function clear() {
   throttleMap.clear();
   clearTimeout(flushTimer);
   flushTimer = null;
+  dirEnsuredPath = '';
+  currentLogFile = '';
+  currentBytes = -1;
   try {
     fs.rmSync(activeLogFile(), { force: true });
     fs.rmSync(prevLogFile(), { force: true });

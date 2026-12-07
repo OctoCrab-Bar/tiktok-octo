@@ -147,12 +147,31 @@ function inline(raw) {
 }
 
 function splitRow(line) {
-  return line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .split('|')
-    .map((cell) => cell.trim());
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  const cells = [];
+  let cur = '';
+  let inCode = false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '\\' && trimmed[i + 1] === '|') {
+      cur += '|';
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      inCode = !inCode;
+      cur += ch;
+      continue;
+    }
+    if (ch === '|' && !inCode) {
+      cells.push(cur.trim());
+      cur = '';
+      continue;
+    }
+    cur += ch;
+  }
+  cells.push(cur.trim());
+  return cells;
 }
 
 function isTableStart(lines, index) {
@@ -385,6 +404,9 @@ function layout({ title, description, body, headings, active, output }) {
       <nav class="topnav" aria-label="Документация">
         ${navLink('index.html', 'Руководство', active, 'guide')}
         ${navLink('publishing.html', 'Правила публикации', active, 'rules')}
+        <button class="top-copy-btn" id="copyLlmsBtn" type="button" title="Скопировать единый справочник для AI (llms.txt)">
+          <span>Скопировать для AI</span>
+        </button>
         <a class="top-link" href="https://github.com/octomood/tiktok-octo">GitHub</a>
         <a class="top-link" href="https://github.com/octomood/tiktok-octo/releases">Релизы</a>
         <button class="theme-toggle" id="themeToggle" type="button" title="Тема" aria-label="Переключить тему">
@@ -565,6 +587,19 @@ body.octo-frameless .topbar { top: 36px; }
 
 .top-link:hover { background: var(--panel-2); color: var(--fg); text-decoration: none; }
 .top-link.is-active { background: var(--accent-soft); color: var(--accent); }
+
+.top-copy-btn {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel-2);
+  color: var(--fg);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.top-copy-btn:hover { border-color: var(--accent); color: var(--accent); }
 
 .theme-toggle,
 .menu-toggle {
@@ -807,40 +842,7 @@ html[data-theme='light'] .theme-light { display: inline; }
 }
 
 @media (max-width: 560px) {
-  .octo-winbar {
-  position: sticky;
-  top: 0;
-  z-index: 30;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  height: 36px;
-  padding: 0 8px 0 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-  user-select: none;
-  -webkit-app-region: drag;
-}
-.octo-winbar[hidden] { display: none; }
-.octo-winbar-brand { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.octo-winbar-dot { color: var(--accent); font-size: 14px; line-height: 1; }
-.octo-winbar-title { overflow: hidden; color: var(--fg); font-size: 12.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.octo-winbar-controls { display: flex; align-items: center; gap: 2px; padding: 2px; border-radius: 9999px; background: var(--panel-2); -webkit-app-region: no-drag; }
-.octo-winbar-btn { display: grid; place-items: center; width: 28px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted-2); cursor: pointer; transition: background 0.14s ease, color 0.14s ease, border-radius 0.2s ease; }
-.octo-winbar-btn:first-child { border-radius: 24px 6px 6px 24px; }
-.octo-winbar-btn:last-child { border-radius: 6px 24px 24px 6px; }
-.octo-winbar-btn svg { width: 15px; height: 15px; }
-.octo-winbar-btn:hover { background: var(--accent-soft); color: var(--fg); border-radius: 10px; }
-.octo-winbar-btn--close:hover { background: rgba(229, 72, 77, 0.22); color: #ffb4ab; border-radius: 24px; }
-.octo-winbar .ico-restore { display: none; }
-body.is-maximized .octo-winbar .ico-max { display: none; }
-body.is-maximized .octo-winbar .ico-restore { display: inline; }
-body.octo-frameless { box-shadow: inset 0 0 0 1px var(--line); }
-body.octo-frameless.is-maximized { box-shadow: none; }
-body.octo-frameless .topbar { top: 36px; }
-
-.topbar { height: 58px; padding: 0 14px; gap: 10px; }
+  .topbar { height: 58px; padding: 0 14px; gap: 10px; }
   .brand-text > span { display: none; }
   .doc h1 { font-size: 28px; }
   .doc h2 { font-size: 21px; }
@@ -870,6 +872,10 @@ const SCRIPT = `(() => {
   }
 
   const root = document.documentElement;
+  const THEME_VARS = ['--bg', '--panel', '--panel-2', '--fg', '--muted', '--muted-2', '--line', '--accent', '--accent-soft'];
+  const clearInlineTheme = () => {
+    for (const v of THEME_VARS) root.style.removeProperty(v);
+  };
   const applyAppTheme = (theme) => {
     if (!theme || typeof theme !== 'object') return;
     const t = theme.tokens || {};
@@ -886,24 +892,27 @@ const SCRIPT = `(() => {
     if (t.primary) root.style.setProperty('--accent', t.primary);
     if (t.primaryContainer) root.style.setProperty('--accent-soft', t.primaryContainer);
   };
-  if (window.octo && window.octo.theme) {
-    applyAppTheme(window.octo.theme);
-    if (typeof window.octo.onTheme === 'function') window.octo.onTheme(applyAppTheme);
-  }
   const storage = (() => {
     try { return window.localStorage; } catch { return null; }
   })();
-  const saved = storage ? storage.getItem('octo-docs-theme') : null;
-  const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
-  if (saved === 'light' || saved === 'dark') root.dataset.theme = saved;
-  else root.dataset.theme = prefersLight ? 'light' : 'dark';
+  const hasAppTheme = Boolean(window.octo && window.octo.theme);
+  if (hasAppTheme) {
+    applyAppTheme(window.octo.theme);
+    if (typeof window.octo.onTheme === 'function') window.octo.onTheme(applyAppTheme);
+  } else {
+    const saved = storage ? storage.getItem('octo-docs-theme') : null;
+    const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+    if (saved === 'light' || saved === 'dark') root.dataset.theme = saved;
+    else root.dataset.theme = prefersLight ? 'light' : 'dark';
+  }
 
   const toggle = document.getElementById('themeToggle');
   if (toggle) {
     toggle.addEventListener('click', () => {
       const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+      clearInlineTheme();
       root.dataset.theme = next;
-      if (storage) storage.setItem('octo-docs-theme', next);
+      if (!hasAppTheme && storage) storage.setItem('octo-docs-theme', next);
     });
   }
 
@@ -911,6 +920,28 @@ const SCRIPT = `(() => {
   const layout = document.getElementById('layout');
   if (menu && layout) {
     menu.addEventListener('click', () => layout.classList.toggle('nav-open'));
+  }
+
+  const copyLlmsBtn = document.getElementById('copyLlmsBtn');
+  if (copyLlmsBtn) {
+    copyLlmsBtn.addEventListener('click', async () => {
+      try {
+        if (window.octo && typeof window.octo.copyLlms === 'function') {
+          const res = await window.octo.copyLlms();
+          if (!res || !res.ok) throw new Error('copy failed');
+        } else {
+          const res = await fetch('llms.txt');
+          if (!res.ok) throw new Error('not found');
+          const text = await res.text();
+          await navigator.clipboard.writeText(text);
+        }
+        const prev = copyLlmsBtn.textContent;
+        copyLlmsBtn.textContent = 'Скопировано!';
+        setTimeout(() => { copyLlmsBtn.textContent = prev; }, 1600);
+      } catch {
+        if (!window.octo) window.open('llms.txt', '_blank');
+      }
+    });
   }
 
   for (const pre of document.querySelectorAll('.doc pre')) {
@@ -967,6 +998,10 @@ function main() {
   fs.mkdirSync(OUT, { recursive: true });
   for (const page of pages) {
     fs.writeFileSync(path.join(OUT, page.output), page.html);
+  }
+  const llmsSrc = path.join(DOCS, 'llms.txt');
+  if (fs.existsSync(llmsSrc)) {
+    fs.copyFileSync(llmsSrc, path.join(OUT, 'llms.txt'));
   }
   fs.writeFileSync(path.join(OUT, 'style.css'), STYLE);
   fs.writeFileSync(path.join(OUT, 'site.js'), SCRIPT);

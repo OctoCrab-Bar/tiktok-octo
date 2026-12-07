@@ -111,12 +111,13 @@ test('приватность: локальные данные, удаление,
     );
 
     const rows = page.locator('#privacyList .privacy-row');
-    await expect(rows).toHaveCount(7, { timeout: 15000 });
+    await expect(rows).toHaveCount(8, { timeout: 15000 });
     await expect(page.locator('#privacySize')).not.toHaveText('');
 
     const libraryRow = rows.filter({ hasText: 'Библиотека и очередь' });
     await expect(libraryRow).toContainText('Закладок: 1');
     await expect(rows.filter({ hasText: 'Cookies и кэш TikTok' })).toHaveCount(1);
+    await expect(rows.filter({ hasText: 'Кэш элементов TikTok' })).toHaveCount(1);
     // Плагины не удаляются одной кнопкой, остальные разделы — да.
     await expect(rows.filter({ hasText: 'Плагины' }).first().locator('button')).toHaveCount(0);
 
@@ -219,6 +220,11 @@ test('приватность: локальные данные, удаление,
       (value) => Array.isArray(value) && value.length === 0,
       'журнал рекламы удалён',
     );
+
+    await page.evaluate(() => window.octo.cmd('privacyDelete', { id: 'webcache' }));
+    await expect(
+      rows.filter({ hasText: 'Кэш элементов TikTok' }).locator('.panel-value'),
+    ).toHaveText('0 Б');
 
     // Ежедневная копия появилась при запуске — удаляем её из панели.
     await waitForValue(

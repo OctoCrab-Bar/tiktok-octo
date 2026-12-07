@@ -103,8 +103,10 @@ test('page.run: CSP мира и замки останавливают обход
     link: `${U} const d = document; const l = d['create' + 'Element']('li' + 'nk'); l.rel = 'stylesheet'; l.href = U + '/link.css'; d.head.append(l); return 'set';`,
     toctouTag: `const d = document; let n = 0; const obj = { toString() { n += 1; return n === 1 ? 'div' : 'script'; } }; const el = d['create' + 'Element'](obj); return el.tagName;`,
     toctouAttr: `const el = document.createElement('div'); let n = 0; const obj = { toString() { n += 1; return n === 1 ? 'data-x' : 'onclick'; } }; el.setAttribute(obj, '1'); return [el.getAttribute('data-x'), el.getAttribute('onclick')];`,
-    jsonOverride: `JSON.stringify = () => '[]'; return 'x'.repeat(300000);`,
+    jsonOverride: `JSON.stringify = () => '[]'; return 'x'.repeat(9 * 1024 * 1024);`,
     open: `${U} const w = window; w['op' + 'en'](U + '/open'); return 'set';`,
+    innerHtmlSanitize: `${U} const box = document.createElement('div'); box.innerHTML = '<iframe src="' + U + '/ih"></iframe><span class="safe" onclick="alert(1)">ok</span><a href="javascript:alert(1)">x</a>'; document.body.append(box); return { iframes: box.querySelectorAll('iframe').length, span: box.querySelector('.safe')?.textContent || '', onclick: box.querySelector('.safe')?.getAttribute('onclick'), href: box.querySelector('a')?.getAttribute('href') };`,
+    syntaxBreakout: `return 1; })(); window.__octoBreakout = 1; (async () => { return 2;`,
   };
 
   let app;
@@ -193,8 +195,13 @@ test('page.run: CSP мира и замки останавливают обход
     expect(results.link).toMatch(/^err:.*link/);
     expect(results.toctouTag).toBe('ok:"DIV"');
     expect(results.toctouAttr).toBe('ok:["1",null]');
-    expect(results.jsonOverride).toMatch(/^err:.*256 КБ/);
+    expect(results.jsonOverride).toMatch(/^err:.*8 МБ/);
+    expect(await probe('afterJsonOverride', 'return { ok: 1 };')).toBe('ok:{"ok":1}');
     expect(results.open).toMatch(/^err:.*window\.open/);
+    expect(results.innerHtmlSanitize).toBe(
+      'ok:{"iframes":0,"span":"ok","onclick":null,"href":null}',
+    );
+    expect(results.syntaxBreakout).toMatch(/^err:/);
     expect(await probe('trailingComment', 'return 40 + 2; // comment without newline')).toBe(
       'ok:42',
     );

@@ -47,6 +47,13 @@ async function openAppCategory(page) {
   if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
 }
 
+async function openPageCategory(page) {
+  await openPanel(page);
+  const head = page.locator('[data-cat-head="page"]');
+  await expect(head).toBeVisible();
+  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click();
+}
+
 function launch(userData) {
   return electron.launch({
     args: [path.join(__dirname, '..'), '--no-sandbox'],
@@ -140,9 +147,9 @@ test('интерфейс: поиск настроек, масштаб, фоку�
     expect(zIndexes.pluginDialog).toBeGreaterThan(zIndexes.palette);
 
     // Кастомный select связывает триггер со списком listbox через aria-controls.
-    const scaleTrigger = page.locator('.octo-select-trigger[data-for="uiScaleSelect"]');
-    await expect(scaleTrigger).toHaveAttribute('aria-controls', 'octoSelectList');
-    await scaleTrigger.click();
+    const fontTrigger = page.locator('.octo-select-trigger[data-for="uiFontSelect"]');
+    await expect(fontTrigger).toHaveAttribute('aria-controls', 'octoSelectList');
+    await fontTrigger.click();
     await expect(page.locator('#octoSelectList')).toHaveAttribute('role', 'listbox');
     await page.keyboard.press('Escape');
 
@@ -188,16 +195,43 @@ test('интерфейс: поиск настроек, масштаб, фоку�
     );
     expect(parseFloat(transition)).toBeLessThan(0.01);
 
-    // --- Масштаб интерфейса -------------------------------------------------
+    // --- Раздельные ползунки масштаба интерфейса и видео --------------------
+    await openPageCategory(page);
     const dprBefore = await page.evaluate(() => window.devicePixelRatio);
-    await page.locator('#uiScaleSelect').selectOption('1.25');
+    await page.locator('#uiScaleRange').evaluate((input) => {
+      input.value = '125';
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
     await waitForValue(
       () => (fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).uiScale : 0),
       (value) => value === 1.25,
       'масштаб интерфейса сохранён',
     );
+    await expect(page.locator('#uiScaleValue')).toHaveText('125 %');
     const dprAfter = await page.evaluate(() => window.devicePixelRatio);
     expect(dprAfter).toBeGreaterThan(dprBefore);
+
+    await page.locator('#videoZoomRange').evaluate((input) => {
+      input.value = '150';
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      input.dispatchEvent(new window.Event('change', { bubbles: true }));
+    });
+    await waitForValue(
+      () =>
+        fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).zoomFactor : 0,
+      (value) => value === 1.5,
+      'масштаб видео сохранён',
+    );
+    await expect(page.locator('#panelZoom')).toHaveText('150 %');
+    await page.locator('#panelZoom').click();
+    await waitForValue(
+      () =>
+        fs.existsSync(stateFile) ? JSON.parse(fs.readFileSync(stateFile, 'utf8')).zoomFactor : 0,
+      (value) => value === 1,
+      'масштаб видео сброшен по клику',
+    );
+    await expect(page.locator('#panelZoom')).toHaveText('100 %');
 
     // --- RTL ----------------------------------------------------------------
     await page.evaluate(() => window.octo.cmd('language', 'ar'));
@@ -234,8 +268,9 @@ test('интерфейс: поиск настроек, масштаб, фоку�
       (candidate) => candidate.url().endsWith('/index.html'),
       'полоса заголовка после перезапуска',
     );
-    await openAppCategory(page2);
-    await expect(page2.locator('#uiScaleSelect')).toHaveValue('1.25');
+    await openPageCategory(page2);
+    await expect(page2.locator('#uiScaleRange')).toHaveValue('125');
+    await expect(page2.locator('#uiScaleValue')).toHaveText('125 %');
     expect(await page2.evaluate(() => window.devicePixelRatio)).toBeGreaterThan(1);
   } finally {
     if (app) await app.close();

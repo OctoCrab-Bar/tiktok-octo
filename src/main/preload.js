@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 /**
  * Мост в renderer-процесс (полоса заголовка).
@@ -9,23 +9,33 @@ const { contextBridge, ipcRenderer } = require('electron');
  * подключать только `electron` и встроенные модули — поэтому здесь нет
  * require('./shared') и никаких констант из других файлов.
  */
+const initialI18n = ipcRenderer.sendSync('octo:i18n');
+
 contextBridge.exposeInMainWorld('octo', {
   ui: {
     platform: process.platform,
     electron: process.versions.electron,
   },
   /** Словарь текущего языка; renderer переводит им текст и атрибуты DOM. */
-  i18n: ipcRenderer.sendSync('octo:i18n'),
+  i18n: initialI18n,
   onI18n(callback) {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('octo:i18n-changed', listener);
     return () => ipcRenderer.removeListener('octo:i18n-changed', listener);
   },
   theme: ipcRenderer.sendSync('octo:theme'),
+  getAtmosphere() {
+    return ipcRenderer.sendSync('octo:atmosphere');
+  },
   themePalettes: ipcRenderer.sendSync('octo:theme-palettes'),
   rainbowPresets: ipcRenderer.sendSync('octo:rainbow-presets'),
   uiComponents: ipcRenderer.sendSync('octo:ui-components'),
   uiCustom: ipcRenderer.sendSync('octo:ui-custom'),
+  onAtmosphere(callback) {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('octo:atmosphere', listener);
+    return () => ipcRenderer.removeListener('octo:atmosphere', listener);
+  },
   onUiCustom(callback) {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('octo:ui-custom-changed', listener);
@@ -80,6 +90,11 @@ contextBridge.exposeInMainWorld('octo', {
   ready() {
     ipcRenderer.send('octo:ready');
   },
+  aiAgent: {
+    action(action, payload) {
+      return ipcRenderer.invoke('octo:ai', action, payload);
+    },
+  },
   log(level, scope, message, meta) {
     ipcRenderer.send('octo:log', { level, scope, message, meta });
   },
@@ -87,7 +102,7 @@ contextBridge.exposeInMainWorld('octo', {
 
 contextBridge.exposeInMainWorld('octoPlugins', {
   platform: process.platform,
-  i18n: ipcRenderer.sendSync('octo:i18n'),
+  i18n: initialI18n,
   onI18n(callback) {
     const listener = (_event, payload) => callback(payload);
     ipcRenderer.on('octo:i18n-changed', listener);
@@ -100,6 +115,20 @@ contextBridge.exposeInMainWorld('octoPlugins', {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('octo:plugins-state', listener);
     return () => ipcRenderer.removeListener('octo:plugins-state', listener);
+  },
+  onLog(callback) {
+    const listener = (_event, payload) => callback(payload);
+    ipcRenderer.on('octo:plugin-log', listener);
+    return () => ipcRenderer.removeListener('octo:plugin-log', listener);
+  },
+  getFilePath(file) {
+    try {
+      return webUtils && typeof webUtils.getPathForFile === 'function'
+        ? webUtils.getPathForFile(file)
+        : '';
+    } catch {
+      return '';
+    }
   },
   ready() {
     return ipcRenderer.invoke('octo:plugins', 'ready');

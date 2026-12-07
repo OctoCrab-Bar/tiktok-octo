@@ -15,7 +15,7 @@ const { isKnownPermission } = require('./permissions');
 
 const ID_RE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 const VERSION_RE =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const SETTING_KEY_RE = /^[a-z][a-z0-9_]{0,47}$/;
 const HOST_RE =
   /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/;
@@ -266,17 +266,22 @@ const SECOND_LEVEL_DOMAINS = new Set([
 ]);
 const SAFE_FILE_RE = /^[A-Za-z0-9._/-]+$/;
 const SAFE_URL_RE = /^https:\/\/[^\s]+$/i;
+const GITHUB_REPO_RE = /^[a-zA-Z0-9._-]{1,64}\/[a-zA-Z0-9._-]{1,100}$/;
+const LOCAL_ID_RE = /^[a-zA-Z0-9._-]{1,48}$/;
 const ICON_RE = /\.(?:png|jpe?g|webp|svg)$/i;
 const COLOR_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const SETTING_TYPES = [
   'boolean',
   'string',
   'number',
+  'range',
   'select',
   'color',
   'textarea',
+  'tags',
   'secret',
   'action',
+  'section',
 ];
 
 function isPlainObject(value) {
@@ -314,7 +319,12 @@ function comparePrerelease(left, right) {
 
     const aNumeric = /^\d+$/.test(a);
     const bNumeric = /^\d+$/.test(b);
-    if (aNumeric && bNumeric) return Number(a) < Number(b) ? -1 : 1;
+    if (aNumeric && bNumeric) {
+      const aBig = BigInt(a);
+      const bBig = BigInt(b);
+      if (aBig === bBig) continue;
+      return aBig < bBig ? -1 : 1;
+    }
     if (aNumeric) return -1;
     if (bNumeric) return 1;
     return a < b ? -1 : 1;
@@ -376,6 +386,20 @@ function normalizeAuthor(value) {
   return { name, url: normalizeUrl(value.url) };
 }
 
+function normalizeTagsList(value, maxItems = 100) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of value) {
+    const text = typeof raw === 'string' ? raw.trim().slice(0, 120) : '';
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    out.push(text);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 function normalizeSetting(raw, index, errors) {
   if (!isPlainObject(raw)) {
     errors.push(`settings[${index}]: ожидается объект`);
@@ -391,7 +415,7 @@ function normalizeSetting(raw, index, errors) {
   const type = SETTING_TYPES.includes(raw.type) ? raw.type : '';
   if (!type) {
     errors.push(
-      `settings[${index}].type: boolean, string, number, select, color, textarea, secret или action`,
+      `settings[${index}].type: boolean, string, number, range, select, color, textarea, tags, secret, action или section`,
     );
     return null;
   }
@@ -406,6 +430,28 @@ function normalizeSetting(raw, index, errors) {
   const placeholder = normalizeString(raw.placeholder, { max: 80 });
   const setting = { key, type, title, description };
   if (placeholder) setting.placeholder = placeholder;
+
+  if (
+    isPlainObject(raw.showIf) &&
+    typeof raw.showIf.key === 'string' &&
+    SETTING_KEY_RE.test(raw.showIf.key)
+  ) {
+    const cond = { key: raw.showIf.key };
+    if (
+      raw.showIf.equals !== undefined &&
+      ['boolean', 'string', 'number'].includes(typeof raw.showIf.equals)
+    ) {
+      cond.equals = raw.showIf.equals;
+    } else if (
+      raw.showIf.notEquals !== undefined &&
+      ['boolean', 'string', 'number'].includes(typeof raw.showIf.notEquals)
+    ) {
+      cond.notEquals = raw.showIf.notEquals;
+    }
+    if ('equals' in cond || 'notEquals' in cond) {
+      setting.showIf = cond;
+    }
+  }
 
   if (type === 'boolean') {
     setting.default = raw.default === true;
@@ -422,15 +468,24 @@ function normalizeSetting(raw, index, errors) {
     // Значение секрета хранится отдельно через safeStorage и никогда не пишется в settings.
     setting.default = '';
     setting.maxLength = Math.min(4096, Math.max(1, Number(raw.maxLength) || 1000));
-  } else if (type === 'action') {
-    setting.buttonLabel = normalizeString(raw.buttonLabel, { max: 48 }) || title;
+  } else if (type === 'action' || type === 'section') {
+    if (type === 'action') {
+      setting.buttonLabel = normalizeString(raw.buttonLabel, { max: 48 }) || title;
+    }
     setting.default = null;
-  } else if (type === 'number') {
+  } else if (type === 'tags') {
+    setting.maxItems = Math.min(200, Math.max(1, Math.round(Number(raw.maxItems) || 100)));
+    setting.default = normalizeTagsList(raw.default, setting.maxItems);
+  } else if (type === 'number' || type === 'range') {
     const min = Number.isFinite(Number(raw.min)) ? Number(raw.min) : 0;
     const max = Number.isFinite(Number(raw.max)) ? Number(raw.max) : 100;
     setting.min = min;
     setting.max = Math.max(min, max);
     setting.step = Math.max(0.001, Number(raw.step) || 1);
+    if (type === 'range') {
+      const unit = normalizeString(raw.unit, { max: 16 });
+      if (unit) setting.unit = unit;
+    }
     const fallback = Number.isFinite(Number(raw.default)) ? Number(raw.default) : min;
     setting.default = Math.min(setting.max, Math.max(setting.min, fallback));
   } else {
@@ -515,8 +570,8 @@ function isAllowedNetworkHost(rawHost, { allowDevHosts = false } = {}) {
 
   if (isWildcard) {
     if (labels.length < 2) return false;
+    if (PUBLIC_SUFFIX_2L.has(base)) return false;
     if (labels.length === 2) {
-      if (PUBLIC_SUFFIX_2L.has(base)) return false;
       if (labels[1].length === 2 && SECOND_LEVEL_DOMAINS.has(labels[0])) return false;
     }
     return true;
@@ -524,6 +579,153 @@ function isAllowedNetworkHost(rawHost, { allowDevHosts = false } = {}) {
 
   if (labels.length < 2) return false;
   return true;
+}
+
+function normalizeUpdateSpec(raw, { allowDevHosts = false } = {}, errors = []) {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().slice(0, 500);
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      errors.push('update: нужен корректный https-адрес');
+      return null;
+    }
+    const local = allowDevHosts && parsed.protocol === 'http:' && isDevOnlyHost(parsed.hostname);
+    if (
+      (parsed.protocol !== 'https:' && !local) ||
+      !isAllowedNetworkHost(parsed.hostname, { allowDevHosts })
+    ) {
+      errors.push('update: разрешён только публичный https-адрес');
+      return null;
+    }
+    return { type: 'url', url: parsed.href };
+  }
+  if (!isPlainObject(raw)) {
+    errors.push('update: ожидается объект или https-адрес');
+    return null;
+  }
+  if (typeof raw.github === 'string' && raw.github.trim()) {
+    const repo = raw.github.trim();
+    if (!GITHUB_REPO_RE.test(repo)) {
+      errors.push('update.github: нужен формат owner/repo');
+      return null;
+    }
+    const assetPattern = normalizeString(raw.assetPattern, { max: 80 });
+    return {
+      type: 'github',
+      github: repo,
+      ...(assetPattern ? { assetPattern } : {}),
+      prerelease: raw.prerelease === true,
+    };
+  }
+  if (typeof raw.url === 'string' && raw.url.trim()) {
+    const trimmed = raw.url.trim().slice(0, 500);
+    let parsed;
+    try {
+      parsed = new URL(trimmed);
+    } catch {
+      errors.push('update.url: нужен корректный https-адрес');
+      return null;
+    }
+    const local = allowDevHosts && parsed.protocol === 'http:' && isDevOnlyHost(parsed.hostname);
+    if (
+      (parsed.protocol !== 'https:' && !local) ||
+      !isAllowedNetworkHost(parsed.hostname, { allowDevHosts })
+    ) {
+      errors.push('update.url: разрешён только публичный https-адрес');
+      return null;
+    }
+    return { type: 'url', url: parsed.href };
+  }
+  errors.push('update: укажите github ("owner/repo") или url ("https://...")');
+  return null;
+}
+
+function normalizeContentScripts(raw, permissions, errors, warnings) {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    errors.push('contentScripts: ожидается массив');
+    return [];
+  }
+  const out = [];
+  const seenIds = new Set();
+  for (let index = 0; index < raw.slice(0, 10).length; index += 1) {
+    const item = raw[index];
+    if (!isPlainObject(item)) {
+      errors.push(`contentScripts[${index}]: ожидается объект`);
+      continue;
+    }
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `cs-${index + 1}`;
+    if (!LOCAL_ID_RE.test(id)) {
+      errors.push(`contentScripts[${index}].id: некорректный id`);
+      continue;
+    }
+    if (seenIds.has(id)) {
+      errors.push(`contentScripts[${index}].id: id «${id}» повторяется`);
+      continue;
+    }
+    seenIds.add(id);
+
+    let file = '';
+    if (item.file !== undefined && item.file !== '') {
+      if (
+        typeof item.file !== 'string' ||
+        !item.file.endsWith('.js') ||
+        !isSafeRelativePath(item.file)
+      ) {
+        errors.push(`contentScripts[${index}].file: нужен относительный путь к .js`);
+        continue;
+      }
+      file = item.file;
+    }
+
+    const css = [];
+    if (item.css !== undefined) {
+      const list = Array.isArray(item.css) ? item.css : [item.css];
+      for (const cssPath of list.slice(0, 8)) {
+        if (
+          typeof cssPath !== 'string' ||
+          !cssPath.endsWith('.css') ||
+          !isSafeRelativePath(cssPath)
+        ) {
+          errors.push(`contentScripts[${index}].css: нужен относительный путь к .css`);
+          continue;
+        }
+        if (!css.includes(cssPath)) css.push(cssPath);
+      }
+    }
+
+    if (!file && !css.length) {
+      errors.push(`contentScripts[${index}]: укажите file (.js) или css (.css)`);
+      continue;
+    }
+
+    const target = ['page', 'chat', 'both'].includes(item.target) ? item.target : 'page';
+    const matches = Array.isArray(item.matches)
+      ? item.matches
+          .filter((m) => typeof m === 'string' && m.trim() && m.trim().length <= 200)
+          .map((m) => m.trim())
+          .slice(0, 10)
+      : ['*'];
+
+    if (file && !permissions.includes('page:script')) {
+      warnings.push(`contentScripts[${index}]: для file нужен page:script в permissions`);
+    }
+    if (css.length && !permissions.includes('page:css')) {
+      warnings.push(`contentScripts[${index}]: для css нужен page:css в permissions`);
+    }
+
+    out.push({
+      id,
+      file,
+      css,
+      matches: matches.length ? matches : ['*'],
+      target,
+    });
+  }
+  return out;
 }
 
 /**
@@ -567,8 +769,8 @@ function validateManifest(raw, options = {}) {
   const license = normalizeString(raw.license, { max: 64 }) || 'UNLICENSED';
 
   const main = typeof raw.main === 'string' && raw.main.trim() ? raw.main.trim() : 'index.js';
-  if (!main.endsWith('.js') || !isSafeRelativePath(main) || !main.includes('.')) {
-    errors.push('main: относительный путь к .js внутри пакета');
+  if (!/\.(?:m?js)$/.test(main) || !isSafeRelativePath(main) || !main.includes('.')) {
+    errors.push('main: относительный путь к .js или .mjs внутри пакета');
   } else if (path.posix.normalize(main) !== main) {
     errors.push('main: путь должен быть нормализован (без ./ и ..)');
   }
@@ -662,10 +864,11 @@ function validateManifest(raw, options = {}) {
 
   const settings = [];
   if (raw.settings !== undefined) {
+    const maxSettings = LIMITS.maxSettings || 64;
     if (!Array.isArray(raw.settings)) {
       errors.push('settings: ожидается массив');
-    } else if (raw.settings.length > 20) {
-      errors.push('settings: не больше 20 настроек');
+    } else if (raw.settings.length > maxSettings) {
+      errors.push(`settings: не больше ${maxSettings} настроек`);
     } else {
       const keys = new Set();
       raw.settings.forEach((item, index) => {
@@ -692,6 +895,8 @@ function validateManifest(raw, options = {}) {
         .filter((item) => typeof item === 'string' && /^[a-z0-9-]{1,24}$/.test(item))
         .slice(0, 5)
     : [];
+  const update = normalizeUpdateSpec(raw.update, { allowDevHosts }, errors);
+  const contentScripts = normalizeContentScripts(raw.contentScripts, permissions, errors, warnings);
 
   if (errors.length) {
     return { ok: false, manifest: null, errors, warnings };
@@ -718,6 +923,8 @@ function validateManifest(raw, options = {}) {
       cosmetic,
       module: cosmetic ? false : isModule,
       settings,
+      contentScripts,
+      update,
       changelog,
       categories,
     },
@@ -730,8 +937,10 @@ function validateManifest(raw, options = {}) {
 function settingsDefaults(manifest) {
   const values = {};
   for (const setting of manifest.settings || []) {
-    if (setting.type === 'secret' || setting.type === 'action') continue;
-    values[setting.key] = setting.default;
+    if (setting.type === 'secret' || setting.type === 'action' || setting.type === 'section') {
+      continue;
+    }
+    values[setting.key] = Array.isArray(setting.default) ? [...setting.default] : setting.default;
   }
   return values;
 }
@@ -749,10 +958,15 @@ function normalizeSettingValue(setting, value) {
     const raw = typeof value === 'string' ? value.trim() : '';
     return COLOR_RE.test(raw) ? raw.toLowerCase() : setting.default;
   }
-  if (setting.type === 'number') {
+  if (setting.type === 'number' || setting.type === 'range') {
     const number = Number(value);
     if (!Number.isFinite(number)) return setting.default;
     return Math.min(setting.max, Math.max(setting.min, number));
+  }
+  if (setting.type === 'tags') {
+    return Array.isArray(value)
+      ? normalizeTagsList(value, setting.maxItems || 100)
+      : [...(setting.default || [])];
   }
   if (setting.type === 'select') {
     return setting.options.some((option) => option.value === value) ? value : setting.default;
@@ -766,7 +980,14 @@ function applySettings(manifest, saved) {
   const byKey = new Map((manifest.settings || []).map((setting) => [setting.key, setting]));
   for (const [key, value] of Object.entries(saved)) {
     const setting = byKey.get(key);
-    if (!setting || setting.type === 'secret' || setting.type === 'action') continue;
+    if (
+      !setting ||
+      setting.type === 'secret' ||
+      setting.type === 'action' ||
+      setting.type === 'section'
+    ) {
+      continue;
+    }
     values[key] = normalizeSettingValue(setting, value);
   }
   return values;

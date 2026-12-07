@@ -194,6 +194,45 @@ test('экономный режим на батарее и сторож памя
       (value) => value === false,
       'проверка памяти выключена',
     );
+
+    // Режим для слабых ПК переключает data-low-spec, снижает лимит памяти и сохраняется в state.
+    await expect(page.locator('#rowLowSpec')).toHaveAttribute('aria-checked', 'false');
+    await page.locator('#rowLowSpec').click();
+    await waitForValue(
+      () => readJson(stateFile).lowSpecMode,
+      (value) => value === true,
+      'режим для слабых ПК включён',
+    );
+    await expect(page.locator('#rowLowSpec')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('html')).toHaveAttribute('data-low-spec', 'true');
+
+    const computedLimit = await app.evaluate(({ app: electronApp }) => {
+      const mod = process.mainModule.require(`${electronApp.getAppPath()}/src/main/resilience`);
+      const prevEnv = process.env.OCTO_MEMORY_LIMIT_MB;
+      delete process.env.OCTO_MEMORY_LIMIT_MB;
+      try {
+        return {
+          withLowSpec: mod.memoryLimitMb(),
+          withEnvOverride: (() => {
+            process.env.OCTO_MEMORY_LIMIT_MB = prevEnv;
+            return mod.memoryLimitMb();
+          })(),
+        };
+      } finally {
+        if (prevEnv !== undefined) process.env.OCTO_MEMORY_LIMIT_MB = prevEnv;
+      }
+    });
+    expect(computedLimit.withLowSpec).toBeGreaterThanOrEqual(700);
+    expect(computedLimit.withLowSpec).toBeLessThanOrEqual(1200);
+    expect(computedLimit.withEnvOverride).toBe(1);
+
+    await page.locator('#rowLowSpec').click();
+    await waitForValue(
+      () => readJson(stateFile).lowSpecMode,
+      (value) => value === false,
+      'режим для слабых ПК выключен',
+    );
+    await expect(page.locator('html')).toHaveAttribute('data-low-spec', 'false');
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

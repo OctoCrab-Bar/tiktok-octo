@@ -50,6 +50,7 @@
       : null;
 
   let rainbowActive = false;
+  let lowSpecActive = document.documentElement?.dataset.lowSpec === 'true';
   let rainbowCfg = { hueFrom: 0, hueTo: 360, speed: 1 };
   let hueTimer = null;
   let lastHue = '';
@@ -87,7 +88,7 @@
   function paintHue() {
     const root = document.documentElement;
     if (!root) return;
-    const hue = computeHue(Boolean(motionQuery && motionQuery.matches));
+    const hue = computeHue(Boolean(motionQuery && motionQuery.matches) || lowSpecActive);
     if (hue === lastHue) return;
     lastHue = hue;
     root.style.setProperty('--octo-hue', hue);
@@ -106,7 +107,7 @@
     }
     paintHue();
     if (document.visibilityState === 'hidden') return;
-    if (motionQuery && motionQuery.matches) return;
+    if (lowSpecActive || (motionQuery && motionQuery.matches)) return;
     hueTimer = setInterval(paintHue, stepMsForSpeed());
   }
 
@@ -133,12 +134,15 @@
     }
 
     rainbowActive = rainbow;
+    if ('lowSpec' in payload) {
+      lowSpecActive = Boolean(payload.lowSpec);
+    }
     if (payload.rainbowConfig && typeof payload.rainbowConfig === 'object') {
       rainbowCfg = payload.rainbowConfig;
     }
     const rainbowKey = rainbow
-      ? `1:${Number(rainbowCfg.hueFrom) || 0}:${rainbowCfg.hueTo === undefined ? 360 : Number(rainbowCfg.hueTo)}:${Number(rainbowCfg.speed) || 1}`
-      : '0';
+      ? `1:${lowSpecActive ? 1 : 0}:${Number(rainbowCfg.hueFrom) || 0}:${rainbowCfg.hueTo === undefined ? 360 : Number(rainbowCfg.hueTo)}:${Number(rainbowCfg.speed) || 1}`
+      : `0:${lowSpecActive ? 1 : 0}`;
     if (rainbowKey !== lastRainbowKey) {
       lastRainbowKey = rainbowKey;
       syncHueLoop();

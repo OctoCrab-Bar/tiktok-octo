@@ -28,15 +28,10 @@ function localizeRich(rich) {
   if (next.summary && typeof next.summary === 'object') {
     next.summary = {
       ...next.summary,
-      title: typeof next.summary.title === 'string' ? t(next.summary.title) : next.summary.title,
       subtitle:
         typeof next.summary.subtitle === 'string'
           ? t(next.summary.subtitle)
           : next.summary.subtitle,
-      description:
-        typeof next.summary.description === 'string'
-          ? t(next.summary.description)
-          : next.summary.description,
     };
   }
   if (Array.isArray(next.badges)) {

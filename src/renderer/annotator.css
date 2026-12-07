@@ -7,7 +7,7 @@ body.annotator {
   margin: 0;
   background: var(--md-surface-dim, #13101c);
   color: var(--fg, #ddd2e0);
-  font-family: var(--ui-font, 'Inter', system-ui, sans-serif);
+  font-family: var(--ui-font, 'Onest', 'Inter', system-ui, sans-serif);
 }
 
 .annotator-bar {
@@ -17,14 +17,13 @@ body.annotator {
   justify-content: space-between;
   gap: 10px;
   padding: 10px 16px;
-  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 55%, transparent);
   background: var(--md-surface-container-low, #211d30);
 }
 
 .annotator-title {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 /* Плавающая панель инструментов MD3 Expressive */
@@ -33,7 +32,7 @@ body.annotator {
   flex-wrap: wrap;
   gap: 2px;
   padding: 3px;
-  border-radius: 20px;
+  border-radius: var(--md-shape-full, 9999px);
   background: var(--md-surface-container, #2b263d);
 }
 
@@ -52,7 +51,7 @@ body.annotator {
   background: transparent;
   color: var(--md-on-surface-variant, #b8aec8);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition:
@@ -111,13 +110,13 @@ body.annotator {
 }
 
 .annotator-tool.is-on {
-  border-radius: 24px;
+  border-radius: 10px;
   background: var(--md-primary, #8c84a9);
   color: var(--md-on-primary, #171422);
 }
 
 .annotator-tool.is-on:hover {
-  border-radius: 24px;
+  border-radius: 10px;
   background: color-mix(in srgb, var(--md-primary, #8c84a9) 88%, var(--md-tertiary, #ddd2e0));
   color: var(--md-on-primary, #171422);
 }

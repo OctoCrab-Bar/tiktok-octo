@@ -7,7 +7,9 @@ const {
   compareVersions,
   isSafeRelativePath,
 } = require('../src/main/plugins/manifest');
+const { LIMITS } = require('../src/main/plugins/constants');
 const { createZip } = require('../src/main/plugins/zip');
+const { hasBlockedExtension } = require('../src/main/plugins/files-bridge');
 const {
   sha256,
   signPayload,
@@ -94,10 +96,30 @@ function readTree(root, prefix = '', files = new Map(), state = { total: 0 }) {
       continue;
     }
     if (!entry.isFile()) continue;
+    if (
+      relative === '__data' ||
+      relative.startsWith('__data/') ||
+      path.posix.basename(relative).startsWith('__octo_')
+    ) {
+      throw new Error(`Зарезервированный путь запрещён: ${relative}`);
+    }
+    const ext = path.extname(relative).toLowerCase();
+    if (ext !== '.js' && ext !== '.mjs' && ext !== '.cjs' && hasBlockedExtension(relative)) {
+      throw new Error(`Запрещённый тип файла в пакете: ${relative}`);
+    }
 
+    const stat = fs.statSync(absolute);
+    if (stat.size > LIMITS.fileBytes) {
+      throw new Error(`Файл ${relative} больше ${Math.round(LIMITS.fileBytes / 1024 / 1024)} МБ`);
+    }
+    state.total += stat.size;
+    if (state.total > LIMITS.unpackedBytes) {
+      throw new Error(`Плагин больше ${Math.round(LIMITS.unpackedBytes / 1024 / 1024)} МБ`);
+    }
+    if (files.size >= LIMITS.files) {
+      throw new Error(`В плагине больше ${LIMITS.files} файлов`);
+    }
     const data = fs.readFileSync(absolute);
-    state.total += data.length;
-    if (state.total > 24 * 1024 * 1024) throw new Error('Плагин больше 24 МБ');
     files.set(relative, data);
   }
   return files;
@@ -181,9 +203,31 @@ function main() {
     console.error(`Нет точки входа «${manifest.main}»`);
     process.exit(1);
   }
-  if (files.get(manifest.main).length > 2 * 1024 * 1024) {
-    console.error('Точка входа больше 2 МБ');
+  if (files.get(manifest.main).length > LIMITS.mainBytes) {
+    console.error(`Точка входа больше ${Math.round(LIMITS.mainBytes / 1024 / 1024)} МБ`);
     process.exit(1);
+  }
+  if (manifest.icon && !files.has(manifest.icon)) {
+    console.error(`Иконка «${manifest.icon}» не найдена в пакете`);
+    process.exit(1);
+  }
+  for (const shot of manifest.screenshots || []) {
+    if (!/^https:\/\//i.test(shot) && !files.has(shot)) {
+      console.error(`Скриншот «${shot}» не найден в пакете`);
+      process.exit(1);
+    }
+  }
+  for (const cs of manifest.contentScripts || []) {
+    if (cs.file && !files.has(cs.file)) {
+      console.error(`Скрипт contentScripts «${cs.file}» не найден в пакете`);
+      process.exit(1);
+    }
+    for (const cssFile of cs.css || []) {
+      if (!files.has(cssFile)) {
+        console.error(`CSS contentScripts «${cssFile}» не найден в пакете`);
+        process.exit(1);
+      }
+    }
   }
 
   const keySource = args.key || process.env.OCTO_PLUGIN_SIGNING_KEY || '';

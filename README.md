@@ -60,61 +60,65 @@ The repository also includes packaging manifests for manual Linux builds:
 
 ### Material Design 3 Expressive & Appearance
 
-|                                              |                                                                                                                                                                                                                                                                                     |
-| :------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **🎨&nbsp; MD3 Expressive UI**               | Frameless windows and child dialogs, tonal pill containers, grouped rounded cards, spring motion physics, expressive sliders, custom dropdowns (`md3-select`), wavy progress indicators and an MD3 context menu.                                                                    |
-| **🧭&nbsp; Custom sidebar**                  | Collapsible left app navigation rail with search and unread message badge; automatically collapses into a compact rail below 1100 px window width and hides TikTok's duplicate navigation rail.                                                                                     |
-| **🌈&nbsp; 20 palettes &amp; custom colors** | **Octo Lavender** by default, 19 curated MD3 schemes, a **custom color picker** (primary, secondary, tertiary, surface and text with auto-harmony), **New theme on every launch**, Dark and **System** theme (including light mode when the OS is light) and true-black **AMOLED**. |
-| **🧪&nbsp; Iridescent color shift**          | Experimental smooth color-shift mode across the interface with configurable hue bounds and speed in **Settings → Experimental**.                                                                                                                                                    |
-| **🧩&nbsp; Component customizer**            | Per-component customization in **Settings → Appearance → Components**: add custom buttons to the top bar (for commands, links or plugins), toggle built-in items, pick elements by click or from a list and override labels, icons, colors, fonts, sizes, radius and opacity.       |
-| **✨&nbsp; Material 3 on tiktok.com**        | Feed, tabs, buttons, search, cards, comments, chat, login screens, TikTok Studio, Business Suite, subframes and Shadow DOM match your chosen MD3 palette. Switch back to stock TikTok anytime in **Settings → Tweaks**.                                                             |
-| **🔤&nbsp; Shell &amp; site fonts**          | **Google Sans Medium** by default in the shell, with presets, any system font by name, or your own `.ttf` / `.otf` / `.woff` / `.woff2` file; `Inter` is applied cleanly across site text without touching SVG icons.                                                               |
-| **💬&nbsp; Comments side panel**             | The video page's "You may like" column stays out of the way: the comment icon opens it, and a second click or <kbd>Esc</kbd> hides it again. Can be toggled in **Tweaks**.                                                                                                          |
-| **🏅&nbsp; Community badges**                | Animated MD3 vector badges next to usernames in profiles, feeds, comments and chat. Clicking a badge opens a role/description card; synced from [badges.json](src/main/badges.json) and toggleable in **Tweaks**.                                                                   |
-| **🗓️&nbsp; Publish date in feed**            | Shows each video's publish time next to the author's username in the feed (with exact date and time on hover) without extra network requests; toggleable in **Settings → Tweaks**.                                                                                                  |
-| **♿&nbsp; Accessibility**                   | Focus rings on every control, focus containment in dialogs and the command palette, `prefers-reduced-motion`, ARIA roles and an RTL Arabic layout.                                                                                                                                  |
+|                                              |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| :------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **🎨&nbsp; MD3 Expressive UI**               | Frameless windows and child dialogs, tonal pill containers, grouped rounded cards, spring motion physics, expressive sliders, custom dropdowns (`md3-select`), wavy progress indicators and an MD3 context menu.                                                                                                                                                                                                                                                                                                                        |
+| **🧭&nbsp; Custom sidebar**                  | Collapsible left app navigation rail with search and unread message badge; automatically collapses into a compact rail below 1100 px window width and hides TikTok's duplicate navigation rail.                                                                                                                                                                                                                                                                                                                                         |
+| **🌈&nbsp; 20 palettes &amp; custom colors** | **Octo Lavender** by default, 19 curated MD3 schemes, a **custom color picker** (primary, secondary, tertiary, surface and text with auto-harmony), **New theme on every launch**, Dark and **System** theme (including light mode when the OS is light) and true-black **AMOLED**.                                                                                                                                                                                                                                                     |
+| **🧪&nbsp; Iridescent color shift**          | Experimental smooth color-shift mode across the interface with configurable hue bounds and speed in **Settings → Experimental**.                                                                                                                                                                                                                                                                                                                                                                                                        |
+| **🌸&nbsp; Octi AI Agent**                   | Experimental assistant powered by your own API key from any provider (OpenAI, OpenRouter, Gemini, Claude, DeepSeek, Groq, Mistral, xAI, Ollama or custom URL) in **Settings → Experimental**: mood-reactive mascot, likes, favorites, follows, comments, client &amp; player control, per-component UI customization, search, video downloads, chat actions, bundle authoring &amp; `.zip`/`.octoplugin` export, standalone-window UI plugin authoring and runtime verification/repair (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>A</kbd>). |
+| **🧩&nbsp; Component customizer**            | Full component studio in **Settings → Appearance → Components** (4 tabs: Topbar, Element, Style, Presets): custom buttons, dividers, badges, accent colors, drag-and-drop reordering and layout presets for the top bar; element picking by click or "Modified only" filter; gradients, glass blur, shadows/glow, border styles, padding, text case, hover effects, 60 searchable icons, interactive state preview, Undo/Redo, style copy/paste & batch apply, and JSON pack export/import.                                             |
+| **✨&nbsp; Material 3 on tiktok.com**        | Feed, tabs, buttons, search, cards, comments, chat, login screens, TikTok Studio, Business Suite, subframes and Shadow DOM match your chosen MD3 palette. Switch back to stock TikTok anytime in **Settings → Tweaks**.                                                                                                                                                                                                                                                                                                                 |
+| **🔤&nbsp; Shell &amp; site fonts**          | **Google Sans Medium** by default in the shell, with presets, any system font by name, or your own `.ttf` / `.otf` / `.woff` / `.woff2` file; `Inter` is applied cleanly across site text without touching SVG icons.                                                                                                                                                                                                                                                                                                                   |
+| **💬&nbsp; Comments side panel**             | The video page's "You may like" column stays out of the way: the comment icon opens it, and a second click or <kbd>Esc</kbd> hides it again. Can be toggled in **Tweaks**.                                                                                                                                                                                                                                                                                                                                                              |
+| **🏅&nbsp; Community badges**                | Animated MD3 vector badges and custom image badges next to usernames in profiles, feeds, comments and chat. Clicking a badge opens a role/description card; synced from [badges.json](src/main/badges.json) and toggleable in **Tweaks**.                                                                                                                                                                                                                                                                                               |
+| **🗓️&nbsp; Publish date in feed**            | Shows each video's publish time next to the author's username in the feed (with exact date and time on hover) without extra network requests; toggleable in **Settings → Tweaks**.                                                                                                                                                                                                                                                                                                                                                      |
+| **🙈&nbsp; Numbers-free mode**               | Hides like, comment, share, view and follower counters across feeds, search and creator profiles; toggleable in **Settings → Tweaks** or via `Ctrl+K`.                                                                                                                                                                                                                                                                                                                                                                                  |
+| **♿&nbsp; Accessibility**                   | Focus rings on every control, focus containment in dialogs and the command palette, `prefers-reduced-motion`, ARIA roles and an RTL Arabic layout.                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ### Shell, Player & Viewing
 
-|                                               |                                                                                                                                                                                                                                                                  |
-| :-------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **🪟&nbsp; 52 px tonal title bar**            | Back / forward / reload / home, live page pill with unread count, quick playback &amp; tool groups, Settings pill and window controls. Dragging and double-click to maximise come for free.                                                                      |
-| **🔐&nbsp; Real login &amp; profiles**        | Persistent `persist:octo-tiktok` session on disk plus isolated **Account profiles** — create and switch between accounts without restarting. Google, Apple, Facebook, X, VK, Kakao and LINE OAuth windows open on top of the app.                                |
-| **🔎&nbsp; Find &amp; command palette**       | <kbd>Ctrl</kbd>+<kbd>F</kbd> opens a compact tonal bar with a `1/3` counter (the page shifts down instead of being covered); <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the command palette.                                                                             |
-| **🎬&nbsp; PiP &amp; Floating player**        | Built-in always-on-top mini player (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) with auto-advance, scrub bar and adaptive sizing, plus support for TikTok's native **Floating player** (Document PiP) in a separate window that keeps playing when minimized. |
-| **📌&nbsp; Always on top, tray &amp; launch** | Keep the feed above your work (survives restarts), hide or close to tray, start minimized and launch on system startup.                                                                                                                                          |
-| **🔇&nbsp; Sound &amp; equalizer**            | Instant mute with a click, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> or media keys, 0–200 % volume slider for `<video>` and `<audio>`, audio output picker, speech/music equalizer and mono mode for one earbud.                                             |
-| **⏯️&nbsp; Frame step &amp; A–B loop**        | Step frame-by-frame while paused (<kbd>,</kbd> / <kbd>.</kbd> or panel buttons), loop an A–B segment and keep playback speed locked between videos.                                                                                                              |
-| **🖼️&nbsp; Picture &amp; captions**           | Brightness, contrast, warm tone, sharpness and fit/fill. Captions toggle via the site's own button, while size, background and outline update without touching account settings.                                                                                 |
-| **🎞️&nbsp; Video quality**                    | Real stream resolution and bitrate plus HEVC support. On Linux, experimental VA-API hardware decoding in **Player** enables H.265 HD after a restart on supported GPUs.                                                                                          |
-| **⏱️&nbsp; Sleep, focus &amp; ambient**       | Sleep timer (15/30/60 min, end of video or N videos with fade-out), idle auto-pause + `powerSaveBlocker`, **Focus mode** (15/25/50/90 min + breaks) and distraction-free **Ambient** mode on a second monitor.                                                   |
-| **🚫&nbsp; Filters &amp; ad skip**            | Content filters by words, hashtags and authors, plus optional **ad skipping** in the feed and PiP with a counter in **Settings → Viewing → Ads** (disabled by default).                                                                                          |
-| **🔳&nbsp; QR &amp; bar-only remote**         | Local offline QR code for the current video, plus **Bar only** mode — a compact remote without showing the page (title, play/pause, volume, PiP).                                                                                                                |
-| **⌨️&nbsp; Keyboard, menu &amp; zoom**        | Player shortcuts (`J`/`L`, `K`/`Space`, `0–9`, `S`, `?`), arrow/wheel switching in fullscreen, remappable shortcut profiles, context menu with spellcheck, browser-grade page zoom (50–300 %) and independent UI scale (80–150 %).                               |
+|                                               |                                                                                                                                                                                                                                                                                                                |
+| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **🪟&nbsp; 52 px tonal title bar**            | Back / forward / reload / home, live page pill with unread count, quick playback &amp; tool groups, Settings pill and window controls. Dragging and double-click to maximise come for free.                                                                                                                    |
+| **🔐&nbsp; Real login &amp; profiles**        | Persistent `persist:octo-tiktok` session on disk plus isolated **Account profiles** — create and switch between accounts without restarting. Google, Apple, Facebook, X, VK, Kakao and LINE OAuth windows open on top of the app.                                                                              |
+| **🔎&nbsp; Find &amp; unified omnibox**       | <kbd>Ctrl</kbd>+<kbd>F</kbd> opens a compact tonal bar with a `1/3` counter (the page shifts down instead of being covered); <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the omnibox across commands, open tabs, watch history, bookmarks, creator notes, `@profiles` and TikTok search (`Shift+Enter` opens in a tab). |
+| **🗂️&nbsp; Mini-tabs ("Keep feed alive")**    | Creator profiles, search and TikTok Studio opened from the feed (plus middle-click, <kbd>Ctrl</kbd>+click and "Open in tab") open in lightweight tabs while keeping the feed at the exact same video and scroll position; toggle in **Settings → Page → Keep feed alive**.                                     |
+| **🎬&nbsp; PiP &amp; Floating player**        | Built-in always-on-top mini player (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) with auto-advance, scrub bar and adaptive sizing, plus support for TikTok's native **Floating player** (Document PiP) in a separate window that keeps playing when minimized.                                               |
+| **📌&nbsp; Always on top, tray &amp; launch** | Keep the feed above your work (survives restarts), hide or close to tray, start minimized and launch on system startup.                                                                                                                                                                                        |
+| **🔇&nbsp; Sound &amp; equalizer**            | Instant mute with a click, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> or media keys, 0–200 % volume slider for `<video>` and `<audio>`, audio output picker, speech/music equalizer, volume normalization (compressor) and mono mode for one earbud.                                                        |
+| **⏯️&nbsp; Frame step &amp; A–B loop**        | Step frame-by-frame while paused (<kbd>,</kbd> / <kbd>.</kbd> or panel buttons), loop an A–B segment and keep playback speed locked between videos.                                                                                                                                                            |
+| **🖼️&nbsp; Picture &amp; captions**           | Brightness, contrast, warm tone, sharpness and fit/fill. Captions toggle via the site's own button, while size, background and outline update without touching account settings.                                                                                                                               |
+| **🎞️&nbsp; Video quality**                    | Real stream resolution and bitrate plus HEVC support. On Linux, experimental VA-API hardware decoding in **Player** enables H.265 HD after a restart on supported GPUs.                                                                                                                                        |
+| **⏱️&nbsp; Sleep, focus &amp; ambient**       | Sleep timer (15/30/60 min, end of video or N videos with fade-out), idle auto-pause + `powerSaveBlocker`, **Focus mode** (15/25/50/90 min + breaks) and distraction-free **Ambient** mode on a second monitor.                                                                                                 |
+| **🚫&nbsp; Filters &amp; ad skip**            | Content filters by words, hashtags, authors, post types (**LIVE streams**, **photo carousels**) and video duration thresholds (shorter/longer than selected limits), plus optional **ad skipping** in the feed and PiP with a counter in **Settings → Viewing → Ads** (disabled by default).                   |
+| **🔳&nbsp; QR &amp; bar-only remote**         | Local offline QR code for the current video, plus **Bar only** mode — a compact remote without showing the page (title, play/pause, volume, PiP).                                                                                                                                                              |
+| **⌨️&nbsp; Keyboard, menu &amp; zoom**        | Player shortcuts (`J`/`L`, `K`/`Space`, `0–9`, `S`, `?`), arrow/wheel switching in fullscreen, remappable shortcut profiles, context menu with spellcheck and separate zoom sliders in **Settings → Page → Zoom**: interface scale (75–175 %) and video/page zoom (50–300 %).                                  |
 
 ### Chat, Library & Media
 
-|                                           |                                                                                                                                                                                                                  |
-| :---------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **💬&nbsp; Side chat**                    | "Messages" opens on the left and squeezes the feed by default: drag to resize (width is remembered) while the video keeps playing. Double-click opens the full messages page.                                    |
-| **🙂&nbsp; Chat images &amp; replies**    | Send your PNG/JPG/WebP/GIF files up to 8 MB into an open TikTok chat (including Business Suite) as photos — transparent backgrounds read like stickers. Insert saved **Quick replies** from the command palette. |
-| **🔔&nbsp; Notifications**                | Native notification when the unread count in the page title grows; clicking opens "Messages". Includes "Do not disturb" schedule and "quiet while window is active".                                             |
-| **📚&nbsp; Library, history &amp; notes** | Bookmarks with timecode and note, watch-later queue, searchable **Watch history**, local **Creator notes &amp; tags**, and Markdown/JSON export.                                                                 |
-| **📊&nbsp; Statistics &amp; archive**     | Local daily/weekly watch time, video count and top authors (never sent anywhere), plus a one-file **My archive** ZIP with bookmarks, stats, settings and images.                                                 |
-| **⬇️&nbsp; Downloads &amp; audio**        | Save via dialog or `{author}-{date}-{title}` template with per-author folders. Queue manager tracks progress, concurrency limit and pause, and can extract audio tracks via system `ffmpeg`.                     |
-| **✂️&nbsp; Snapshots &amp; annotator**    | Quick snapshot (<kbd>S</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) saves a PNG to Pictures and clipboard; a separate command opens the MD3 annotator (arrow, rectangle, blur).                       |
-| **🎞️&nbsp; Local GIF export**             | Export 3–10 s clips (5–15 fps, 320–640 px) to GIF completely offline without uploading anything.                                                                                                                 |
+|                                           |                                                                                                                                                                                                                                                                           |
+| :---------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **💬&nbsp; Side chat**                    | "Messages" opens on the left and squeezes the feed by default: drag to resize (width is remembered) while the video keeps playing. Double-click opens the full messages page.                                                                                             |
+| **🙂&nbsp; Chat images &amp; replies**    | Send your PNG/JPG/WebP/GIF files up to 8 MB into an open TikTok chat (including Business Suite) as photos — transparent backgrounds read like stickers. Insert saved **Quick replies** from the command palette or via `/slash` commands right in the chat input.         |
+| **🔔&nbsp; Notifications**                | Native notification when the unread count in the page title grows; clicking opens "Messages". Includes "Do not disturb" schedule and "quiet while window is active".                                                                                                      |
+| **📚&nbsp; Library, history &amp; notes** | Bookmarks with timecode, colored **tags** and note (with quick-jump markers right on the progress bar), built-in **offline player** for downloaded videos, watch-later queue, searchable **Watch history**, local **Creator notes &amp; tags**, and Markdown/JSON export. |
+| **📊&nbsp; Statistics &amp; archive**     | Local daily/weekly watch time, video count and top authors (never sent anywhere), plus a one-file **My archive** ZIP with export and **merge-mode import** (bookmarks, notes, history, stats, settings and images).                                                       |
+| **⬇️&nbsp; Downloads &amp; audio**        | Save via dialog or `{author}-{date}-{title}` template with per-author folders. Queue manager tracks progress, concurrency limit and pause, and can extract audio tracks via system `ffmpeg`.                                                                              |
+| **✂️&nbsp; Snapshots &amp; annotator**    | Quick snapshot (<kbd>S</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>) saves a PNG to Pictures and clipboard; a separate command opens the MD3 annotator (arrow, rectangle, blur).                                                                                |
+| **🎞️&nbsp; Local GIF export**             | Export 3–10 s clips (5–15 fps, 320–640 px) to GIF completely offline without uploading anything.                                                                                                                                                                          |
 
 ### Plugins, Network & Privacy
 
-|                                       |                                                                                                                                                                                                                                                                                          |
-| :------------------------------------ | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **🧩&nbsp; Sandboxed plugins**        | Modal **Plugins** manager (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>): local `.octoplugin` installs, live per-permission toggles for all 20 permissions, logs and rollback. SDK with types/mock, ES modules and hot reload. [t.me/octo_plugins](https://t.me/octo_plugins).          |
-| **🧪&nbsp; Custom page code**         | Optional isolated page CSS and JS (off by default with a warning and quick kill switch).                                                                                                                                                                                                 |
-| **🌐&nbsp; Region, proxy &amp; DPI**  | 230 countries and territories with search (`Accept-Language`, `navigator.language`, timezone, geolocation, TikTok feed region), SOCKS5/HTTP proxy + local VPN proxy discovery, connection latency test and experimental **DPI bypass** (DNS-over-HTTPS + TLS ClientHello SNI splitting). |
-| **🗣️&nbsp; Language**                 | 12 UI languages (including RTL Arabic) and 22 TikTok site languages via documented `default_lang` cookie, `Accept-Language` and `navigator.language`.                                                                                                                                    |
-| **💾&nbsp; Backups &amp; resilience** | JSON settings export/import (no cookies/chats/passwords), 8 daily auto-backups, atomic state writes, backoff retries, high-memory page reload, renderer crash recovery, safe mode, battery saver and self-updater.                                                                       |
-| **🛡️&nbsp; Privacy**                  | One-time camera/microphone permission prompt, clear breakdown of local storage with per-item deletion, sanitized diagnostics and detailed event logs (without cookies, tokens, chat contents or passwords), license list and an honest "not affiliated with TikTok" notice.              |
+|                                       |                                                                                                                                                                                                                                                                                                                                 |
+| :------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **🧩&nbsp; Sandboxed plugins**        | Modal **Plugins** manager (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>): **Plugin Library** category (1-button GitHub install & update), local `.octoplugin` installs, live per-permission toggles for all 20 permissions, logs, rollback and [t.me/octo_plugins](https://t.me/octo_plugins).                                 |
+| **🧪&nbsp; Custom page code**         | Optional isolated page CSS and JS (off by default with a warning and quick kill switch).                                                                                                                                                                                                                                        |
+| **🌐&nbsp; Region, proxy &amp; DPI**  | 230 countries and territories with search (`Accept-Language`, `navigator.language`, timezone, geolocation, TikTok feed region), SOCKS5/HTTP proxy + local VPN proxy discovery, connection latency test and experimental **DPI bypass** (DNS-over-HTTPS + TLS ClientHello SNI splitting).                                        |
+| **🗣️&nbsp; Language**                 | 12 UI languages (including RTL Arabic) and 22 TikTok site languages via documented `default_lang` cookie, `Accept-Language` and `navigator.language`.                                                                                                                                                                           |
+| **💾&nbsp; Backups &amp; resilience** | JSON settings export/import (no cookies/chats/passwords), 8 daily auto-backups, atomic state writes, backoff retries, high-memory page reload, renderer crash recovery, safe mode, battery saver, **low-spec PC mode** and self-updater.                                                                                        |
+| **⚡&nbsp; TikTok Web asset cache**   | Persistent disk cache for static UI assets (JS, CSS, fonts, icons, emojis, static JSON) with background revalidation and early page reveal on `dom-ready` (toggleable under **App → Interface & resources**).                                                                                                                   |
+| **🛡️&nbsp; Privacy**                  | One-time camera/microphone permission prompt, clear breakdown of local storage with per-item deletion (including TikTok assets cache without signing out), sanitized diagnostics and detailed event logs (without cookies, tokens, chat contents or passwords), license list and an honest "not affiliated with TikTok" notice. |
 
 ### Settings & Find
 
@@ -149,8 +153,9 @@ language or proxy location differs, and can route the session through a proxy
 you provide.
 
 On first launch an MD3 **setup wizard** opens: pick the interface language, flip
-the “Use a proxy” switch or enable the experimental DPI bypass. You can skip it
-and reopen it later from the Region section or the command palette.
+the “Use a proxy” switch, enable the experimental DPI bypass, or choose
+**DNS (DoH) for bypass**. You can skip it and reopen it later from the Region
+section or the command palette.
 
 - Presets: 230 countries and territories worldwide (with instant search in the
   dropdown and continent submenus in the tray, plus “View → Region” on macOS).
@@ -174,11 +179,18 @@ and reopen it later from the Region section or the command palette.
   the choice persists across restarts. It helps only when a domain is blocked
   by name: if TikTok is unreachable by IP or restricted for your region, you need
   a proxy or VPN.
+- **DNS (DoH) for bypass** (under **Experimental** and in the first-launch
+  wizard) — choose a DoH resolver
+  inside the local TLS-fragmenting tunnel: `dns.malw.link (SNI proxy)`, its
+  `Cloudflare Gateway` mirror, `Comss.one DNS`, `AdGuard DNS`, `Quad9 DNS`,
+  `Google DNS (8.8.8.8)`, `Cloudflare DNS (1.1.1.1)`, or a custom HTTPS DoH
+  address. Off by default: `dns.malw.link` routes `www.tiktok.com` through a
+  third-party SNI proxy; enabling any preset disables your custom proxy.
 - **Check external IP** and **Connection test** run through the active session
   and proxy/DPI mode, showing latency and the IP/country TikTok sees.
-- **Reset site data** removes TikTok cookies, cache and storage after a
+- **Reset site data** removes TikTok cookies, HTTP/asset cache and storage after a
   confirmation. You will have to sign in again, and the site re-detects the
-  region from the current IP.
+  region from the current IP. To clear only cached static assets without signing out, delete **TikTok assets cache** under **Privacy**.
 - **The preset alone does not change your IP.** Without a proxy or a system-wide
   VPN, the site still sees your real address; the app bundles no proxy list and
   no VPN.
@@ -220,6 +232,12 @@ window's session, so sign-in, theme and conversations are already there.
   to 420 px.
 - **Dock** — the "Chat squeezes the feed" switch; turning it off brings back the
   behaviour where the panel floats over the feed.
+- **Custom chat interface** — by default the side chat renders in a native MD3
+  Expressive UI powered by the hidden TikTok web engine, featuring search,
+  Unread/Streaks filters, inline sticker & quick-reply (`/`) drawers, and
+  clickable video cards. Toggle **«Custom chat interface»** in **Settings →
+  Chat & window** (or click the globe button in the chat header) at any time
+  to switch back to TikTok's standard web chat.
 - **Double-click** on «Messages» (or a second click in a row) opens the regular
   messages page in the whole window.
 - **Close the panel** with the speech-bubble button in the title bar,
@@ -230,61 +248,101 @@ window's session, so sign-in, theme and conversations are already there.
   conversation to other TikTok pages open in the main window, external links go
   to the system browser.
 - **Emoji** — known TikTok codes (46 English codes and Russian
-  `[Глаза-сердечки]` → 😍) are always replaced with ordinary Unicode emoji in
-  page text, including messages, reply previews and the side chat, regardless
-  of the MD3 skin. These are approximations, not TikTok artwork; unknown codes
-  and input fields are left intact.
+  `[Глаза-сердечки]` → 😍) are automatically replaced across pages, including
+  messages, reply previews, and the side chat. When the site's official emoji
+  cache (`tt_official_emoji_catalog_v1`) is present, real TikTok emoji artwork
+  is rendered; otherwise (and on load errors) Unicode approximations are used.
+  Unknown codes and input fields are left intact.
 
 ### Chat images & stickers
 
-TikTok's web client does not let you add your own image to its sticker set, so
-the app sends it through the site's own upload path: it puts the file into the
-chat's file input and clicks Send when the button appears. For the recipient it
-is a regular photo, not a native TikTok sticker.
+TikTok's web client does not let you add custom images to its native sticker
+panel without a private API, so custom stickers are still sent through the
+site's own upload path as a regular photo/GIF — to the recipient it arrives as
+an image attachment rather than a native TikTok sticker.
 
-- **Images menu** — the smiley button in the title bar (or View → Images in
-  chat on macOS). It opens on its own and scrolls through as many images as you
-  have.
-- **Add images** — the «+» in the images menu or the command palette. PNG, JPG,
-  WebP and GIF up to 8 MB (transparent square PNGs around 256–512 px look best).
-  Files live in the profile's `stickers/` directory; the menu can open the
-  folder or delete an image together with its file.
+- **Menu** — click the smiley button in the title bar or open View → Images in
+  chat.
+- **Packs, favorites, recent & search** — «All», «Recent», «Favorites», and
+  imported pack tabs; a search field appears once you have 6 or more stickers.
+  You can import an entire folder as a pack right from the sticker panel, the
+  View menu, or the command palette.
+- **Save incoming stickers** — right-click any image or incoming sticker in
+  chat → «Add to stickers». Content-based deduplication avoids duplicates;
+  files live in the profile's `stickers/` directory.
+- **Incoming sticker display** — enables the client-side display flag
+  (`web_dm_sticker_msg_display`) and falls back to rendering sticker media in
+  place of «message type isn't supported» placeholders whenever the server
+  already included the image URL in message data.
 - **Send** — open a conversation at `tiktok.com/messages` or in the side chat
-  panel, then click an image in the menu or the command palette. The message
+  panel, then click a sticker in the menu or the command palette. The message
   composer is located in every frame (including Business Suite) and open or
   closed shadow root, and the attachment button is clicked with a trusted input
   event.
-- **TikTok stickers** — the **«TikTok stickers»** button in the images menu
-  opens the site's native sticker panel. Real TikTok stickers do not depend on
-  regional availability of photos in direct messages; your own PNGs cannot be
-  added to that panel without a private API.
+- **Native `BytedIM` sticker probe** — the command palette (`Ctrl+K`) offers
+  read-only **«TikTok stickers diagnostics»** (summarizes sticker messages
+  already loaded in session memory without chats or tokens) and **«Test sending
+  TikTok sticker»**, which asks for explicit confirmation before testing
+  whether the server accepts forwarding one existing sticker via `BytedIM`.
+
+### Chat streaks (flames)
+
+- **Server-verified only** — passively (read-only) observes streak updates
+  already delivered to your open web chat session and caches them in
+  `streaks.json` to show colored flame badges across TikTok's 5 day-milestone
+  levels (yellow → orange → red → pink → purple for 3 / 10 / 30 / 100 / 200+
+  days) in the conversation list and chat header. There is no fake local day counter: if TikTok's server does not send
+  streak data to a web session, no badge is shown.
+- **Limitations** — restoring an expired streak and Streak Pets are only
+  available in the TikTok mobile app. To inspect what data the server actually
+  exposes to your web session, run **«Chat streaks diagnostics»** from the
+  command palette (copies an anonymized report without UIDs or text to the
+  clipboard).
 
 ## Plugins
 
-Plugins are small JavaScript packages (CommonJS or ES modules with `module: true`)
-that live in a sandboxed hidden window. They can add palette commands,
-dynamically updatable panel rows (`ui.updatePanelRow`), top-bar buttons
-(`ui.toolbar`), sandboxed HTML windows (`ui.window`), settings (`color`,
-`textarea`, `secret`, `action`) with `settings.set()`, 8 MB storage
-(`getAll`/`setMany`), packaged assets (`octo.assets`), interactive dialogs
-(`ui.confirm`, `ui.prompt`, `ui.pick`), full playback &amp; picture controls
-(up to 200% volume, equalizer, A–B loop, PiP), streaming downloads with HTTP
-status/MIME verification and `Referer`, page media-stream observation
-(`page:network`) and session requests (`page:session`), bidirectional page
-messaging (`octoBridge`), library, creator notes, watch history, frame capture,
-named page CSS, and isolated page scripts — while keeping `sandbox: true`,
-`contextIsolation: true`, no Node/filesystem access, and isolation of site
-cookies/storage. Navigation is limited to TikTok pages and needs the
-`navigation` permission.
+Plugins are small JavaScript packages (CommonJS or `.js`/`.mjs` ES modules with
+`module: true`) running in an isolated hidden window with support for local
+**WebAssembly**, **Web Workers** (`blob:`), and local HTTP `Range` streaming
+(`octo.files.url`). They can add palette commands, live panel rows
+(`ui.updatePanelRow`), top-bar buttons and live status widgets (`ui.toolbar`,
+`ui.statusWidget`), sandboxed HTML windows plus docked sidebars and popovers
+(`ui.window`, `ui.sidebar`, `ui.popover` — including transparent/always-on-top
+windows, runtime `update()`, built-in `__octo_ui.css`, and expanded `octoPanel`
+APIs), rich settings (`boolean`, `string`, `textarea`, `number`, `range`,
+`select`, `color`, `tags`, `secret`, `action`, `section`, and conditional `showIf`),
+up to **32 MB** storage (`getAll`/`setMany`), packaged assets (`octo.assets`),
+timers (`octo.alarms`), mini-tab control (`octo.tabs` and
+`target: 'active' | 'feed' | 'chat' | { tabId }`), stats (`octo.stats.get`),
+`Ctrl+K` omnibox providers (`octo.omnibox`), inter-plugin services and event bus (`octo.services`, `octo.bus`),
+chat `/slash` commands, chat state, and DM streaks (`octo.chat`, `octo.streaks`),
+built-in package localization (`locales/*.json` and `octo.i18n.t`), plugin deep
+links (`tiktok-octo://plugin/...` and `octo.onDeepLink`), loopback `127.0.0.1`
+HTTP receiver for OAuth/OBS (`octo.net.listenLocal`), video seek-bar markers
+(`playback.setMarkers`), interactive
+dialogs (`ui.confirm`, `ui.prompt`, `ui.pick`), playback controls (up to 200%
+volume, equalizer, normalize, mono, picture, A–B loop, PiP), silent batch
+downloads up to **2 GB** (`downloads.downloadBatch`, `pickDirectory`, `exists`,
+`subdir`, `conflictAction`, `silent: true`), streaming network requests and
+WebSockets (`octo.net.stream`, `octo.net.ws.connect`), declarative `contentScripts`
+(across feed, mini-tabs, and SPA transitions) and `page.runFile()`, bidirectional
+page/chat RPC (`octoBridge` / `octo.page.handle/invoke`), media-stream observation
+(`page:network`), session requests (`page:session`), multimodal & streaming Octi AI
+(`octo.ai.complete({ image })` / `octo.ai.stream()`), live app state events
+(`octo.app.onStateChange`), subdirectory dev hot-reload, runtime permission
+prompts (`octo.permissions`), and universal auto-updates (`manifest.update`:
+GitHub Releases or HTTPS JSON feed, plus `octo.updates`) — while preserving
+`sandbox: true`, `contextIsolation: true`, no Node/filesystem access, and site
+cookie/storage isolation.
 
-The **Plugins** manager (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) opens as
-an MD3 Expressive overlay with local `.octoplugin` installs, live switches for
-all 20 permissions with a reset-to-manifest button, logs, DevTools for dev
-plugins and rollback. The "All plugins" tab links to the Telegram channel
-[t.me/octo_plugins](https://t.me/octo_plugins): download a package there and
-install it with **Install from file**. The puzzle button in the title bar opens
-a quick popover of enabled plugins and runs their actions without opening
-Settings.
+The **Plugins** manager (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) opens in
+MD3 Expressive style with three tabs — **Installed**, **Plugin Library**, and
+**Settings**: install from `.octoplugin` (including Drag & Drop), **Install by
+URL / GitHub** (`owner/repo` or direct link), smart background auto-updates
+(silent when permissions and hosts don't expand), built-in **Developer Mode**
+(local dev folders, template generator, `.octoplugin` packer, DevTools for any
+plugin/panel, live filterable logs, and «Copy API for AI» / `llms.txt`), plus
+live switches and reset for all permissions.
 
 Before installation the app validates the manifest and ZIP and shows a short
 confirmation dialog with the requested permissions, network hosts and plugin
@@ -338,35 +396,37 @@ browser without changing the system handler, use the `tiktok-octo://` scheme.
 
 ## Shortcuts
 
-| Keys                                                                                                 | Action                                                 |
-| :--------------------------------------------------------------------------------------------------- | :----------------------------------------------------- |
-| <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>                                            | Back / forward                                         |
-| <kbd>Alt</kbd>+<kbd>Home</kbd>                                                                       | Home                                                   |
-| <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                                         | Find in page                                           |
-| <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd> | Next / previous match                                  |
-| <kbd>Esc</kbd>                                                                                       | Close overlay, find, chat, leave PiP, leave fullscreen |
-| <kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>F5</kbd>                                                         | Reload                                                 |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>                                                        | Reload, bypassing cache                                |
-| <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd>           | Zoom in / out / reset                                  |
-| <kbd>Ctrl</kbd>+<kbd>K</kbd>                                                                         | Command palette                                        |
-| <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                         | Settings                                               |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>                                                        | Side chat                                              |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                        | Mute / unmute                                          |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                                                        | Picture-in-picture                                     |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> / <kbd>→</kbd>                                         | Previous / next video                                  |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>                                                        | Screenshot (global, remappable)                        |
-| <kbd>J</kbd> / <kbd>L</kbd>                                                                          | Seek 10 seconds back / forward                         |
-| <kbd>K</kbd> / <kbd>Space</kbd>                                                                      | Pause / resume                                         |
-| <kbd>,</kbd> / <kbd>.</kbd>                                                                          | Step one frame back / forward (while paused)           |
-| <kbd>0</kbd>–<kbd>9</kbd>                                                                            | Jump to 0–90 % of the video                            |
-| <kbd>S</kbd> / <kbd>?</kbd>                                                                          | Screenshot (in feed) / keyboard hint                   |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>                                                        | Open the current page in your browser                  |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                                                        | Always on top                                          |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                        | Plugin manager                                         |
-| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>                                                        | DevTools                                               |
-| <kbd>Ctrl</kbd>+<kbd>Q</kbd> (on macOS <kbd>Cmd</kbd>+<kbd>W</kbd> closes window)                    | Quit application                                       |
-| <kbd>F11</kbd>                                                                                       | Fullscreen                                             |
-| Media keys                                                                                           | Play / pause, stop (mute), next / previous video       |
+| Keys                                                                                                            | Action                                                 |
+| :-------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------- |
+| <kbd>Alt</kbd>+<kbd>←</kbd> / <kbd>Alt</kbd>+<kbd>→</kbd>                                                       | Back / forward                                         |
+| <kbd>Alt</kbd>+<kbd>Home</kbd>                                                                                  | Home                                                   |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd>                                                                                    | Find in page                                           |
+| <kbd>Enter</kbd> / <kbd>Shift</kbd>+<kbd>Enter</kbd>, <kbd>F3</kbd> / <kbd>Shift</kbd>+<kbd>F3</kbd>            | Next / previous match                                  |
+| <kbd>Esc</kbd>                                                                                                  | Close overlay, find, chat, leave PiP, leave fullscreen |
+| <kbd>Ctrl</kbd>+<kbd>R</kbd> / <kbd>F5</kbd>                                                                    | Reload                                                 |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>                                                                   | Reload, bypassing cache                                |
+| <kbd>Ctrl</kbd>+<kbd>=</kbd> / <kbd>Ctrl</kbd>+<kbd>-</kbd> / <kbd>Ctrl</kbd>+<kbd>0</kbd>                      | Zoom in / out / reset                                  |
+| <kbd>Ctrl</kbd>+<kbd>K</kbd>                                                                                    | Unified omnibox / command palette                      |
+| <kbd>Ctrl</kbd>+<kbd>W</kbd> / <kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd> | Close tab / next / previous tab                        |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>                                    | Settings                                               |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>                                                                   | Side chat                                              |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd>                                                                   | Mute / unmute                                          |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>                                                                   | Picture-in-picture                                     |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>←</kbd> / <kbd>→</kbd>                                                    | Previous / next video                                  |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>                                                                   | Screenshot (global, remappable)                        |
+| <kbd>J</kbd> / <kbd>L</kbd>                                                                                     | Seek 10 seconds back / forward                         |
+| <kbd>K</kbd> / <kbd>Space</kbd>                                                                                 | Pause / resume                                         |
+| <kbd>,</kbd> / <kbd>.</kbd>                                                                                     | Step one frame back / forward (while paused)           |
+| <kbd>0</kbd>–<kbd>9</kbd>                                                                                       | Jump to 0–90 % of the video                            |
+| <kbd>S</kbd> / <kbd>?</kbd>                                                                                     | Screenshot (in feed) / keyboard hint                   |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd>                                                                   | Open the current page in your browser                  |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>                                                                   | Always on top                                          |
+| <kbd>F9</kbd>                                                                                                   | Hide / show top bar                                    |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>                                                                   | Plugin manager                                         |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>                                                                   | DevTools                                               |
+| <kbd>Ctrl</kbd>+<kbd>Q</kbd> (on macOS <kbd>Cmd</kbd>+<kbd>W</kbd> closes window)                               | Quit application                                       |
+| <kbd>F11</kbd>                                                                                                  | Fullscreen                                             |
+| Media keys                                                                                                      | Play / pause, stop (mute), next / previous video       |
 
 On macOS use <kbd>Cmd</kbd> instead of <kbd>Ctrl</kbd>. Everything except
 <kbd>Esc</kbd>, media keys and the keyboard feed can be remapped in **Keys**:
@@ -582,7 +642,7 @@ Small things that took actual work:
 
 ### Player, video & media
 
-- **Volume above 100 %**, the equalizer and mono go through Web Audio. They work
+- **Volume above 100 %**, the equalizer, volume normalization and mono go through Web Audio. They work
   for videos the site plays from its own origin (`blob:`) or with CORS enabled.
   When a video comes straight from another domain, the app keeps the normal
   volume and says so — otherwise Chromium would output silence.
@@ -634,11 +694,16 @@ Small things that took actual work:
 - **Auto-update** works only for packaged builds published through GitHub
   Releases (disabled automatically in Flatpak). On launch the app checks for a
   new release and offers to update; after consent the download runs in the
-  background, then the app asks to restart.
-- **Plugins are JavaScript and static assets** distributed through the Telegram
-  channel [t.me/octo_plugins](https://t.me/octo_plugins) with no built-in
-  catalog or background updates. Each plugin runs in a sandbox without Node or
-  filesystem access, and every permission (including `page:script` and
+  background, then the app asks to restart. Under **Settings → Application →
+  Update channel**, you can switch to **Dev (test builds)** to receive early
+  pre-release builds from the `dev` branch.
+- **Plugins are JavaScript and static assets** distributed through the built-in
+  **Plugin Library** on GitHub (1-button install & update with SHA-256 checks and
+  permission prompts) or as `.octoplugin` files (e.g. from
+  [t.me/octo_plugins](https://t.me/octo_plugins)). Each plugin runs in a sandbox without Node or
+  unrestricted disk access (the optional `files` permission grants only an
+  isolated per-plugin folder up to 512 MB inside the profile plus explicit
+  import/export dialogs), and every permission (including `page:script` and
   `network`) can be toggled on or off anytime in the plugin card. A plugin with
   `page:script` shares the DOM with the site, can read visible page content and
   send it over `network` if enabled — install only plugins you trust.

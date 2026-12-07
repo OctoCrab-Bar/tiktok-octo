@@ -1,7 +1,14 @@
 'use strict';
 
 const { session } = require('electron');
-const { PARTITION, CHROME_UA, isTikTokUrl, isAuthHost, isOAuthPopupUrl } = require('./shared');
+const {
+  PARTITION,
+  CHROME_UA,
+  parseUrl,
+  isTikTokUrl,
+  isAuthHost,
+  isOAuthPopupUrl,
+} = require('./shared');
 const downloads = require('./downloads');
 const pageNetwork = require('./plugins/page-network');
 const { applyRefererMarker } = require('./plugins/media-guard');
@@ -9,6 +16,7 @@ const region = require('./region');
 const { findAppLanguage } = require('./language-catalog');
 const { readState, writeState } = require('./store');
 const profileRoute = require('./profile-route');
+const webCache = require('./web-cache');
 const logger = require('./logger');
 
 /**
@@ -119,15 +127,12 @@ function applySpellChecker(ses) {
 
 function isTikTokInfraUrl(rawUrl) {
   if (!rawUrl) return false;
-  try {
-    const parsed = new URL(rawUrl);
-    if (!/^(?:https?|wss?):$/i.test(parsed.protocol)) return false;
-    return /(?:^|\.)(?:(?:tiktok|tiktokv|byteoversea|ttwstatic|tiktokcdn(?:-us|-eu)?|bytedapm|ibytedtos)\.com|tiktok(?:w|v)\.(?:us|eu)|tiktok\.in)$/i.test(
-      parsed.hostname,
-    );
-  } catch {
-    return false;
-  }
+  const parsed = parseUrl(rawUrl);
+  if (!parsed) return false;
+  if (!/^(?:https?|wss?):$/i.test(parsed.protocol)) return false;
+  return /(?:^|\.)(?:(?:tiktok|tiktokv|byteoversea|ttwstatic|tiktokcdn(?:-us|-eu)?|bytedapm|ibytedtos)\.com|tiktok(?:w|v)\.(?:us|eu)|tiktok\.in)$/i.test(
+    parsed.hostname,
+  );
 }
 
 function permissionAllowed(permission, origin) {
@@ -170,7 +175,12 @@ function deleteHeaderInsensitive(headers, targetLower) {
 }
 
 function setHeader(headers, name, value) {
-  deleteHeaderInsensitive(headers, name.toLowerCase());
+  const targetLower = name.toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() === targetLower && key !== name) {
+      delete headers[key];
+    }
+  }
   headers[name] = value;
 }
 
@@ -258,9 +268,11 @@ function installSessionHeaders(ses) {
         url: logger.sanitizeUrl(url),
       });
     }
-    const isTikTok = isTikTokUrl(url);
-    const isOAuth = !isTikTok && isOAuthPopupUrl(url);
-    const isInfra = !isTikTok && !isOAuth && isTikTokInfraUrl(url);
+    const parsedUrl = parseUrl(url);
+    const urlOrParsed = parsedUrl || url;
+    const isTikTok = isTikTokUrl(urlOrParsed);
+    const isOAuth = !isTikTok && isOAuthPopupUrl(urlOrParsed);
+    const isInfra = !isTikTok && !isOAuth && isTikTokInfraUrl(urlOrParsed);
     if (isTikTok) {
       region.applyRequestHeaders(details);
     }
@@ -280,10 +292,11 @@ function installSessionHeaders(ses) {
         setHeader(details.requestHeaders, 'Pragma', 'no-cache');
       }
     }
+    webCache.noteRequest(details);
     callback({ requestHeaders: details.requestHeaders });
   });
 
-  ses.webRequest.onHeadersReceived({ urls: ['https://*/*'] }, (details, callback) => {
+  ses.webRequest.onHeadersReceived(filter, (details, callback) => {
     const code = Number(details.statusCode) || 0;
     if (
       details.responseHeaders &&
@@ -294,6 +307,10 @@ function installSessionHeaders(ses) {
       deleteHeaderInsensitive(details.responseHeaders, 'expires');
       setHeader(details.responseHeaders, 'Cache-Control', ['no-store, no-cache, must-revalidate']);
       setHeader(details.responseHeaders, 'Pragma', ['no-cache']);
+      callback({ responseHeaders: details.responseHeaders });
+      return;
+    }
+    if (webCache.applyResponseHeaders(details)) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
@@ -336,6 +353,7 @@ function installNetworkDiagnostics(ses) {
   });
 
   ses.webRequest.onCompleted(filter, (details) => {
+    webCache.noteCompleted(details);
     pageNetwork.recordCompleted(ses, details);
     const code = Number(details.statusCode) || 0;
     const setCookieCount = headerValuesCount(details.responseHeaders, 'set-cookie');
@@ -415,6 +433,7 @@ function installNetworkDiagnostics(ses) {
   });
 
   ses.webRequest.onErrorOccurred(filter, (details) => {
+    webCache.finishRequest(details.id);
     if (details.error === 'net::ERR_ABORTED') return;
     const isFrame = details.resourceType === 'mainFrame' || details.resourceType === 'subFrame';
     const isDiag = isDiagnosticEndpoint(details.url);
@@ -452,6 +471,7 @@ function prepareSession(partition) {
     installSessionHeaders(ses);
     installNetworkDiagnostics(ses);
     pageNetwork.attachSession(ses);
+    webCache.attachSession(ses);
 
     // Chromium сам добавляет веса (;q=0.9, …) к списку языков; если передать
     // уже взвешенную строку, получается битый заголовок «ru;q=0.9;q=0.9».

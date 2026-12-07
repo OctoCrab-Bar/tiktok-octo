@@ -1,7 +1,7 @@
 'use strict';
 
-const { app, BrowserWindow, shell, safeStorage } = require('electron');
-const { showMessageBox, showOpenDialog } = require('../dialogs');
+const { app, BrowserWindow, clipboard, shell, safeStorage } = require('electron');
+const { showMessageBox, showOpenDialog, showSaveDialog } = require('../dialogs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ctx, pushState, setPluginsState, toast } = require('../app-context');
@@ -9,10 +9,24 @@ const { openExternal } = require('../links');
 const state = require('./state');
 const registry = require('./registry');
 const installer = require('./installer');
+const updater = require('./updater');
+const { compareUpdate } = require('./update-trust');
 const host = require('./host');
+const filesBridge = require('./files-bridge');
+const panelWindow = require('./panel-window');
+const { createZip } = require('./zip');
+const { sha256 } = require('./signature');
 const managerWindow = require('./window');
 const docsWindow = require('./docs-window');
-const { compareVersions, isCompatible, applySettings } = require('./manifest');
+const {
+  compareVersions,
+  isCompatible,
+  isSemver,
+  applySettings,
+  settingsDefaults,
+  validateManifest,
+  isSafeRelativePath,
+} = require('./manifest');
 const {
   isKnownPermission,
   normalizePermissions,
@@ -24,7 +38,13 @@ const {
   highestRisk,
   riskLabel,
 } = require('./permissions');
-const { DOCS_URL, PUBLISHING_URL, TELEGRAM_URL, LIMITS } = require('./constants');
+const {
+  DOCS_URL,
+  PUBLISHING_URL,
+  TELEGRAM_URL,
+  LIMITS,
+  PACKAGE_EXTENSIONS,
+} = require('./constants');
 const logger = require('../logger');
 
 /**
@@ -46,13 +66,30 @@ let catalog = {
   plugins: [],
 };
 let busy = null;
+let catalogInFlight = null;
+let updateCheckInFlight = null;
 let devRecords = [];
-let devWatcher = null;
-let devWatchTimer = null;
+const devWatchers = new Map();
+const devWatchTimers = new Map();
 let devReloadInFlight = null;
 let devReloadQueued = false;
+let updateTimer = null;
+let startupUpdateTimer = null;
+const externalUpdates = new Map();
+const proposedUpdates = new Map();
 const previewTimers = new Map();
+const pluginOpQueues = new Map();
 const PREVIEW_MS = Number(process.env.OCTO_PLUGIN_PREVIEW_MS) || 20000;
+
+function runPluginOp(id, fn) {
+  const prev = pluginOpQueues.get(id) || Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  const tracked = next.finally(() => {
+    if (pluginOpQueues.get(id) === tracked) pluginOpQueues.delete(id);
+  });
+  pluginOpQueues.set(id, tracked);
+  return next;
+}
 
 function settings() {
   return state.getSettings();
@@ -66,7 +103,9 @@ function sameList(left, right) {
 
 function sourceLabel(source) {
   if (source === 'registry') return 'каталог';
+  if (source === 'url') return 'ссылка';
   if (source === 'dev') return 'папка разработки';
+  if (source === 'ai') return 'ИИ-агент';
   return 'файл';
 }
 
@@ -106,33 +145,74 @@ function manifestOf(record) {
   return record?.manifest || installer.manifestFor(record);
 }
 
+function resolveLatestRelease(record) {
+  if (!record || record.dev) return null;
+  const candidates = [];
+  if (record.source === 'registry') {
+    const catalogRelease = findCatalogItem(record.id, record.registryUrl)?.latest || null;
+    if (catalogRelease) candidates.push({ ...catalogRelease, sourceType: 'registry' });
+  }
+  const extRelease = externalUpdates.get(record.id) || null;
+  if (extRelease) candidates.push(extRelease);
+  const sdkRelease = proposedUpdates.get(record.id) || null;
+  if (sdkRelease) candidates.push(sdkRelease);
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => compareVersions(b.version, a.version));
+  return candidates[0];
+}
+
+function updateSourceLabel(record, update) {
+  if (update?.sourceType === 'github') return 'GitHub';
+  if (update?.sourceType === 'url') return 'URL';
+  if (update?.sourceType === 'sdk') return 'SDK плагина';
+  if (update?.sourceType === 'registry') return 'каталог';
+  const spec = manifestOf(record)?.update;
+  if (spec?.type === 'github') return 'GitHub';
+  if (spec?.type === 'url') return 'URL';
+  if (record?.source === 'registry' && findCatalogItem(record.id, record.registryUrl)) {
+    return 'каталог';
+  }
+  if (proposedUpdates.has(record.id)) return 'SDK плагина';
+  return '';
+}
+
 function updateInfo(record, release) {
   if (!record || !release || record.dev) return null;
-  if (record.source !== 'registry') return null;
+  if (!['registry', 'file', 'url'].includes(record.source)) return null;
 
   const manifest = manifestOf(record);
   if (!manifest) return null;
   if (compareVersions(release.version, record.version) <= 0) return null;
 
-  const currentPermissions = record.permissions || manifest.permissions || [];
-  const addedPermissions = (release.permissions || []).filter(
+  const currentPermissions = manifest.permissions || record.permissions || [];
+  const nextPermissions = Array.isArray(release.permissions) ? release.permissions : [];
+  const addedPermissions = nextPermissions.filter(
     (permission) => !currentPermissions.includes(permission),
   );
-  const changedHosts = !sameList(release.networkHosts || [], record.networkHosts || []);
+  const prevHosts = record.networkHosts || manifest.networkHosts || [];
+  const nextHosts = Array.isArray(release.networkHosts) ? release.networkHosts : [];
+  const hostsWidenedToAll =
+    nextPermissions.includes('network') && prevHosts.length > 0 && nextHosts.length === 0;
+  const changedHosts =
+    hostsWidenedToAll || (nextHosts.length > 0 ? !sameList(nextHosts, prevHosts) : false);
   const compatible = isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion());
+  const sourceType = release.sourceType || 'registry';
 
   return {
     version: release.version,
-    minAppVersion: release.minAppVersion,
-    changelog: release.changelog,
-    publishedAt: release.publishedAt,
+    minAppVersion: release.minAppVersion || '0.0.0',
+    changelog: release.changelog || '',
+    publishedAt: release.publishedAt || '',
+    releaseUrl: release.releaseUrl || '',
+    sourceType,
     compatible,
     incompatible: !compatible,
-    requiresApproval: addedPermissions.length > 0 || changedHosts,
+    requiresApproval: sourceType === 'sdk' || addedPermissions.length > 0 || changedHosts,
     addedPermissions,
     changedHosts,
+    hostsWidenedToAll,
     permissions: describePermissions(release.permissions),
-    networkHosts: release.networkHosts,
+    networkHosts: nextHosts,
     release,
   };
 }
@@ -146,14 +226,14 @@ function findCatalogItem(id, registryUrl = '') {
 
 function installedView(record) {
   const manifest = manifestOf(record);
-  const latest = findCatalogItem(record.id, record.registryUrl)?.latest || null;
+  const latest = resolveLatestRelease(record);
   const update = updateInfo(record, latest);
   const manifestPermissions = normalizePermissions(manifest?.permissions || []);
   const activePermissions = Array.isArray(record.permissions)
     ? normalizePermissions(record.permissions)
     : manifestPermissions;
-  const liveLogs = host.getLogs(record.id, 20);
-  const logs = liveLogs.length ? liveLogs : (record.lastLogs || []).slice(-20);
+  const liveLogs = host.getLogs(record.id, 60);
+  const logs = liveLogs.length ? liveLogs : (record.lastLogs || []).slice(-60);
 
   return {
     id: record.id,
@@ -169,6 +249,7 @@ function installedView(record) {
     enabled: record.enabled === true,
     autoUpdate: record.autoUpdate !== false,
     dev: record.dev === true,
+    devDir: record.dev ? record.devDir || '' : '',
     cosmetic: record.manifest?.cosmetic === true || record.cosmetic === true,
     lastError: record.lastError || '',
     permissions: describePermissions(activePermissions),
@@ -177,6 +258,13 @@ function installedView(record) {
     baseline: baselinePermissions(),
     risk: highestRisk(activePermissions),
     networkHosts: record.networkHosts || manifest?.networkHosts || [],
+    hasUpdateSource: Boolean(
+      !record.dev &&
+      (manifest?.update ||
+        findCatalogItem(record.id, record.registryUrl) ||
+        proposedUpdates.has(record.id)),
+    ),
+    updateSourceLabel: record.dev ? '' : updateSourceLabel(record, update),
     settings: (manifest?.settings || []).map((setting) => {
       if (setting.type === 'secret') {
         return {
@@ -210,22 +298,36 @@ function installedView(record) {
     update,
     pendingUpdate: record.pendingUpdate || '',
     active: Boolean(host.getHost(record.id)?.active),
+    openWindows: panelWindow.list(record.id),
     resources: resourceReport(record),
   };
 }
 
-/** Сколько плагин занимает: хранилище, команды, строки панели, таймауты. */
+/** Сколько плагин занимает: хранилище, файлы, команды, строки панели, таймауты. */
 function resourceReport(record) {
   const entry = host.getHost(record.id);
   let storageBytes = 0;
-  try {
-    storageBytes = Buffer.byteLength(JSON.stringify(record.storage || {}), 'utf8');
-  } catch {
-    storageBytes = 0;
+  if (entry?.record?.storage) {
+    try {
+      storageBytes = Buffer.byteLength(JSON.stringify(entry.record.storage), 'utf8');
+    } catch {
+      storageBytes = 0;
+    }
+  } else {
+    storageBytes = state.pluginStorageBytes(record.id, record.storage);
   }
+  const filesUsage = filesBridge.getUsageSync(record.id);
+  const activePermissions = Array.isArray(record.permissions)
+    ? record.permissions
+    : manifestOf(record)?.permissions || [];
   return {
     storageBytes,
     storageLimit: LIMITS.storageBytes,
+    filesBytes: filesUsage.bytes,
+    filesLimit: LIMITS.filesQuotaBytes,
+    filesCount: filesUsage.files,
+    filesCountLimit: LIMITS.filesMaxEntries,
+    hasFilesAccess: activePermissions.includes('files'),
     commands: entry?.commands?.size || 0,
     commandsLimit: LIMITS.maxCommands,
     rows: entry?.panelRows?.size || 0,
@@ -280,6 +382,9 @@ function catalogView(plugin) {
       : null,
     installedVersion: record?.version || '',
     installedEnabled: record?.enabled === true,
+    installedSource: record?.source || '',
+    installedDev: record?.dev === true,
+    verified: plugin.verified === true,
     update,
     compatible: isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion()),
   };
@@ -328,7 +433,7 @@ function publishSummaryNow() {
   const records = allRecords();
   const updates = records
     .map((record) => {
-      const latest = findCatalogItem(record.id, record.registryUrl)?.latest || null;
+      const latest = resolveLatestRelease(record);
       return { record, update: updateInfo(record, latest) };
     })
     .filter((entry) => entry.update);
@@ -348,12 +453,14 @@ function publishSummaryNow() {
       enabled: record.enabled === true,
       dev: record.dev === true,
       error: record.lastError || '',
-      update: Boolean(updateInfo(record, findCatalogItem(record.id)?.latest || null)),
+      update: Boolean(updateInfo(record, resolveLatestRelease(record))),
       icon: record.icon || '',
     })),
     rows: registrations.rows,
     commands: registrations.commands,
     toolbarButtons: registrations.toolbarButtons,
+    statusWidgets: registrations.statusWidgets || [],
+    hasOmniboxProviders: Boolean(registrations.hasOmniboxProviders),
     docsUrl: DOCS_URL,
     rulesUrl: PUBLISHING_URL,
   });
@@ -401,15 +508,20 @@ function computeUpdateDiff(current, inspection) {
   const nextPerms = new Set(inspection.manifest.permissions || []);
   const prevHosts = new Set(current.manifest?.networkHosts || current.networkHosts || []);
   const nextHosts = new Set(inspection.manifest.networkHosts || []);
+  const hostsWidenedToAll = nextPerms.has('network') && prevHosts.size > 0 && nextHosts.size === 0;
   return {
     previousVersion: current.version || '',
     downgrade: compareVersions(inspection.manifest.version, current.version || '0.0.0') < 0,
     addedPermissions: [...nextPerms].filter((item) => !prevPerms.has(item)),
     addedHosts: [...nextHosts].filter((item) => !prevHosts.has(item)),
+    hostsWidenedToAll,
   };
 }
 
-function confirmDetail(preview, { update = false, addedPermissions = [], updateDiff = null } = {}) {
+function confirmDetail(
+  preview,
+  { update = false, addedPermissions = [], updateDiff = null, trustDiff = null } = {},
+) {
   const lines = [
     `${preview.name} ${preview.version} · ${preview.author?.name || 'неизвестный автор'}`,
     preview.description,
@@ -417,6 +529,15 @@ function confirmDetail(preview, { update = false, addedPermissions = [], updateD
     `Источник: ${sourceLabel(preview.source)}`,
   ];
 
+  if (Array.isArray(preview.trustNotice) && preview.trustNotice.length) {
+    lines.push('', ...preview.trustNotice);
+  }
+  if (trustDiff?.publisherChanged) {
+    lines.push(
+      '',
+      'Издатель сменился: настройки, хранилище и секреты предыдущей версии не будут переданы.',
+    );
+  }
   if (preview.permissions.length) {
     lines.push('', 'Разрешения:');
     for (const item of preview.permissions) {
@@ -447,20 +568,45 @@ function confirmDetail(preview, { update = false, addedPermissions = [], updateD
   if (updateDiff?.addedHosts?.length) {
     lines.push('', 'Новые сетевые хосты:', ...updateDiff.addedHosts.map((item) => `• ${item}`));
   }
+  if (updateDiff?.hostsWidenedToAll) {
+    lines.push(
+      '',
+      'Ограничение сетевых хостов снято: плагин сможет обращаться к любым публичным https-сайтам.',
+    );
+  }
   lines.push('', 'Разрешения можно в любой момент включить или отключить в карточке плагина.');
 
   return lines.filter((line) => line !== undefined && line !== null).join('\n');
 }
 
-function confirmRich(preview, { update = false, addedPermissions = [], updateDiff = null } = {}) {
+function confirmRich(
+  preview,
+  { update = false, addedPermissions = [], updateDiff = null, trustDiff = null } = {},
+) {
   const badges = [{ label: 'Источник', value: sourceLabel(preview.source), tone: 'neutral' }];
+  if (preview.signature === 'verified') {
+    badges.push({ label: 'Подпись', value: 'проверена', tone: 'good' });
+  }
 
   const notices = [];
+  if (Array.isArray(preview.trustNotice) && preview.trustNotice.length) {
+    notices.push(...preview.trustNotice);
+  }
+  if (trustDiff?.publisherChanged) {
+    notices.push(
+      'Издатель сменился: настройки, хранилище и секреты предыдущей версии не будут переданы.',
+    );
+  }
   if (updateDiff) {
     notices.push(
       updateDiff.downgrade
         ? `Версия ${preview.version} старше установленной ${updateDiff.previousVersion}.`
         : `Обновление с версии ${updateDiff.previousVersion} до ${preview.version}.`,
+    );
+  }
+  if (updateDiff?.hostsWidenedToAll) {
+    notices.push(
+      'Ограничение сетевых хостов снято: плагин сможет обращаться к любым публичным https-сайтам.',
     );
   }
   if (update && preview.registryVersion) {
@@ -509,8 +655,9 @@ function confirmRich(preview, { update = false, addedPermissions = [], updateDif
 }
 
 async function confirmInstall(preview, options = {}) {
+  const isWarning = Boolean(preview?.needsTrustWarning || options?.trustDiff?.publisherChanged);
   const { response } = await showMessage({
-    type: 'question',
+    type: isWarning ? 'warning' : 'question',
     title: options.update ? 'Обновление плагина' : 'Установка плагина',
     message: options.update
       ? `Обновить «${preview.name}» до ${preview.version}?`
@@ -541,7 +688,7 @@ async function loadRecord(record, { silent = false } = {}) {
   const integrity = installer.verifyInstalled(record);
   if (!integrity.ok) {
     record.lastError = integrity.error;
-    if (!record.dev) state.set(record);
+    if (!record.dev) state.patch(record.id, { lastError: integrity.error });
     if (!silent) toast(`${record.name}: ${integrity.error}`);
     return false;
   }
@@ -609,22 +756,26 @@ async function installInspection(inspection, options = {}) {
       entry: options.entry || null,
     });
     const updateDiff = computeUpdateDiff(current, inspection);
+    const trustDiff = current && !current.dev ? compareUpdate(current, inspection) : null;
 
     if (!options.auto) {
       const confirmed = await confirmInstall(preview, {
         update: Boolean(current),
         addedPermissions: options.addedPermissions || [],
         updateDiff,
+        trustDiff,
       });
       if (!confirmed) return { ok: false, cancelled: true };
     }
 
     if (current && host.getHost(current.id)) await host.unload(current.id);
 
+    const keepData = trustDiff ? trustDiff.keepData : true;
     const result = installer.install(inspection, {
       source: options.source || 'file',
       registryUrl: options.registryUrl || '',
       entry: options.entry || null,
+      keepData,
     });
 
     if (!result.ok) {
@@ -642,7 +793,8 @@ async function installInspection(inspection, options = {}) {
         result.record.settings = applySettings(result.record.manifest, current.settings);
       }
       if (current.storage && Object.keys(current.storage).length) {
-        result.record.storage = { ...current.storage };
+        state.writePluginStorage(result.record.id, current.storage);
+        result.record.storage = {};
       }
       if (current.permissionOverrides && Object.keys(current.permissionOverrides).length) {
         result.record.permissionOverrides = { ...current.permissionOverrides };
@@ -651,7 +803,17 @@ async function installInspection(inspection, options = {}) {
           current.permissionOverrides,
         );
       }
-      state.set(result.record);
+      state.patch(result.record.id, {
+        settings: result.record.settings,
+        storage: {},
+        permissionOverrides: result.record.permissionOverrides,
+        permissions: result.record.permissions,
+      });
+    }
+
+    if (options.enable === false && result.record.enabled !== false) {
+      result.record.enabled = false;
+      state.patch(result.record.id, { enabled: false });
     }
 
     if (result.record.enabled) await loadRecord(result.record, { silent: options.auto });
@@ -665,6 +827,49 @@ async function installInspection(inspection, options = {}) {
       busy = null;
       publishSummary();
     }
+  }
+}
+
+async function installFromPath(file, { silent = false } = {}) {
+  if (busy) {
+    if (!silent) toast('Дождитесь окончания текущей операции');
+    return { ok: false, error: 'Другая операция с плагинами уже идёт' };
+  }
+  const target = typeof file === 'string' ? file.trim() : '';
+  if (!target) return { ok: false, error: 'Не указан путь к файлу' };
+  const ext = path.extname(target).toLowerCase();
+  if (!PACKAGE_EXTENSIONS.includes(ext)) {
+    const msg = 'Поддерживаются только файлы .octoplugin и .zip';
+    if (!silent) await showError(msg);
+    return { ok: false, error: msg };
+  }
+
+  let buffer;
+  try {
+    const stat = fs.statSync(target);
+    if (stat.size > LIMITS.packageBytes) {
+      const msg = `Пакет больше ${Math.round(LIMITS.packageBytes / 1024 / 1024)} МБ`;
+      if (!silent) await showError(msg);
+      return { ok: false, error: msg };
+    }
+    buffer = fs.readFileSync(target);
+  } catch (err) {
+    const msg = `Не удалось прочитать файл: ${err.message}`;
+    if (!silent) await showError(msg);
+    return { ok: false, error: msg };
+  }
+
+  const inspection = installer.inspectPackage(buffer, {});
+  if (!inspection.ok) {
+    if (!silent) await showError(inspection.error);
+    return { ok: false, error: inspection.error };
+  }
+
+  try {
+    return await installInspection(inspection, { source: 'file' });
+  } catch (err) {
+    if (!silent) await showError(`Не удалось установить плагин: ${err.message}`);
+    return { ok: false, error: err.message };
   }
 }
 
@@ -690,56 +895,74 @@ async function installFromFile() {
   }
   const { canceled, filePaths } = picked;
   if (canceled || !filePaths?.length) return { ok: false, cancelled: true };
+  return installFromPath(filePaths[0]);
+}
 
-  const file = filePaths[0];
-  let buffer;
+async function installFromUrl(rawUrl) {
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
+  const input = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!input) return { ok: false, error: 'Укажите ссылку на плагин или GitHub (owner/repo)' };
+
+  logger.info('plugins', 'installFromUrl', { url: logger.sanitizeUrl(input) });
+  busy = { scope: 'install', id: input };
+  publishSummary();
   try {
-    const stat = fs.statSync(file);
-    if (stat.size > LIMITS.packageBytes) {
-      await showError(`Пакет больше ${Math.round(LIMITS.packageBytes / 1024 / 1024)} МБ`);
-      return { ok: false };
+    const resolved = await updater.resolveInstallUrl(input, {
+      allowLocal: process.env.OCTO_E2E === '1',
+    });
+    const downloaded = await installer.downloadPackage({
+      download: resolved.download,
+      sha256: resolved.sha256 || '',
+    });
+    const inspection = installer.inspectPackage(downloaded.buffer, {});
+    if (!inspection.ok) {
+      await showError(inspection.error);
+      return { ok: false, error: inspection.error };
     }
-    buffer = fs.readFileSync(file);
+    return await installInspection(inspection, {
+      source: 'url',
+      managedBusy: true,
+    });
   } catch (err) {
-    await showError(`Не удалось прочитать файл: ${err.message}`);
-    return { ok: false };
-  }
-
-  const inspection = installer.inspectPackage(buffer, {});
-  if (!inspection.ok) {
-    await showError(inspection.error);
-    return { ok: false };
-  }
-
-  try {
-    return await installInspection(inspection, { source: 'file' });
-  } catch (err) {
-    await showError(`Не удалось установить плагин: ${err.message}`);
+    await showError(err.message);
     return { ok: false, error: err.message };
+  } finally {
+    busy = null;
+    publishSummary();
   }
 }
 
 async function installFromRegistry(id) {
   if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
-  let item = findCatalogItem(id);
-  if (!item) {
-    await refreshCatalog({ silent: true });
-    item = findCatalogItem(id);
-  }
-  if (!item) {
-    await showError('Плагин не найден в каталоге');
-    return { ok: false };
-  }
-
-  const release = item.latest;
-  if (!isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion())) {
-    await showError(`Нужен TikTok Octo ${release.minAppVersion} или новее`);
-    return { ok: false };
-  }
-
   busy = { scope: 'install', id };
   publishSummary();
   try {
+    let item = findCatalogItem(id);
+    if (!item) {
+      await refreshCatalog({ silent: true });
+      item = findCatalogItem(id);
+    }
+    if (!item) {
+      await showError('Плагин не найден в каталоге');
+      return { ok: false };
+    }
+
+    const release = item.latest;
+    const existing = getRecord(id);
+    if (existing && !existing.dev && compareVersions(release.version, existing.version) > 0) {
+      return await performUpdate(existing, release, { auto: false, managedBusy: true });
+    }
+
+    if (!isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion())) {
+      await showError(`Нужен TikTok Octo ${release.minAppVersion} или новее`);
+      return { ok: false };
+    }
+
+    logger.info('plugins', 'installFromRegistry', {
+      id,
+      version: release.version,
+      url: logger.sanitizeUrl(release.download),
+    });
     const downloaded = await installer.downloadPackage(release);
     const inspection = installer.inspectPackage(downloaded.buffer, {
       registryEntry: release,
@@ -764,20 +987,45 @@ async function installFromRegistry(id) {
   }
 }
 
-async function performUpdate(record, release, { auto = false } = {}) {
+async function performUpdate(
+  record,
+  release,
+  { auto = false, interactiveOnExpansion = false, managedBusy = false } = {},
+) {
   if (!record || !release) return { ok: false, error: 'Нет данных об обновлении' };
-  if (busy) return { ok: false, error: 'Другая операция уже идёт' };
+  if (busy && !managedBusy) return { ok: false, error: 'Другая операция уже идёт' };
   if (!isCompatible({ minAppVersion: release.minAppVersion }, app.getVersion())) {
     return { ok: false, error: `Нужен TikTok Octo ${release.minAppVersion} или новее` };
   }
 
-  const added = (release.permissions || []).filter(
-    (permission) => !(record.permissions || []).includes(permission),
-  );
-  const changedHosts = !sameList(release.networkHosts || [], record.networkHosts || []);
-  if (auto && (added.length || changedHosts)) {
-    record.pendingUpdate = release.version;
-    if (!record.dev) state.set(record);
+  const currentRecord = getRecord(record.id) || record;
+  const manifest = manifestOf(currentRecord);
+  const sourceType = release.sourceType || 'registry';
+  if (auto && !interactiveOnExpansion && sourceType === 'sdk') {
+    if (currentRecord.pendingUpdate !== release.version) {
+      currentRecord.pendingUpdate = release.version;
+      if (!currentRecord.dev) state.patch(currentRecord.id, { pendingUpdate: release.version });
+      publishSummary();
+    }
+    return {
+      ok: false,
+      pending: true,
+      error: 'Обновление предложено плагином и ждёт подтверждения',
+    };
+  }
+
+  const currentPerms = manifest?.permissions || currentRecord.permissions || [];
+  const nextPerms = Array.isArray(release.permissions) ? release.permissions : [];
+  const added = nextPerms.filter((permission) => !currentPerms.includes(permission));
+  const prevHosts = currentRecord.networkHosts || manifest?.networkHosts || [];
+  const nextHosts = Array.isArray(release.networkHosts) ? release.networkHosts : [];
+  const hostsWidenedToAll =
+    nextPerms.includes('network') && prevHosts.length > 0 && nextHosts.length === 0;
+  const changedHosts =
+    hostsWidenedToAll || (nextHosts.length > 0 ? !sameList(nextHosts, prevHosts) : false);
+  if (auto && !interactiveOnExpansion && (added.length || changedHosts)) {
+    currentRecord.pendingUpdate = release.version;
+    if (!currentRecord.dev) state.patch(currentRecord.id, { pendingUpdate: release.version });
     publishSummary();
     return {
       ok: false,
@@ -786,22 +1034,39 @@ async function performUpdate(record, release, { auto = false } = {}) {
     };
   }
 
-  busy = { scope: 'update', id: record.id };
-  publishSummary();
+  if (!managedBusy) {
+    busy = { scope: 'update', id: currentRecord.id };
+    publishSummary();
+  }
   try {
     const downloaded = await installer.downloadPackage(release);
+    const freshRecord = getRecord(currentRecord.id);
+    if (!freshRecord) return { ok: false, error: 'Плагин был удалён во время обновления' };
+    const registryEntry =
+      sourceType === 'registry'
+        ? release
+        : release.sha256
+          ? {
+              pluginId: freshRecord.id,
+              version: release.version,
+              sha256: release.sha256,
+              size: 0,
+            }
+          : null;
     const inspection = installer.inspectPackage(downloaded.buffer, {
-      registryEntry: release,
-      expectedId: record.id,
+      registryEntry,
+      expectedId: freshRecord.id,
     });
     if (!inspection.ok) {
-      if (!auto) await showError(inspection.error, 'Обновление не установлено');
+      if (!auto || interactiveOnExpansion) {
+        await showError(inspection.error, 'Обновление не установлено');
+      }
       return { ok: false, error: inspection.error };
     }
 
     const applied = applyInspection(inspection);
     if (!applied.ok) {
-      if (!auto) {
+      if (!auto || interactiveOnExpansion) {
         await showError(
           applied.error,
           applied.unchanged ? 'Уже установлено' : 'Обновление не установлено',
@@ -810,16 +1075,32 @@ async function performUpdate(record, release, { auto = false } = {}) {
       return applied;
     }
 
-    const preview = installer.preview(inspection, { source: 'registry', entry: release });
-    const updateDiff = computeUpdateDiff(record, inspection);
+    const installSource =
+      sourceType === 'registry'
+        ? 'registry'
+        : freshRecord.source === 'url'
+          ? 'url'
+          : freshRecord.source || 'file';
+    const preview = installer.preview(inspection, { source: installSource, entry: release });
+    const updateDiff = computeUpdateDiff(freshRecord, inspection);
+    const trustDiff = compareUpdate(freshRecord, inspection);
     const effectiveAdded = updateDiff?.addedPermissions?.length
       ? updateDiff.addedPermissions
       : added;
-    const effectiveHostsChanged = Boolean(updateDiff?.addedHosts?.length || changedHosts);
+    const effectiveHostsChanged = Boolean(
+      updateDiff?.addedHosts?.length || updateDiff?.hostsWidenedToAll || changedHosts,
+    );
+    const needsManualApproval = Boolean(
+      effectiveAdded.length ||
+      effectiveHostsChanged ||
+      updateDiff?.downgrade ||
+      trustDiff?.publisherChanged ||
+      sourceType === 'sdk',
+    );
 
-    if (auto && (effectiveAdded.length || effectiveHostsChanged || updateDiff?.downgrade)) {
-      record.pendingUpdate = release.version;
-      if (!record.dev) state.patch(record.id, { pendingUpdate: release.version });
+    if (auto && !interactiveOnExpansion && needsManualApproval) {
+      freshRecord.pendingUpdate = release.version;
+      if (!freshRecord.dev) state.patch(freshRecord.id, { pendingUpdate: release.version });
       publishSummary();
       return {
         ok: false,
@@ -828,32 +1109,41 @@ async function performUpdate(record, release, { auto = false } = {}) {
       };
     }
 
-    if (!auto) {
+    if (!auto || (interactiveOnExpansion && needsManualApproval)) {
       const confirmed = await confirmInstall(preview, {
         update: true,
         addedPermissions: effectiveAdded,
         updateDiff,
+        trustDiff,
       });
       if (!confirmed) return { ok: false, cancelled: true };
     }
 
-    const wasEnabled = record.enabled === true;
-    if (host.getHost(record.id)) await host.unload(record.id);
+    const wasEnabled = freshRecord.enabled === true;
+    if (host.getHost(freshRecord.id)) await host.unload(freshRecord.id);
 
     const result = installer.install(inspection, {
-      source: 'registry',
+      source: installSource,
       registryUrl:
-        record.registryUrl ||
-        findCatalogItem(record.id, record.registryUrl)?.registryUrl ||
-        settings().registryUrl,
+        installSource === 'registry'
+          ? freshRecord.registryUrl ||
+            findCatalogItem(freshRecord.id, freshRecord.registryUrl)?.registryUrl ||
+            settings().registryUrl
+          : '',
       entry: release,
+      keepData: trustDiff ? trustDiff.keepData : true,
     });
 
     if (!result.ok) {
-      if (wasEnabled) await loadRecord(record, { silent: true });
-      if (!auto) await showError(result.error, 'Обновление не установлено');
+      if (wasEnabled) await loadRecord(freshRecord, { silent: true });
+      if (!auto || interactiveOnExpansion) {
+        await showError(result.error, 'Обновление не установлено');
+      }
       return result;
     }
+
+    externalUpdates.delete(freshRecord.id);
+    proposedUpdates.delete(freshRecord.id);
 
     if (result.record.enabled) await loadRecord(result.record, { silent: auto });
     if (!auto) {
@@ -863,102 +1153,285 @@ async function performUpdate(record, release, { auto = false } = {}) {
     }
     return { ok: true, record: result.record };
   } catch (err) {
-    if (!auto) await showError(err.message, 'Обновление не установлено');
+    if (!auto || interactiveOnExpansion) await showError(err.message, 'Обновление не установлено');
     return { ok: false, error: err.message };
   } finally {
-    busy = null;
-    publishSummary();
+    if (!managedBusy) {
+      busy = null;
+      publishSummary();
+    }
   }
 }
 
-async function checkForUpdates({ auto = false, silent = false } = {}) {
+async function checkExternalUpdates(records) {
+  const queue = records.filter((record) => !record.dev && manifestOf(record)?.update);
+  if (!queue.length) return;
+  const allowLocal = process.env.OCTO_E2E === '1';
+  let cursor = 0;
+  const worker = async () => {
+    while (cursor < queue.length) {
+      const record = queue[cursor];
+      cursor += 1;
+      const manifest = manifestOf(record);
+      const release = await updater.checkRecordUpdate({ ...record, manifest }, { allowLocal });
+      if (release) externalUpdates.set(record.id, release);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+}
+
+async function checkForUpdates({ auto = false, silent = false, forceE2e = false } = {}) {
   if (busy) return [];
+  if (updateCheckInFlight) return updateCheckInFlight;
   const current = settings();
   if (auto && (!current.autoUpdate || current.updateIntervalHours === 0)) return [];
-  if (process.env.OCTO_E2E && auto) return [];
+  if (process.env.OCTO_E2E === '1' && auto && !forceE2e) return [];
 
-  const result = await registry.load({ force: true, settings: current });
-  catalog = result;
-  publishSummary();
+  updateCheckInFlight = (async () => {
+    const records = state.list();
+    const [result] = await Promise.all([
+      registry.load({ force: true, settings: current }),
+      checkExternalUpdates(records),
+    ]);
+    catalog = result;
+    publishSummary();
 
-  const updates = [];
-  for (const record of state.list()) {
-    if (record.source !== 'registry' || record.dev) continue;
-    const item = findCatalogItem(record.id, record.registryUrl);
-    const update = updateInfo(record, item?.latest || null);
-    if (!update) continue;
-    updates.push({ record, update });
-  }
-
-  if (auto) {
-    for (const entry of updates) {
-      const record = getRecord(entry.record.id);
-      if (!record || record.autoUpdate === false) continue;
-      // Уже ждёт подтверждения — не тратим трафик на повторное скачивание.
-      if (record.pendingUpdate === entry.update.version) continue;
-      if (entry.update.incompatible || entry.update.blocked) {
-        if (record.pendingUpdate) {
-          record.pendingUpdate = '';
-          state.set(record);
-        }
-        continue;
-      }
-      if (entry.update.requiresApproval) {
-        if (record.pendingUpdate !== entry.update.version) {
-          record.pendingUpdate = entry.update.version;
-          state.set(record);
-          toast(`«${record.name}»: обновление ждёт подтверждения`);
-        }
-        continue;
-      }
-      await performUpdate(record, entry.update.release, { auto: true });
+    const updates = [];
+    for (const record of state.list()) {
+      if (record.dev || !['registry', 'file', 'url'].includes(record.source)) continue;
+      const latest = resolveLatestRelease(record);
+      const update = updateInfo(record, latest);
+      if (!update) continue;
+      updates.push({ record, update });
     }
+
+    if (auto) {
+      for (const entry of updates) {
+        const record = getRecord(entry.record.id);
+        if (!record || record.autoUpdate === false) continue;
+        // Уже ждёт подтверждения — не тратим трафик на повторное скачивание.
+        if (record.pendingUpdate === entry.update.version) continue;
+        if (entry.update.incompatible || entry.update.blocked) {
+          if (record.pendingUpdate) {
+            record.pendingUpdate = '';
+            state.patch(record.id, { pendingUpdate: '' });
+          }
+          continue;
+        }
+        if (entry.update.requiresApproval) {
+          if (record.pendingUpdate !== entry.update.version) {
+            record.pendingUpdate = entry.update.version;
+            state.patch(record.id, { pendingUpdate: entry.update.version });
+            toast(`«${record.name}»: обновление ждёт подтверждения`);
+          }
+          continue;
+        }
+        await performUpdate(record, entry.update.release, { auto: true });
+      }
+    }
+
+    if (!silent) {
+      if (!result.ok && !result.plugins.length && !updates.length) {
+        toast('Не удалось проверить обновления');
+      } else if (updates.length === 0) {
+        toast('Обновлений нет');
+      } else {
+        toast(`Доступно обновлений: ${updates.length}`);
+      }
+    }
+
+    publishSummary();
+    return updates;
+  })().finally(() => {
+    updateCheckInFlight = null;
+  });
+  return updateCheckInFlight;
+}
+
+async function checkSinglePluginUpdate(id, { silent = false } = {}) {
+  const record = getRecord(id);
+  if (!record || record.dev) return { ok: false, error: 'Плагин не найден' };
+  const manifest = manifestOf(record);
+  const allowLocal = process.env.OCTO_E2E === '1';
+
+  if (manifest?.update) {
+    const ext = await updater.checkRecordUpdate({ ...record, manifest }, { allowLocal });
+    if (ext) externalUpdates.set(record.id, ext);
   }
+  await refreshCatalog({ silent: true, force: true }).catch(() => {});
+
+  const latest = resolveLatestRelease(record);
+  const update = updateInfo(record, latest);
+  publishSummary();
 
   if (!silent) {
-    if (!result.ok && !result.plugins.length) {
-      toast('Не удалось проверить обновления');
-    } else if (updates.length === 0) {
-      toast('Обновлений нет');
-    } else {
-      toast(`Доступно обновлений: ${updates.length}`);
-    }
+    if (update) toast(`«${record.name}»: доступна v${update.version}`);
+    else toast(`«${record.name}»: установлена последняя версия`);
   }
+  return {
+    ok: true,
+    update: update
+      ? {
+          version: update.version,
+          changelog: update.changelog,
+          releaseUrl: update.releaseUrl,
+          sourceType: update.sourceType,
+          compatible: update.compatible,
+          requiresApproval: update.requiresApproval,
+        }
+      : null,
+  };
+}
 
+function getPluginUpdateInfo(id) {
+  const record = getRecord(id);
+  if (!record) return null;
+  const manifest = manifestOf(record);
+  const latest = resolveLatestRelease(record);
+  const update = updateInfo(record, latest);
+  return {
+    version: record.version,
+    currentVersion: record.version,
+    hasSource: Boolean(
+      !record.dev &&
+      (manifest?.update ||
+        (record.source === 'registry' && findCatalogItem(record.id, record.registryUrl)) ||
+        proposedUpdates.has(record.id)),
+    ),
+    source: updateSourceLabel(record, update),
+    sourceType: updateSourceLabel(record, update),
+    autoUpdate: record.autoUpdate !== false,
+    pendingUpdate: update?.version || '',
+    update: update
+      ? {
+          version: update.version,
+          changelog: update.changelog,
+          releaseUrl: update.releaseUrl,
+          sourceType: update.sourceType,
+          compatible: update.compatible,
+          pendingApproval: Boolean(update.requiresApproval),
+        }
+      : null,
+  };
+}
+
+function proposePluginUpdate(id, spec) {
+  const record = getRecord(id);
+  if (!record || record.dev) return { ok: false, error: 'Для dev-плагина обновления отключены' };
+  const version =
+    typeof spec?.version === 'string' ? spec.version.trim().replace(/^v(?=\d)/i, '') : '';
+  if (!isSemver(version)) return { ok: false, error: 'Некорректная SemVer-версия' };
+  if (compareVersions(version, record.version) <= 0) {
+    return { ok: true, result: { accepted: false, reason: 'already-up-to-date' } };
+  }
+  const rawDownload =
+    typeof spec?.downloadUrl === 'string'
+      ? spec.downloadUrl
+      : typeof spec?.url === 'string'
+        ? spec.url
+        : '';
+  const downloadUrl = rawDownload.trim();
+  if (!updater.isAllowedUpdateUrl(downloadUrl, { allowLocal: process.env.OCTO_E2E === '1' })) {
+    return { ok: false, error: 'Разрешён только публичный https-адрес пакета' };
+  }
+  const sha256 =
+    typeof spec?.sha256 === 'string' && /^[a-f0-9]{64}$/i.test(spec.sha256.trim())
+      ? spec.sha256.trim().toLowerCase()
+      : '';
+  const release = {
+    pluginId: record.id,
+    version,
+    minAppVersion:
+      typeof spec?.minAppVersion === 'string' && isSemver(spec.minAppVersion.trim())
+        ? spec.minAppVersion.trim()
+        : '0.0.0',
+    download: downloadUrl,
+    sha256,
+    size: 0,
+    publishedAt: new Date().toISOString(),
+    changelog: typeof spec?.changelog === 'string' ? spec.changelog.trim().slice(0, 4000) : '',
+    releaseUrl:
+      typeof spec?.releaseUrl === 'string' && /^https:\/\//i.test(spec.releaseUrl)
+        ? spec.releaseUrl
+        : '',
+    permissions: [],
+    networkHosts: [],
+    sourceType: 'sdk',
+  };
+
+  const prev = proposedUpdates.get(record.id);
+  proposedUpdates.set(record.id, release);
+  if (!prev || prev.version !== version) {
+    toast(`«${record.name}»: доступно обновление до v${version}`);
+  }
   publishSummary();
-  return updates;
+  return { ok: true, result: { accepted: true, version } };
+}
+
+function clearUpdateTimers() {
+  if (startupUpdateTimer) {
+    clearTimeout(startupUpdateTimer);
+    startupUpdateTimer = null;
+  }
+  if (updateTimer) {
+    clearInterval(updateTimer);
+    updateTimer = null;
+  }
+}
+
+function scheduleUpdates() {
+  if (updateTimer) {
+    clearInterval(updateTimer);
+    updateTimer = null;
+  }
+  if (!initialized || safeMode || process.env.OCTO_E2E === '1') return;
+  const current = settings();
+  if (!current.autoUpdate || !current.updateIntervalHours) return;
+  const intervalMs = Math.max(1, Number(current.updateIntervalHours)) * 3600_000;
+  updateTimer = setInterval(() => {
+    checkForUpdates({ auto: true, silent: true }).catch((err) => {
+      logger.warn('plugins', 'scheduled update check failed', { error: err?.message });
+    });
+  }, intervalMs);
+  if (typeof updateTimer.unref === 'function') updateTimer.unref();
 }
 
 async function refreshCatalog({ silent = false, force = true } = {}) {
-  if (busy) {
-    if (busy.scope === 'catalog') return catalog;
-    return catalog;
-  }
-  busy = { scope: 'catalog', id: '' };
-  catalog = { ...catalog, status: 'loading', error: '' };
-  if (managerWindow.isOpen()) managerWindow.send(managerState());
+  if (catalogInFlight) return catalogInFlight;
 
-  try {
-    const result = await registry.load({ force, settings: settings() });
-    catalog = {
-      status: result.status,
-      updatedAt: result.updatedAt,
-      fetchedAt: result.fetchedAt,
-      error: result.error,
-      warnings: Array.isArray(result.warnings) ? result.warnings : [],
-      sources: Array.isArray(result.sources) ? result.sources : [],
-      plugins: result.plugins,
-    };
-    if (!silent) {
-      if (result.status === 'empty') toast('Каталог пока не опубликован');
-      else if (result.ok) toast('Каталог обновлён');
-      else toast('Каталог недоступен');
+  catalogInFlight = (async () => {
+    catalog = { ...catalog, status: 'loading', error: '' };
+    if (managerWindow.isOpen()) managerWindow.send(managerState());
+
+    try {
+      const result = await registry.load({ force, settings: settings() });
+      catalog = {
+        status: result.status,
+        updatedAt: result.updatedAt,
+        fetchedAt: result.fetchedAt,
+        error: result.error,
+        warnings: Array.isArray(result.warnings) ? result.warnings : [],
+        sources: Array.isArray(result.sources) ? result.sources : [],
+        plugins: result.plugins,
+      };
+      logger.info('plugins', 'catalog refreshed', {
+        status: result.status,
+        count: Array.isArray(result.plugins) ? result.plugins.length : 0,
+        error: result.error || '',
+      });
+      if (!silent) {
+        if (result.status === 'empty') toast('Библиотека плагинов пока пуста');
+        else if (result.ok) toast('Библиотека плагинов обновлена');
+        else toast('Библиотека плагинов недоступна');
+      }
+      return catalog;
+    } finally {
+      catalogInFlight = null;
+      publishSummary();
     }
-    return catalog;
-  } finally {
-    busy = null;
-    publishSummary();
-  }
+  })();
+
+  return catalogInFlight;
 }
 
 async function loadInstalled() {
@@ -1013,70 +1486,242 @@ async function loadInstalled() {
   }
 }
 
-function loadDevPlugins(previousById = new Map()) {
-  const dir = process.env.OCTO_PLUGIN_DEV_DIR;
-  if (!dir) return;
-  let entries = [];
-  try {
-    entries = fs.readdirSync(dir, { withFileTypes: true });
-  } catch (err) {
-    console.warn('[octo] dev plugins:', err.message);
-    return;
+function closeDevWatchers() {
+  for (const watcher of devWatchers.values()) {
+    try {
+      watcher.close();
+    } catch {
+      /* наблюдатель уже закрыт */
+    }
+  }
+  devWatchers.clear();
+}
+
+function tryLoadDevPluginDir(full, previousById, seenIds, loadTasks = null) {
+  if (!fs.existsSync(path.join(full, 'plugin.json'))) return false;
+  const inspection = installer.inspectDirectory(full, { allowDevHosts: true });
+  if (!inspection.ok) {
+    console.warn(`[octo] dev plugin ${path.basename(full)}: ${inspection.error}`);
+    return false;
+  }
+  const id = inspection.manifest.id;
+  if (seenIds.has(id)) return false;
+  seenIds.add(id);
+
+  const existing = state.get(id);
+  if (existing) {
+    // Запись могла остаться от ранней версии, которая сохраняла dev-плагины.
+    if (existing.source === 'dev' || existing.dev === true) state.remove(id);
+    else {
+      console.warn(`[octo] dev plugin ${path.basename(full)}: id уже установлен, пропускаю`);
+      return false;
+    }
   }
 
-  for (const entry of entries) {
-    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const full = path.join(dir, entry.name);
-    if (!fs.existsSync(path.join(full, 'plugin.json'))) continue;
+  const previous = previousById.get(id) || null;
+  const record = installer.installRecord(inspection, {
+    source: 'dev',
+    registryUrl: '',
+    previous,
+  });
+  record.dev = true;
+  record.devDir = full;
+  record.autoUpdate = false;
+  record.enabled = previous ? previous.enabled !== false : true;
+  record.lastError = '';
+  devRecords.push(record);
+  if (record.enabled) {
+    const task = loadRecord(record, { silent: true }).catch(() => {});
+    if (Array.isArray(loadTasks)) loadTasks.push(task);
+  }
+  return true;
+}
 
-    const inspection = installer.inspectDirectory(full);
-    if (!inspection.ok) {
-      console.warn(`[octo] dev plugin ${entry.name}: ${inspection.error}`);
+function loadDevPlugins(previousById = new Map()) {
+  const dirs = [];
+  const seenDirs = new Set();
+  const addDir = (raw) => {
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    if (!trimmed) return;
+    const resolved = path.resolve(trimmed);
+    if (seenDirs.has(resolved)) return;
+    seenDirs.add(resolved);
+    dirs.push(resolved);
+  };
+
+  addDir(process.env.OCTO_PLUGIN_DEV_DIR);
+  for (const dir of settings().devDirs || []) {
+    addDir(dir);
+  }
+  if (!dirs.length) return Promise.resolve();
+
+  const seenIds = new Set();
+  const loadTasks = [];
+  for (const dir of dirs) {
+    if (fs.existsSync(path.join(dir, 'plugin.json'))) {
+      tryLoadDevPluginDir(dir, previousById, seenIds, loadTasks);
+      watchDevPlugins(dir);
       continue;
     }
-    const existing = state.get(inspection.manifest.id);
-    if (existing) {
-      // Запись могла остаться от ранней версии, которая сохраняла dev-плагины.
-      if (existing.source === 'dev' || existing.dev === true) state.remove(inspection.manifest.id);
-      else {
-        console.warn(`[octo] dev plugin ${entry.name}: id уже установлен, пропускаю`);
-        continue;
-      }
+
+    let entries = [];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      console.warn('[octo] dev plugins:', err.message);
+      continue;
     }
 
-    const previous = previousById.get(inspection.manifest.id) || null;
-    const record = installer.installRecord(inspection, {
-      source: 'dev',
-      registryUrl: '',
-      previous,
-    });
-    record.dev = true;
-    record.devDir = full;
-    record.autoUpdate = false;
-    record.enabled = previous ? previous.enabled !== false : true;
-    record.lastError = '';
-    devRecords.push(record);
-    if (record.enabled) loadRecord(record, { silent: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+      tryLoadDevPluginDir(path.join(dir, entry.name), previousById, seenIds, loadTasks);
+    }
+    watchDevPlugins(dir);
   }
+  return Promise.all(loadTasks);
+}
 
-  watchDevPlugins(dir);
+function shouldIgnoreDevWatchPath(filename) {
+  if (!filename) return false;
+  const norm = String(filename).replace(/\\/g, '/');
+  if (!norm) return false;
+  if (
+    /(?:^|\/)(?:\.git|node_modules|dist|\.DS_Store)(?:\/|$)/i.test(norm) ||
+    /\.(?:octoplugin|swp|swo|tmp|bak)$/i.test(norm) ||
+    norm.endsWith('~')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function collectWatchSubdirs(rootDir, depth = 0, out = []) {
+  if (depth > 3 || out.length >= 64) return out;
+  out.push(rootDir);
+  let entries = [];
+  try {
+    entries = fs.readdirSync(rootDir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+    collectWatchSubdirs(path.join(rootDir, entry.name), depth + 1, out);
+  }
+  return out;
+}
+
+function findDevRecordByChangedPath(baseDir, filename) {
+  if (!filename) return null;
+  const abs = path.resolve(baseDir, String(filename));
+  return (
+    devRecords.find(
+      (rec) => rec.devDir && (abs === rec.devDir || abs.startsWith(rec.devDir + path.sep)),
+    ) || null
+  );
+}
+
+async function reloadSingleDevPlugin(id) {
+  if (devReloadInFlight) {
+    devReloadQueued = true;
+    return devReloadInFlight;
+  }
+  const idx = devRecords.findIndex((r) => r.id === id);
+  const existing = idx >= 0 ? devRecords[idx] : null;
+  if (!existing || !existing.devDir || !fs.existsSync(path.join(existing.devDir, 'plugin.json'))) {
+    return reloadDevPlugins();
+  }
+  devReloadInFlight = (async () => {
+    try {
+      await host.unload(existing.id);
+      const inspection = installer.inspectDirectory(existing.devDir, { allowDevHosts: true });
+      if (!inspection.ok || inspection.manifest.id !== existing.id) {
+        devReloadQueued = true;
+        return;
+      }
+      const next = installer.installRecord(inspection, {
+        source: 'dev',
+        registryUrl: '',
+        previous: existing,
+      });
+      next.dev = true;
+      next.devDir = existing.devDir;
+      next.autoUpdate = false;
+      next.enabled = existing.enabled !== false;
+      next.lastError = '';
+      const currentIdx = devRecords.findIndex((r) => r.id === existing.id);
+      if (currentIdx < 0) return;
+      devRecords[currentIdx] = next;
+      if (next.enabled) await loadRecord(next, { silent: true });
+      logger.info('plugins', 'dev hot-reload', { id: next.id });
+      publishSummary();
+    } finally {
+      devReloadInFlight = null;
+      if (devReloadQueued) {
+        devReloadQueued = false;
+        reloadDevPlugins().catch(() => {});
+      }
+    }
+  })();
+  return devReloadInFlight;
 }
 
 /** Изменения в папке разработки перезагружают dev-плагины автоматически. */
 function watchDevPlugins(dir) {
-  if (devWatcher) return;
+  if (devWatchers.has(dir)) return;
+  let pendingTargetId = null;
+  let sawMultiple = false;
+
+  const onWatchEvent = (watchedDir, _eventType, filename) => {
+    if (shouldIgnoreDevWatchPath(filename)) return;
+    const hit =
+      findDevRecordByChangedPath(watchedDir, filename || '') ||
+      findDevRecordByChangedPath(watchedDir, '.');
+    if (hit) {
+      if (pendingTargetId && pendingTargetId !== hit.id) sawMultiple = true;
+      else pendingTargetId = hit.id;
+    } else {
+      sawMultiple = true;
+    }
+    const prevTimer = devWatchTimers.get(dir);
+    if (prevTimer) clearTimeout(prevTimer);
+    const timer = setTimeout(() => {
+      devWatchTimers.delete(dir);
+      const targetId = !sawMultiple ? pendingTargetId : null;
+      pendingTargetId = null;
+      sawMultiple = false;
+      const task = targetId ? reloadSingleDevPlugin(targetId) : reloadDevPlugins();
+      task.catch((err) => {
+        if (process.env.OCTO_DEBUG) console.warn('[octo] dev reload failed:', err.message);
+      });
+    }, 350);
+    if (typeof timer.unref === 'function') timer.unref();
+    devWatchTimers.set(dir, timer);
+  };
+
   try {
-    devWatcher = fs.watch(dir, { recursive: true }, () => {
-      clearTimeout(devWatchTimer);
-      devWatchTimer = setTimeout(() => {
-        reloadDevPlugins().catch((err) => {
-          if (process.env.OCTO_DEBUG) console.warn('[octo] dev reload failed:', err.message);
+    let recursiveOk = false;
+    try {
+      const watcher = fs.watch(dir, { recursive: true }, (ev, name) => onWatchEvent(dir, ev, name));
+      watcher.on('error', (err) => {
+        if (process.env.OCTO_DEBUG) console.warn('[octo] dev watch:', err.message);
+      });
+      devWatchers.set(dir, watcher);
+      recursiveOk = true;
+    } catch {
+      recursiveOk = false;
+    }
+    if (!recursiveOk) {
+      for (const sub of collectWatchSubdirs(dir)) {
+        if (devWatchers.has(sub)) continue;
+        const watcher = fs.watch(sub, (ev, name) => onWatchEvent(sub, ev, name));
+        watcher.on('error', (err) => {
+          if (process.env.OCTO_DEBUG) console.warn('[octo] dev watch:', err.message);
         });
-      }, 400);
-    });
-    devWatcher.on('error', (err) => {
-      if (process.env.OCTO_DEBUG) console.warn('[octo] dev watch:', err.message);
-    });
+        devWatchers.set(sub, watcher);
+      }
+    }
   } catch (err) {
     if (process.env.OCTO_DEBUG) console.warn('[octo] dev watch failed:', err.message);
   }
@@ -1094,7 +1739,8 @@ async function reloadDevPlugins() {
         const previousById = new Map(devRecords.map((record) => [record.id, record]));
         await Promise.all(devRecords.map((record) => host.unload(record.id)));
         devRecords = [];
-        loadDevPlugins(previousById);
+        closeDevWatchers();
+        await loadDevPlugins(previousById);
       } while (devReloadQueued);
       publishSummary();
       toast('Плагины разработки перезагружены');
@@ -1106,39 +1752,42 @@ async function reloadDevPlugins() {
 }
 
 async function setEnabled(id, enabled) {
-  const record = getRecord(id);
-  if (!record) return { ok: false, error: 'Плагин не найден' };
-  logger.info('plugins', enabled ? 'enabling plugin' : 'disabling plugin', { id });
-  const preview = previewTimers.get(id);
-  if (preview) {
-    clearTimeout(preview);
-    previewTimers.delete(id);
-  }
-
-  if (enabled) {
-    if (!manifestOf(record)) return { ok: false, error: 'Манифест не читается' };
-    record.enabled = true;
-    record.crashCount = 0;
-    record.lastCrashAt = 0;
-    if (!record.dev) {
-      state.patch(record.id, {
-        enabled: true,
-        crashCount: 0,
-        lastCrashAt: 0,
-      });
+  return runPluginOp(id, async () => {
+    const record = getRecord(id);
+    if (!record) return { ok: false, error: 'Плагин не найден' };
+    logger.info('plugins', enabled ? 'enabling plugin' : 'disabling plugin', { id });
+    const preview = previewTimers.get(id);
+    if (preview) {
+      clearTimeout(preview);
+      previewTimers.delete(id);
     }
-    const loaded = await loadRecord(record);
-    publishSummary();
-    if (!loaded) return { ok: false, error: record.lastError || 'Не удалось запустить' };
-    toast(`Плагин «${record.name}» включён`);
-  } else {
-    record.enabled = false;
-    if (!record.dev) state.patch(record.id, { enabled: false });
-    await host.unload(id);
-    toast(`Плагин «${record.name}» выключен`);
-    publishSummary();
-  }
-  return { ok: true };
+
+    if (enabled) {
+      if (!manifestOf(record)) return { ok: false, error: 'Манифест не читается' };
+      record.enabled = true;
+      record.crashCount = 0;
+      record.lastCrashAt = 0;
+      if (!record.dev) {
+        state.patch(record.id, {
+          enabled: true,
+          crashCount: 0,
+          lastCrashAt: 0,
+        });
+      }
+      publishSummary();
+      const loaded = await loadRecord(record);
+      publishSummary();
+      if (!loaded) return { ok: false, error: record.lastError || 'Не удалось запустить' };
+      toast(`Плагин «${record.name}» включён`);
+    } else {
+      record.enabled = false;
+      if (!record.dev) state.patch(record.id, { enabled: false });
+      await host.unload(id);
+      toast(`Плагин «${record.name}» выключен`);
+      publishSummary();
+    }
+    return { ok: true };
+  });
 }
 
 /** Превью косметического пака: включаем на время и возвращаем как было. */
@@ -1173,21 +1822,24 @@ async function togglePlugin(id) {
 }
 
 async function reloadPlugin(id) {
-  const record = getRecord(id);
-  if (!record) return { ok: false, error: 'Плагин не найден' };
-  if (record.enabled !== true) return { ok: false, error: 'Плагин выключен' };
-  await host.unload(id);
-  const fresh = getRecord(id) || record;
-  fresh.lastError = '';
-  if (!fresh.dev) state.set(fresh);
-  const loaded = await loadRecord(fresh, { silent: true });
-  publishSummary();
-  if (!loaded) return { ok: false, error: fresh.lastError || 'Не удалось запустить' };
-  toast(`Плагин «${fresh.name}» перезагружен`);
-  return { ok: true };
+  return runPluginOp(id, async () => {
+    const record = getRecord(id);
+    if (!record) return { ok: false, error: 'Плагин не найден' };
+    if (record.enabled !== true) return { ok: false, error: 'Плагин выключен' };
+    await host.unload(id);
+    const fresh = getRecord(id) || record;
+    fresh.lastError = '';
+    if (!fresh.dev) state.patch(fresh.id, { lastError: '' });
+    const loaded = await loadRecord(fresh, { silent: true });
+    publishSummary();
+    if (!loaded) return { ok: false, error: fresh.lastError || 'Не удалось запустить' };
+    toast(`Плагин «${fresh.name}» перезагружен`);
+    return { ok: true };
+  });
 }
 
 async function rollbackPlugin(id, version) {
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
   const record = getRecord(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
   const entry = (record.history || []).find((item) => item.version === version);
@@ -1206,49 +1858,80 @@ async function rollbackPlugin(id, version) {
     noLink: true,
   });
   if (response !== 0) return { ok: false, cancelled: true };
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
 
-  if (host.getHost(id)) await host.unload(id);
-  const result = installer.rollback(id, version);
-  if (!result.ok) {
-    await showError(result.error, 'Откат не выполнен');
-    if (record.enabled) await loadRecord(record, { silent: true });
-    publishSummary();
-    return result;
-  }
-
-  if (result.record.enabled) await loadRecord(result.record, { silent: true });
-  toast(`«${result.record.name}» откатан до ${result.record.version}`);
+  busy = { scope: 'rollback', id };
   publishSummary();
-  return { ok: true, record: result.record };
+  try {
+    return await runPluginOp(id, async () => {
+      const fresh = getRecord(id);
+      if (!fresh) return { ok: false, error: 'Плагин не найден' };
+      if (host.getHost(id)) await host.unload(id);
+      const result = installer.rollback(id, version);
+      if (!result.ok) {
+        await showError(result.error, 'Откат не выполнен');
+        if (fresh.enabled) await loadRecord(fresh, { silent: true });
+        return result;
+      }
+
+      if (result.record.enabled) await loadRecord(result.record, { silent: true });
+      toast(`«${result.record.name}» откатан до ${result.record.version}`);
+      return { ok: true, record: result.record };
+    });
+  } finally {
+    busy = null;
+    publishSummary();
+  }
 }
 
-async function removePlugin(id) {
+async function removePlugin(id, { auto = false } = {}) {
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
   const record = getRecord(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
 
-  const { response } = await showMessage({
-    type: 'warning',
-    title: 'Удалить плагин',
-    message: `Удалить «${record.name}»?`,
-    detail:
-      'Файлы плагина, его настройки и сохранённые данные будут удалены. ' +
-      'Действие нельзя отменить.',
-    buttons: ['Удалить', 'Отмена'],
-    defaultId: 1,
-    cancelId: 1,
-    noLink: true,
-  });
-  if (response !== 0) return { ok: false, cancelled: true };
-
-  await host.unload(id);
-  if (record.dev) {
-    devRecords = devRecords.filter((item) => item.id !== id);
-  } else {
-    installer.remove(id);
+  if (!auto) {
+    const { response } = await showMessage({
+      type: 'warning',
+      title: 'Удалить плагин',
+      message: `Удалить «${record.name}»?`,
+      detail:
+        'Файлы плагина, его настройки и сохранённые данные будут удалены. ' +
+        'Действие нельзя отменить.',
+      buttons: ['Удалить', 'Отмена'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    });
+    if (response !== 0) return { ok: false, cancelled: true };
   }
-  toast(`Плагин «${record.name}» удалён`);
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
+
+  busy = { scope: 'remove', id };
   publishSummary();
-  return { ok: true };
+  try {
+    return await runPluginOp(id, async () => {
+      const fresh = getRecord(id);
+      if (!fresh) return { ok: false, error: 'Плагин не найден' };
+      const preview = previewTimers.get(id);
+      if (preview) {
+        clearTimeout(preview);
+        previewTimers.delete(id);
+      }
+      externalUpdates.delete(id);
+      proposedUpdates.delete(id);
+      await host.unload(id);
+      if (fresh.dev) {
+        devRecords = devRecords.filter((item) => item.id !== id);
+      } else {
+        installer.remove(id);
+      }
+      toast(`Плагин «${fresh.name}» удалён`);
+      return { ok: true };
+    });
+  } finally {
+    busy = null;
+    publishSummary();
+  }
 }
 
 async function setPluginAutoUpdate(id, value) {
@@ -1269,10 +1952,13 @@ function savePluginSetting(id, key, value) {
   const setting = manifest?.settings?.find((item) => item.key === key);
   if (!setting) return { ok: false, error: 'Неизвестная настройка' };
   if (setting.type === 'action') return { ok: false, error: 'Это кнопка действия' };
+  if (setting.type === 'section') return { ok: false, error: 'Это заголовок раздела' };
 
   if (setting.type === 'secret') {
+    host.flushRuntime?.(record.id);
+    const freshRecord = getRecord(id) || record;
     const raw = typeof value === 'string' ? value : '';
-    const secrets = { ...(record.secrets || {}) };
+    const secrets = { ...(freshRecord.secrets || {}) };
     if (!raw) {
       delete secrets[key];
     } else {
@@ -1288,10 +1974,9 @@ function savePluginSetting(id, key, value) {
         return { ok: false, error: `Не удалось сохранить секрет: ${err.message}` };
       }
     }
-    record.secrets = secrets;
-    if (!record.dev) state.patch(record.id, { secrets });
-    host.updateSecrets(record.id, secrets);
-    if (managerWindow.isOpen()) managerWindow.send(managerState());
+    freshRecord.secrets = secrets;
+    if (!freshRecord.dev) state.patch(freshRecord.id, { secrets });
+    host.updateSecrets(freshRecord.id, secrets);
     publishSummary();
     return { ok: true };
   }
@@ -1302,8 +1987,21 @@ function savePluginSetting(id, key, value) {
     installer.setRecordSettings(record, { [key]: value });
   }
   host.updateSettings(record);
-  if (managerWindow.isOpen()) managerWindow.send(managerState());
   publishSummary();
+  return { ok: true };
+}
+
+function resetPluginSettings(id) {
+  const record = getRecord(id);
+  if (!record) return { ok: false, error: 'Плагин не найден' };
+  const manifest = manifestOf(record);
+  if (!manifest) return { ok: false, error: 'Манифест не читается' };
+  const defaults = settingsDefaults(manifest);
+  record.settings = defaults;
+  if (!record.dev) state.patch(record.id, { settings: defaults });
+  host.updateSettings(record);
+  publishSummary();
+  toast(`Настройки «${record.name}» сброшены`);
   return { ok: true };
 }
 
@@ -1319,13 +2017,303 @@ function triggerPluginSettingAction(id, key) {
   return { ok: true };
 }
 
-function openPluginDevTools(id) {
+function openPluginDevTools(id, windowId = '') {
   const record = getRecord(id);
-  if (!record || !record.dev) {
-    return { ok: false, error: 'DevTools доступен только для dev-плагинов' };
+  if (!record || (!record.dev && !settings().developerMode)) {
+    return { ok: false, error: 'Включите режим разработчика в настройках плагинов' };
   }
-  if (!host.openDevTools(id)) return { ok: false, error: 'Плагин сейчас не запущен' };
+  if (windowId) {
+    if (!panelWindow.openDevTools(id, windowId)) {
+      return { ok: false, error: 'Окно плагина не открыто' };
+    }
+    return { ok: true };
+  }
+  if (!host.openDevTools(id, { allowAll: settings().developerMode })) {
+    return { ok: false, error: 'Плагин сейчас не запущен' };
+  }
   return { ok: true };
+}
+
+function collectPackEntries(rootDir, currentDir = rootDir, entries = [], totalRef = { bytes: 0 }) {
+  const items = fs.readdirSync(currentDir, { withFileTypes: true });
+  for (const item of items) {
+    if (
+      item.name === '.git' ||
+      item.name === 'node_modules' ||
+      item.name === '.DS_Store' ||
+      item.name.endsWith('.octoplugin')
+    ) {
+      continue;
+    }
+    const full = path.join(currentDir, item.name);
+    if (item.isSymbolicLink()) continue;
+    if (item.isDirectory()) {
+      collectPackEntries(rootDir, full, entries, totalRef);
+      continue;
+    }
+    if (!item.isFile()) continue;
+
+    const rel = path.relative(rootDir, full).replace(/\\/g, '/');
+    if (!isSafeRelativePath(rel)) continue;
+    if (entries.length >= LIMITS.files) {
+      throw new Error(`Слишком много файлов в пакете (максимум ${LIMITS.files})`);
+    }
+    const data = fs.readFileSync(full);
+    if (data.length > LIMITS.fileBytes) {
+      throw new Error(`Файл «${rel}» больше ${Math.round(LIMITS.fileBytes / 1024 / 1024)} МБ`);
+    }
+    totalRef.bytes += data.length;
+    if (totalRef.bytes > LIMITS.totalBytes) {
+      throw new Error(`Плагин больше ${Math.round(LIMITS.totalBytes / 1024 / 1024)} МБ`);
+    }
+    entries.push({ name: rel, data });
+  }
+  return entries;
+}
+
+async function addDevFolder() {
+  const parent = parentWindow();
+  const result = await showOpenDialog(parent, {
+    title: 'Подключить папку разработки',
+    properties: ['openDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+  const dir = path.resolve(result.filePaths[0]);
+  const current = settings().devDirs || [];
+  if (current.includes(dir)) {
+    toast('Эта папка уже подключена');
+    return { ok: true, devDirs: current };
+  }
+  if (current.length >= 16) {
+    return { ok: false, error: 'Можно подключить не более 16 папок разработки' };
+  }
+  const next = [...current, dir];
+  state.saveSettings({ devDirs: next, developerMode: true });
+  await reloadDevPlugins();
+  return { ok: true, devDirs: settings().devDirs };
+}
+
+async function removeDevFolder(dir) {
+  const target = path.resolve(String(dir || ''));
+  const current = settings().devDirs || [];
+  const next = current.filter((item) => path.resolve(item) !== target);
+  state.saveSettings({ devDirs: next });
+  await reloadDevPlugins();
+  return { ok: true, devDirs: settings().devDirs };
+}
+
+function slugifyPluginId(raw) {
+  let clean = String(raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/-+$/g, '');
+  if (clean && !/^[a-z]/.test(clean)) clean = `p-${clean}`.slice(0, 48).replace(/-+$/g, '');
+  return clean.length >= 2 ? clean : 'my-plugin';
+}
+
+function escapeHtmlAttrText(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+async function createPluginTemplate(payload = {}) {
+  const rawName =
+    typeof payload.name === 'string' && payload.name.trim()
+      ? payload.name.trim().slice(0, 60)
+      : 'Мой плагин';
+  const id = slugifyPluginId(payload.id || rawName);
+  const parent = parentWindow();
+  const result = await showOpenDialog(parent, {
+    title: 'Выберите папку для нового плагина',
+    properties: ['openDirectory', 'createDirectory'],
+  });
+  if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+
+  const targetDir = path.join(path.resolve(result.filePaths[0]), id);
+  if (fs.existsSync(targetDir)) {
+    return { ok: false, error: `Папка «${id}» уже существует` };
+  }
+
+  const manifest = {
+    id,
+    name: rawName,
+    version: '0.1.0',
+    apiVersion: 1,
+    description: 'Новый плагин для TikTok Octo',
+    author: 'developer',
+    license: 'MIT',
+    minAppVersion: '2.0.0',
+    main: 'main.js',
+    permissions: ['ui:window'],
+    settings: [
+      {
+        key: 'enabled_feature',
+        type: 'boolean',
+        title: 'Включить функцию',
+        default: true,
+      },
+    ],
+  };
+
+  const valid = validateManifest(manifest);
+  if (!valid.ok) {
+    return { ok: false, error: (valid.errors && valid.errors.join('; ')) || 'Ошибка манифеста' };
+  }
+
+  fs.mkdirSync(targetDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(targetDir, 'plugin.json'),
+    JSON.stringify(manifest, null, 2) + '\n',
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(targetDir, 'main.js'),
+    [
+      `'use strict';`,
+      ``,
+      `function openPanel() {`,
+      `  return octo.ui.window.open({`,
+      `    id: 'main',`,
+      `    title: ${JSON.stringify(rawName)},`,
+      `    file: 'panel.html',`,
+      `    width: 460,`,
+      `    height: 540,`,
+      `  });`,
+      `}`,
+      ``,
+      `octo.onActivate(async () => {`,
+      `  console.log('Плагин запущен');`,
+      ``,
+      `  await octo.commands.add({`,
+      `    id: 'open',`,
+      `    title: 'Открыть панель',`,
+      `    run: openPanel,`,
+      `  });`,
+      ``,
+      `  await octo.ui.toolbar.add({`,
+      `    id: 'main',`,
+      `    title: ${JSON.stringify(rawName)},`,
+      `    run: openPanel,`,
+      `  });`,
+      `});`,
+      ``,
+    ].join('\n'),
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(targetDir, 'panel.html'),
+    [
+      `<!doctype html>`,
+      `<html lang="ru">`,
+      `<head>`,
+      `  <meta charset="utf-8" />`,
+      `  <link rel="stylesheet" href="__octo_ui.css" />`,
+      `</head>`,
+      `<body style="padding: 16px;">`,
+      `  <div class="octo-card octo-stack">`,
+      `    <h3>${escapeHtmlAttrText(rawName)}</h3>`,
+      `    <p>Отредактируйте panel.html, panel.js и main.js — изменения подхватятся автоматически.</p>`,
+      `    <button class="octo-btn octo-btn--primary" id="ping">Проверить toast</button>`,
+      `  </div>`,
+      `  <script src="panel.js" defer></script>`,
+      `</body>`,
+      `</html>`,
+      ``,
+    ].join('\n'),
+    'utf8',
+  );
+  fs.writeFileSync(
+    path.join(targetDir, 'panel.js'),
+    [
+      `'use strict';`,
+      `document.getElementById('ping')?.addEventListener('click', () => {`,
+      `  octoPanel.notify('Работает!');`,
+      `});`,
+      ``,
+    ].join('\n'),
+    'utf8',
+  );
+
+  const devDirs = settings().devDirs || [];
+  if (!devDirs.includes(targetDir) && devDirs.length < 16) {
+    state.saveSettings({ devDirs: [...devDirs, targetDir], developerMode: true });
+  } else if (!settings().developerMode) {
+    state.saveSettings({ developerMode: true });
+  }
+  await reloadDevPlugins();
+  toast(`Шаблон плагина «${id}» создан`);
+  return { ok: true, id, dir: targetDir };
+}
+
+async function packDevPlugin(id) {
+  const record = getRecord(id);
+  if (!record || !record.dev || !record.devDir) {
+    return { ok: false, error: 'Сборка пакета доступна только для папок разработки' };
+  }
+  const inspection = installer.inspectDirectory(record.devDir);
+  if (!inspection.ok) {
+    return { ok: false, error: inspection.error || 'Ошибка проверки плагина' };
+  }
+
+  let archive;
+  try {
+    const entries = collectPackEntries(record.devDir);
+    archive = createZip(entries);
+  } catch (err) {
+    return { ok: false, error: err?.message || 'Не удалось собрать архив' };
+  }
+  if (archive.length > LIMITS.packageBytes) {
+    return {
+      ok: false,
+      error: `Архив больше ${Math.round(LIMITS.packageBytes / 1024 / 1024)} МБ`,
+    };
+  }
+
+  const parent = parentWindow();
+  const saveResult = await showSaveDialog(parent, {
+    title: 'Сохранить пакет плагина',
+    defaultPath: path.join(
+      path.dirname(record.devDir),
+      `${record.id}-${record.version}.octoplugin`,
+    ),
+    filters: [{ name: 'Пакеты Octo', extensions: ['octoplugin', 'zip'] }],
+  });
+  if (saveResult.canceled || !saveResult.filePath) return { ok: false, canceled: true };
+
+  const outPath =
+    saveResult.filePath.endsWith('.octoplugin') || saveResult.filePath.endsWith('.zip')
+      ? saveResult.filePath
+      : `${saveResult.filePath}.octoplugin`;
+  fs.writeFileSync(outPath, archive);
+  const hash = sha256(archive);
+  toast(`Пакет сохранён: ${path.basename(outPath)}`);
+  return { ok: true, path: outPath, sha256: hash, bytes: archive.length };
+}
+
+function copyAiGuide() {
+  const candidates = [
+    path.join(__dirname, '..', '..', 'renderer', 'plugins-docs', 'llms.txt'),
+    path.join(__dirname, '..', '..', '..', 'docs', 'plugins', 'llms.txt'),
+  ];
+  for (const file of candidates) {
+    try {
+      if (fs.existsSync(file)) {
+        const text = fs.readFileSync(file, 'utf8');
+        clipboard.writeText(text);
+        toast('Документация API для AI скопирована в буфер обмена');
+        return { ok: true, bytes: Buffer.byteLength(text, 'utf8') };
+      }
+    } catch {
+      /* пробуем следующий путь */
+    }
+  }
+  return { ok: false, error: 'Файл llms.txt не найден' };
 }
 
 async function setPluginPermission(id, permission, enabled) {
@@ -1364,9 +2352,40 @@ async function resetPluginPermissions(id) {
   return { ok: true, permissions };
 }
 
+async function requestPluginPermission(id, permission, reason = '') {
+  const record = getRecord(id);
+  if (!record) return { ok: false, error: 'Плагин не найден' };
+  if (!isKnownPermission(permission)) return { ok: false, error: 'Неизвестное разрешение' };
+  if (Array.isArray(record.permissions) && record.permissions.includes(permission)) {
+    return { ok: true, result: true };
+  }
+  const [permInfo] = describePermissions([permission]);
+  const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 240) : '';
+  const detailLines = [
+    `${permInfo.label} (риск: ${riskLabel(permInfo.risk)})`,
+    permInfo.description,
+  ];
+  if (cleanReason) detailLines.push('', `Причина плагина: ${cleanReason}`);
+
+  const { response } = await showMessage({
+    type: 'question',
+    title: 'Запрос разрешения',
+    message: `Плагин «${record.name}» запрашивает разрешение «${permInfo.label}»`,
+    detail: detailLines.join('\n'),
+    buttons: ['Разрешить', 'Отклонить'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return { ok: true, result: false };
+  await setPluginPermission(id, permission, true);
+  return { ok: true, result: true };
+}
+
 function saveSettings(patch) {
   const next = {};
   if (patch.autoUpdate !== undefined) next.autoUpdate = patch.autoUpdate === true;
+  if (patch.developerMode !== undefined) next.developerMode = patch.developerMode === true;
   if (patch.updateIntervalHours !== undefined) {
     const value = Number(patch.updateIntervalHours);
     if (![0, 1, 6, 24].includes(value)) return { ok: false, error: 'Некорректный интервал' };
@@ -1412,6 +2431,7 @@ function saveSettings(patch) {
     registry.reset();
     catalog = { status: 'idle', updatedAt: '', fetchedAt: 0, error: '', plugins: [] };
   }
+  scheduleUpdates();
   publishSummary();
   return { ok: true };
 }
@@ -1419,25 +2439,32 @@ function saveSettings(patch) {
 async function updatePlugin(id) {
   const record = getRecord(id);
   if (!record) return { ok: false, error: 'Плагин не найден' };
-  if (record.source !== 'registry' || record.dev) {
-    return { ok: false, error: 'Обновление из каталога доступно только для плагинов из каталога' };
+  if (record.dev || !['registry', 'file', 'url'].includes(record.source)) {
+    return { ok: false, error: 'Обновление недоступно для этого плагина' };
   }
-  let item = findCatalogItem(id, record.registryUrl);
-  if (!item) {
-    await refreshCatalog({ silent: true });
-    item = findCatalogItem(id, record.registryUrl);
+  let release = resolveLatestRelease(record);
+  if (!release) {
+    await checkSinglePluginUpdate(id, { silent: true });
+    release = resolveLatestRelease(record);
   }
-  if (!item) return { ok: false, error: 'Плагин не найден в каталоге' };
-  return performUpdate(record, item.latest, { auto: false });
+  if (!release) return { ok: false, error: 'Обновление не найдено' };
+  logger.info('plugins', 'updatePlugin', {
+    id,
+    from: record.version,
+    to: release.version || '',
+    sourceType: release.sourceType || 'registry',
+  });
+  return performUpdate(record, release, { auto: false });
 }
 
 async function updateAll() {
+  if (busy) return { ok: false, error: 'Другая операция с плагинами уже идёт' };
   const records = state.list();
   const planned = [];
   for (const record of records) {
-    if (record.source !== 'registry' || record.dev) continue;
-    const item = findCatalogItem(record.id, record.registryUrl);
-    const update = updateInfo(record, item?.latest || null);
+    if (record.dev || !['registry', 'file', 'url'].includes(record.source)) continue;
+    const latest = resolveLatestRelease(record);
+    const update = updateInfo(record, latest);
     if (update && !update.blocked && !update.incompatible) {
       planned.push({ record, update });
     }
@@ -1447,20 +2474,33 @@ async function updateAll() {
     return { ok: true, updated: 0 };
   }
 
-  let updated = 0;
-  for (const entry of planned) {
-    const record = getRecord(entry.record.id);
-    if (!record) continue;
-    if (entry.update.requiresApproval) {
-      // Новые разрешения всегда подтверждает пользователь — даже при «обновить всё».
-      const result = await performUpdate(record, entry.update.release, { auto: false });
-      if (result.ok) updated += 1;
-    } else {
-      const result = await performUpdate(record, entry.update.release, { auto: true });
-      if (result.ok) updated += 1;
-    }
-  }
+  busy = { scope: 'update-all', id: '' };
   publishSummary();
+  let updated = 0;
+  try {
+    for (const entry of planned) {
+      const record = getRecord(entry.record.id);
+      if (!record) continue;
+      if (entry.update.requiresApproval) {
+        // Новые разрешения всегда подтверждает пользователь — даже при «обновить всё».
+        const result = await performUpdate(record, entry.update.release, {
+          auto: false,
+          managedBusy: true,
+        });
+        if (result.ok) updated += 1;
+      } else {
+        const result = await performUpdate(record, entry.update.release, {
+          auto: true,
+          interactiveOnExpansion: true,
+          managedBusy: true,
+        });
+        if (result.ok) updated += 1;
+      }
+    }
+  } finally {
+    busy = null;
+    publishSummary();
+  }
   toast(updated ? `Обновлено плагинов: ${updated}` : 'Обновления не установлены');
   return { ok: true, updated };
 }
@@ -1468,12 +2508,23 @@ async function updateAll() {
 async function dispatchAction(action, payload) {
   switch (action) {
     case 'refreshCatalog':
-      await refreshCatalog({ silent: false });
+      await refreshCatalog({
+        silent: payload?.silent === true,
+        force: payload?.force !== false,
+      });
       return {};
     case 'install':
       return installFromRegistry(String(payload.id || ''));
     case 'installFile':
       return installFromFile();
+    case 'installFilePath':
+      return installFromPath(String(payload.path || ''));
+    case 'installUrl':
+      return installFromUrl(String(payload.url || ''));
+    case 'checkPluginUpdate':
+      return checkSinglePluginUpdate(String(payload.id || ''), {
+        silent: payload?.silent === true,
+      });
     case 'remove':
       return removePlugin(String(payload.id || ''));
     case 'toggle':
@@ -1487,12 +2538,17 @@ async function dispatchAction(action, payload) {
       return rollbackPlugin(String(payload.id || ''), String(payload.version || ''));
     case 'logs':
       return { logs: host.getLogs(String(payload.id || '')) };
+    case 'clearLogs':
+      host.clearLogs(String(payload.id || ''));
+      return { logs: [] };
     case 'autoUpdate':
       return setPluginAutoUpdate(String(payload.id || ''), payload.value === true);
     case 'setSettings':
       return saveSettings(payload.patch || {});
     case 'pluginSettings':
       return savePluginSetting(String(payload.id || ''), String(payload.key || ''), payload.value);
+    case 'resetPluginSettings':
+      return resetPluginSettings(String(payload.id || ''));
     case 'pluginSettingAction':
       return triggerPluginSettingAction(String(payload.id || ''), String(payload.key || ''));
     case 'pluginPermission':
@@ -1504,17 +2560,76 @@ async function dispatchAction(action, payload) {
     case 'resetPermissions':
       return resetPluginPermissions(String(payload.id || ''));
     case 'openDevTools':
-      return openPluginDevTools(String(payload.id || ''));
+      return openPluginDevTools(String(payload.id || ''), String(payload.windowId || ''));
+    case 'addDevFolder':
+      return addDevFolder();
+    case 'removeDevFolder':
+      return removeDevFolder(String(payload.dir || ''));
+    case 'createPluginTemplate':
+      return createPluginTemplate(payload || {});
+    case 'packDevPlugin':
+      return packDevPlugin(String(payload.id || ''));
+    case 'omniboxQuery':
+      return { items: await host.queryOmnibox(String(payload?.query || '')) };
+    case 'omniboxSelect':
+      return {
+        ok: host.selectOmnibox(
+          String(payload?.pluginId || ''),
+          String(payload?.providerId || ''),
+          String(payload?.itemId || ''),
+          { inTab: Boolean(payload?.inTab) },
+        ),
+      };
+    case 'copyAiGuide':
+      return copyAiGuide();
     case 'update':
       return updatePlugin(String(payload.id || ''));
     case 'updateAll':
       return updateAll();
     case 'checkUpdates':
-      await checkForUpdates({ auto: false, silent: false });
+      await checkForUpdates({
+        auto: payload?.auto === true && process.env.OCTO_E2E === '1',
+        forceE2e: process.env.OCTO_E2E === '1',
+        silent: payload?.silent === true,
+      });
       return {};
     case 'openFolder':
       shell.openPath(state.pluginsDir());
       return {};
+    case 'openPluginDataFolder': {
+      const id = String(payload.id || '');
+      const record = getRecord(id);
+      if (!record) return { ok: false, error: 'Плагин не найден' };
+      try {
+        const dir = filesBridge.ensurePluginDataDir(id);
+        await shell.openPath(dir);
+        return { ok: true };
+      } catch (err) {
+        return { ok: false, error: err?.message || 'Не удалось открыть папку' };
+      }
+    }
+    case 'clearPluginFiles': {
+      const id = String(payload.id || '');
+      const record = getRecord(id);
+      if (!record) return { ok: false, error: 'Плагин не найден' };
+      const { response } = await showMessage({
+        type: 'warning',
+        title: 'Очистить файлы плагина',
+        message: `Удалить сохранённые файлы «${record.name}»?`,
+        detail:
+          'Все локальные файлы в папке данных плагина будут удалены. Настройки и обычное хранилище не затронутся.',
+        buttons: ['Очистить', 'Отмена'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      if (response !== 0) return { ok: false, cancelled: true };
+      const cleared = filesBridge.clearPluginData(id);
+      if (!cleared.ok) return cleared;
+      toast(`Файлы плагина «${record.name}» очищены`);
+      publishSummary();
+      return { ok: true, ...cleared.result };
+    }
     case 'openDocs':
       openDocs();
       return {};
@@ -1547,6 +2662,11 @@ function init(options = {}) {
 
   host.init({
     onChange: () => safePublish(),
+    onCheckUpdate: (id) => checkSinglePluginUpdate(id, { silent: true }),
+    onProposeUpdate: (id, spec) => proposePluginUpdate(id, spec),
+    onGetUpdateInfo: (id) => getPluginUpdateInfo(id),
+    onRequestPermission: (id, permission, reason) =>
+      requestPluginPermission(id, permission, reason),
     onError: (id, message, options = {}) => {
       const record = getRecord(id);
       if (record) {
@@ -1594,6 +2714,18 @@ function init(options = {}) {
     .finally(() => {
       loadDevPlugins();
       publishSummary();
+      scheduleUpdates();
+      if (
+        process.env.OCTO_E2E !== '1' &&
+        settings().autoUpdate &&
+        settings().updateIntervalHours > 0
+      ) {
+        startupUpdateTimer = setTimeout(() => {
+          startupUpdateTimer = null;
+          checkForUpdates({ auto: true, silent: true }).catch(() => {});
+        }, 25_000);
+        if (typeof startupUpdateTimer.unref === 'function') startupUpdateTimer.unref();
+      }
       logger.info('plugins', 'initialized', {
         installed: ctx.plugins?.installedCount,
         enabled: ctx.plugins?.enabledCount,
@@ -1602,21 +2734,18 @@ function init(options = {}) {
 }
 
 function dispose() {
-  clearTimeout(devWatchTimer);
-  if (devWatcher) {
-    try {
-      devWatcher.close();
-    } catch {
-      /* наблюдатель уже закрыт */
-    }
-    devWatcher = null;
-  }
+  clearUpdateTimers();
+  for (const timer of devWatchTimers.values()) clearTimeout(timer);
+  devWatchTimers.clear();
+  closeDevWatchers();
   docsWindow.close();
   managerWindow.close();
+  host.flushAllRuntime?.();
   host.unloadAll().catch(() => {});
 }
 
 async function suspend() {
+  clearUpdateTimers();
   docsWindow.close();
   managerWindow.close();
   await host.unloadAll().catch(() => {});
@@ -1629,32 +2758,91 @@ async function resume() {
     if (record.enabled) await loadRecord(record, { silent: true });
   }
   await loadInstalled().catch(() => {});
+  scheduleUpdates();
   publishSummary();
 }
 
 function openManager() {
   managerWindow.open();
   publishSummary();
+  if (
+    catalog.status === 'idle' ||
+    (catalog.status !== 'loading' && Date.now() - (catalog.fetchedAt || 0) > 5 * 60 * 1000)
+  ) {
+    refreshCatalog({ silent: true, force: false }).catch(() => {});
+  }
 }
 
 function closeManager() {
   managerWindow.close();
 }
 
-function onPageReady(info) {
-  host.onPageReady(info);
+function onPageReady(info, wc) {
+  host.onPageReady(info, wc);
 }
 
-function onPageNavigate(info) {
-  host.onPageNavigate(info);
+function onChatReady(wc) {
+  host.onChatReady(wc);
+}
+
+function onFrameReady(wc, frame) {
+  host.onFrameReady(wc, frame);
+}
+
+function onPageNavigate(info, wc) {
+  host.onPageNavigate(info, wc);
+}
+
+function onTabsChange() {
+  host.onTabsChange();
+}
+
+function onAppStateChange() {
+  host.onAppStateChange();
+}
+
+function getAiTools() {
+  return host.getAiTools();
+}
+
+function invokeAiTool(name, args) {
+  return host.invokeAiTool(name, args);
+}
+
+function getSeekMarkers() {
+  return host.getSeekMarkers();
+}
+
+function dispatchDeepLink(parsed) {
+  return host.dispatchDeepLink(parsed);
 }
 
 function onThemeChange(payload) {
   host.onThemeChange(payload);
 }
 
+function onLanguageChange() {
+  host.onLanguageChange();
+}
+
 function onPlaybackChange() {
   host.onPlaybackChange();
+}
+
+function onChatStatusChange() {
+  host.onChatStatusChange();
+}
+
+function onStreaksChange(snapshot) {
+  host.onStreaksChange(snapshot);
+}
+
+function getChatSlashCommands() {
+  return host.getChatSlashCommands();
+}
+
+function invokeChatSlash(req) {
+  return host.invokeChatSlash(req);
 }
 
 function cancelDialog() {
@@ -1698,6 +2886,123 @@ function menuItems() {
   });
 }
 
+function inspectArchiveBuffer(buffer, { source = 'ai' } = {}) {
+  const inspection = installer.inspectPackage(buffer, {});
+  if (!inspection.ok) return { ok: false, error: inspection.error || 'Пакет не проверен' };
+  const applied = applyInspection(inspection);
+  if (!applied.ok) return { ok: false, error: applied.error || 'Пакет несовместим' };
+  const preview = installer.preview(inspection, { source });
+  return {
+    ok: true,
+    inspection,
+    preview,
+    update: Boolean(applied.current),
+    updateDiff: computeUpdateDiff(applied.current, inspection),
+  };
+}
+
+async function installFromBuffer(buffer, { source = 'ai', auto = true, enable = true } = {}) {
+  if (busy) {
+    return { ok: false, error: 'Другая операция с плагинами уже идёт' };
+  }
+  const inspection = installer.inspectPackage(buffer, {});
+  if (!inspection.ok) {
+    return { ok: false, error: inspection.error || 'Пакет не проверен' };
+  }
+  const res = await installInspection(inspection, { source, auto, enable });
+  if (!res?.ok || !res.record) return res;
+
+  const targetEnabled = enable !== false;
+  if (res.record.enabled !== targetEnabled) {
+    await setEnabled(res.record.id, targetEnabled);
+  }
+  const fresh = getRecord(res.record.id) || res.record;
+  return {
+    ok: true,
+    record: {
+      id: fresh.id,
+      name: fresh.name,
+      version: fresh.version,
+      enabled: fresh.enabled === true,
+      lastError: fresh.lastError || '',
+      permissions: fresh.permissions || [],
+    },
+  };
+}
+
+const READABLE_PLUGIN_EXTS = new Set([
+  '.json',
+  '.js',
+  '.mjs',
+  '.cjs',
+  '.css',
+  '.html',
+  '.md',
+  '.txt',
+  '.svg',
+]);
+
+function readPluginFiles(id) {
+  const record = getRecord(id);
+  if (!record) return { ok: false, error: 'Плагин не найден' };
+  const rootDir = record.dev && record.devDir ? record.devDir : state.pluginDir(record.id);
+  if (!rootDir || !fs.existsSync(rootDir)) {
+    return { ok: false, error: 'Папка плагина не найдена на диске' };
+  }
+  const files = {};
+  const skipped = [];
+  let count = 0;
+  let limitHit = false;
+  const walk = (dir, prefix) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
+      if (entry.isSymbolicLink()) continue;
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full, rel);
+      } else if (entry.isFile()) {
+        const ext = path.extname(entry.name).toLowerCase();
+        if (!READABLE_PLUGIN_EXTS.has(ext)) continue;
+        if (count >= 25) {
+          limitHit = true;
+          skipped.push({ path: rel, reason: 'file-count-limit' });
+          continue;
+        }
+        try {
+          const stat = fs.statSync(full);
+          if (stat.size > 64 * 1024) {
+            skipped.push({ path: rel, reason: 'too-large', size: stat.size });
+            continue;
+          }
+          files[rel] = fs.readFileSync(full, 'utf8');
+          count += 1;
+        } catch {
+          skipped.push({ path: rel, reason: 'read-error' });
+        }
+      }
+    }
+  };
+  walk(rootDir, '');
+  return {
+    ok: true,
+    id: record.id,
+    name: record.name,
+    version: record.version,
+    enabled: record.enabled === true,
+    source: record.source || 'file',
+    lastError: record.lastError || '',
+    files,
+    ...(skipped.length ? { skipped, truncated: true, limitHit } : { truncated: false }),
+  };
+}
+
 function openFolder() {
   shell.openPath(state.pluginsDir());
 }
@@ -1717,6 +3022,7 @@ function openRules() {
 }
 
 module.exports = {
+  SCHEME_PRIVILEGE: host.SCHEME_PRIVILEGE,
   registerScheme: host.registerScheme,
   init,
   dispose,
@@ -1725,14 +3031,31 @@ module.exports = {
   openManager,
   closeManager,
   onPageReady,
+  onChatReady,
+  onFrameReady,
   onPageNavigate,
+  onTabsChange,
+  onAppStateChange,
   onThemeChange,
+  onLanguageChange,
   onPlaybackChange,
+  onChatStatusChange,
+  onStreaksChange,
+  getAiTools,
+  invokeAiTool,
+  getChatSlashCommands,
+  invokeChatSlash,
+  getSeekMarkers,
+  dispatchDeepLink,
   cancelDialog,
   runCommand,
   handleShortcut,
   contextMenuItems,
   installFromFile,
+  inspectArchiveBuffer,
+  installFromBuffer,
+  readPluginFiles,
+  remove: removePlugin,
   menuItems,
   openFolder,
   openDocs,
@@ -1741,8 +3064,11 @@ module.exports = {
   getSummary: () => ctx.plugins,
   setEnabled,
   setSettings: saveSettings,
+  savePluginSetting,
   setPermission: setPluginPermission,
   resetPermissions: resetPluginPermissions,
+  setBackgroundThrottling: host.setBackgroundThrottling,
   toggle: togglePlugin,
   reloadDevPlugins,
+  checkForUpdates,
 };

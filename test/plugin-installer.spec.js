@@ -346,3 +346,92 @@ test('каталог: find(id, registryUrl) не путает плагин с т
     reg.reset();
   }
 });
+
+test('установщик: блокирует исполняемые/служебные пути, поддельные подписи, NUL в превью и чистит keepData=false', () => {
+  const crypto = require('node:crypto');
+  const installer = require('../src/main/plugins/installer');
+  const { createSignatureManifest } = require('../src/main/plugins/signature');
+
+  // 1. Запрещённые расширения и служебные пути отклоняются.
+  for (const extraName of ['dropper.sh', 'bin/run.exe', '__data/hack.txt', '__octo_ui.css']) {
+    const buf = createZip(
+      new Map([
+        ['plugin.json', JSON.stringify(rawManifest('1.0.0'))],
+        ['index.js', 'octo.log("hi");'],
+        [extraName, 'bad'],
+      ]),
+    );
+    const res = installer.inspectPackage(buf);
+    expect(res.ok, `${extraName} должен быть отклонён`).toBe(false);
+  }
+
+  // 2. Поддельная встроенная подпись OCTO-SIGNATURE.json отклоняется.
+  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const privPem = privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const signedMap = new Map([
+    ['plugin.json', Buffer.from(JSON.stringify(rawManifest('1.0.0')))],
+    ['index.js', Buffer.from('octo.log("orig");')],
+  ]);
+  const sigJson = createSignatureManifest(privPem, {
+    id: 'app.octo.install-test',
+    version: '1.0.0',
+    files: signedMap,
+  });
+  signedMap.set('OCTO-SIGNATURE.json', Buffer.from(sigJson, 'utf8'));
+  signedMap.set('index.js', Buffer.from('octo.log("tampered");'));
+  const tamperedRes = installer.inspectPackage(createZip(signedMap));
+  expect(tamperedRes.ok).toBe(false);
+
+  // 3. Превью исходников не пропускает файлы с NUL-байтом, заменяя \0 на \uFFFD.
+  const nulZip = createZip(
+    new Map([
+      ['plugin.json', JSON.stringify(rawManifest('1.0.0'))],
+      ['index.js', Buffer.from('octo.log("a\0b");', 'utf8')],
+    ]),
+  );
+  const nulInspection = installer.inspectPackage(nulZip);
+  expect(nulInspection.ok, nulInspection.error).toBe(true);
+  const preview = installer.preview(nulInspection);
+  const idxPreview = preview.sourceFiles.find((s) => s.path === 'index.js');
+  expect(idxPreview).toBeTruthy();
+  expect(idxPreview.content).toContain('\uFFFD');
+  expect(idxPreview.content).not.toContain('\0');
+
+  // 4. keepData: false очищает plugins/.storage/<id>.json и plugins/.data/<id>/.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-keepdata-'));
+  const prevUserData = process.env.OCTO_USER_DATA;
+  process.env.OCTO_USER_DATA = root;
+  const statePath = require.resolve('../src/main/plugins/state');
+  const instPath = require.resolve('../src/main/plugins/installer');
+  const prevStateMod = require.cache[statePath];
+  const prevInstMod = require.cache[instPath];
+  delete require.cache[statePath];
+  delete require.cache[instPath];
+  try {
+    const freshState = require('../src/main/plugins/state');
+    const freshInstaller = require('../src/main/plugins/installer');
+    freshState.resetCacheForTests();
+    const id = 'app.octo.install-test';
+
+    const i1 = freshInstaller.inspectPackage(packageBuffer('1.0.0'));
+    expect(freshInstaller.install(i1, { source: 'file' }).ok).toBe(true);
+    freshState.writePluginStorage(id, { secretNote: 'old' });
+    fs.mkdirSync(freshState.pluginDataDir(id), { recursive: true });
+    fs.writeFileSync(path.join(freshState.pluginDataDir(id), 'cache.txt'), 'old');
+    expect(fs.existsSync(freshState.pluginStoragePath(id))).toBe(true);
+    expect(fs.existsSync(freshState.pluginDataDir(id))).toBe(true);
+
+    const i2 = freshInstaller.inspectPackage(packageBuffer('2.0.0'));
+    expect(freshInstaller.install(i2, { source: 'file', keepData: false }).ok).toBe(true);
+    expect(fs.existsSync(freshState.pluginStoragePath(id))).toBe(false);
+    expect(fs.existsSync(freshState.pluginDataDir(id))).toBe(false);
+  } finally {
+    if (prevUserData === undefined) delete process.env.OCTO_USER_DATA;
+    else process.env.OCTO_USER_DATA = prevUserData;
+    if (prevStateMod) require.cache[statePath] = prevStateMod;
+    else delete require.cache[statePath];
+    if (prevInstMod) require.cache[instPath] = prevInstMod;
+    else delete require.cache[instPath];
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

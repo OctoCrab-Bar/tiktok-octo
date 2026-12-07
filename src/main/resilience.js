@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { app, powerMonitor } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
@@ -85,6 +86,8 @@ function init() {
   const state = readState();
   ctx.ecoOnBattery = state.ecoOnBattery !== false;
   ctx.memoryGuard = state.memoryGuard !== false;
+  ctx.lowSpecMode = state.lowSpecMode === true;
+  applyLowSpec(ctx.lowSpecMode);
 
   app.on('will-quit', markCleanExit);
   app.on('before-quit', () => {
@@ -182,11 +185,41 @@ function updatePower() {
   applyEco();
 }
 
+function applyLowSpec(wanted) {
+  const enabled = wanted === true;
+  try {
+    require('./cosmetics').setLowSpec(enabled);
+  } catch {
+    /* косметика ещё не загружена */
+  }
+  try {
+    require('./plugins/atmosphere').pushAll();
+  } catch {
+    /* атмосфера ещё не инициализирована */
+  }
+  try {
+    require('./app-context').syncBackgroundThrottling();
+  } catch {
+    /* окно ещё не создано */
+  }
+}
+
+function memoryLimitMb() {
+  const envLimit = Number(process.env.OCTO_MEMORY_LIMIT_MB);
+  if (envLimit > 0) return envLimit;
+  if (ctx.lowSpecMode) {
+    return Math.min(1200, Math.max(700, Math.round((os.totalmem() / (1024 * 1024)) * 0.2)));
+  }
+  return DEFAULT_MEMORY_LIMIT_MB;
+}
+
 function sync() {
   const state = readState();
   ctx.ecoOnBattery = state.ecoOnBattery !== false;
   ctx.memoryGuard = state.memoryGuard !== false;
+  ctx.lowSpecMode = state.lowSpecMode === true;
   applyEco();
+  applyLowSpec(ctx.lowSpecMode);
 }
 
 function setEcoOnBattery(value) {
@@ -195,6 +228,15 @@ function setEcoOnBattery(value) {
   applyEco();
   pushState();
   toast(ctx.ecoOnBattery ? 'Экономный режим на батарее включён' : 'Экономный режим выключен');
+}
+
+function setLowSpecMode(value) {
+  ctx.lowSpecMode = value === true;
+  writeState({ lowSpecMode: ctx.lowSpecMode });
+  logger.info('resilience', 'low-spec mode changed', { enabled: ctx.lowSpecMode });
+  applyLowSpec(ctx.lowSpecMode);
+  pushState();
+  toast(ctx.lowSpecMode ? 'Режим для слабых ПК включён' : 'Режим для слабых ПК выключен');
 }
 
 function setMemoryGuard(value) {
@@ -250,7 +292,7 @@ async function checkMemory() {
   if (!wc || wc.isDestroyed()) return;
 
   const kb = memoryUsed();
-  const limitMb = Number(process.env.OCTO_MEMORY_LIMIT_MB) || DEFAULT_MEMORY_LIMIT_MB;
+  const limitMb = memoryLimitMb();
   if (kb < limitMb * 1024) return;
   if (memoryReloads >= MAX_RELOADS) return;
 
@@ -295,7 +337,9 @@ module.exports = {
   setSafeMode,
   exitSafeMode,
   setEcoOnBattery,
+  setLowSpecMode,
   setMemoryGuard,
+  memoryLimitMb,
   applyEco,
   updatePower,
   checkMemory,

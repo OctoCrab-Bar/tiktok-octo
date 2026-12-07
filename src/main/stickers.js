@@ -16,8 +16,8 @@
  * сбоку» (ctx.chatView).
  */
 
-const { app, nativeImage, protocol, shell } = require('electron');
-const { showOpenDialog } = require('./dialogs');
+const { app, clipboard, nativeImage, net, protocol, shell } = require('electron');
+const { showMessageBox, showOpenDialog } = require('./dialogs');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -34,6 +34,15 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const THUMB_WIDTH = 160;
 const ID_RE = /^[a-z0-9-]{1,64}$/;
 const EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+const TIKTOK_STICKER_HOSTS = [
+  'tiktokcdn.com',
+  'tiktokcdn-us.com',
+  'tiktokcdn-eu.com',
+  'ttwstatic.com',
+  'byteoversea.com',
+  'ibytedtos.com',
+  'tiktok.com',
+];
 const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -45,18 +54,131 @@ const MIME = {
 let rootDir = '';
 let items = [];
 
+/** Определяет формат изображения по магическим байтам. */
+function detectImageExt(buffer) {
+  if (!buffer || buffer.length < 12) return '';
+  const b = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (
+    b[0] === 0x89 &&
+    b[1] === 0x50 &&
+    b[2] === 0x4e &&
+    b[3] === 0x47 &&
+    b[4] === 0x0d &&
+    b[5] === 0x0a &&
+    b[6] === 0x1a &&
+    b[7] === 0x0a
+  ) {
+    return '.png';
+  }
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return '.jpg';
+  if (
+    b[0] === 0x47 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x38 &&
+    (b[4] === 0x37 || b[4] === 0x39) &&
+    b[5] === 0x61
+  ) {
+    return '.gif';
+  }
+  if (
+    b[0] === 0x52 &&
+    b[1] === 0x49 &&
+    b[2] === 0x46 &&
+    b[3] === 0x46 &&
+    b[8] === 0x57 &&
+    b[9] === 0x45 &&
+    b[10] === 0x42 &&
+    b[11] === 0x50
+  ) {
+    return '.webp';
+  }
+  return '';
+}
+
+function isPrivateIpOrLocalHost(host) {
+  const clean = host.replace(/^\[|\]$/g, '').toLowerCase();
+  if (!clean) return true;
+  if (
+    clean === 'localhost' ||
+    clean.endsWith('.localhost') ||
+    clean.endsWith('.local') ||
+    clean.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (
+    clean === '::1' ||
+    clean === '::' ||
+    clean.startsWith('fe80:') ||
+    clean.startsWith('fc') ||
+    clean.startsWith('fd')
+  ) {
+    return true;
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean);
+  if (!v4) return false;
+  const [a, b] = [Number(v4[1]), Number(v4[2])];
+  if (a === 10 || a === 127 || a === 0 || a >= 224) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  if (a === 169 && b === 254) return true;
+  if (a === 100 && b >= 64 && b <= 127) return true;
+  return false;
+}
+
+function isSafeStickerUrl(rawUrl, allowLocal = false) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      allowLocal &&
+      parsed.protocol === 'http:' &&
+      (host === '127.0.0.1' || host === 'localhost')
+    ) {
+      return true;
+    }
+    if (parsed.protocol !== 'https:') return false;
+    return !isPrivateIpOrLocalHost(host);
+  } catch {
+    return false;
+  }
+}
+
+function hashBuffer(buf) {
+  return crypto.createHash('sha256').update(buf).digest('hex');
+}
+
+function itemHash(item) {
+  if (item.hash) return item.hash;
+  try {
+    const data = fs.readFileSync(itemFile(item));
+    item.hash = hashBuffer(data);
+    return item.hash;
+  } catch {
+    return '';
+  }
+}
+
+function findDuplicateByHash(hash) {
+  if (!hash) return null;
+  return items.find((entry) => itemHash(entry) === hash) || null;
+}
+
+const SCHEME_PRIVILEGE = {
+  scheme: SCHEME,
+  privileges: {
+    standard: true,
+    secure: true,
+    supportFetchAPI: false,
+    corsEnabled: false,
+  },
+};
+
 function registerScheme() {
-  protocol.registerSchemesAsPrivileged([
-    {
-      scheme: SCHEME,
-      privileges: {
-        standard: true,
-        secure: true,
-        supportFetchAPI: false,
-        corsEnabled: false,
-      },
-    },
-  ]);
+  protocol.registerSchemesAsPrivileged([SCHEME_PRIVILEGE]);
 }
 
 function indexPath() {
@@ -80,6 +202,9 @@ function publicItem(item) {
     ext: item.ext,
     size: item.size,
     addedAt: item.addedAt,
+    pack: item.pack || '',
+    favorite: Boolean(item.favorite),
+    usedAt: Number(item.usedAt) || 0,
   };
 }
 
@@ -98,6 +223,12 @@ function normalizeItem(raw) {
       name: String(raw?.name || id).slice(0, 120),
       size: stat.size,
       addedAt: Number(raw?.addedAt) || Date.now(),
+      pack: String(raw?.pack || '')
+        .trim()
+        .slice(0, 60),
+      favorite: Boolean(raw?.favorite),
+      usedAt: Number(raw?.usedAt) || 0,
+      hash: typeof raw?.hash === 'string' && /^[a-f0-9]{64}$/.test(raw.hash) ? raw.hash : '',
     };
   } catch {
     return null;
@@ -118,11 +249,11 @@ function writeIndex() {
   const tmp = `${indexPath()}.${process.pid}.tmp`;
   try {
     fs.mkdirSync(rootDir, { recursive: true });
-    fs.writeFileSync(
-      tmp,
-      JSON.stringify({ version: 1, items: items.map(publicItem) }, null, 2),
-      'utf8',
-    );
+    const serialized = items.map((item) => ({
+      ...publicItem(item),
+      ...(item.hash ? { hash: item.hash } : {}),
+    }));
+    fs.writeFileSync(tmp, JSON.stringify({ version: 2, items: serialized }, null, 2), 'utf8');
     fs.renameSync(tmp, indexPath());
   } catch (err) {
     try {
@@ -134,8 +265,21 @@ function writeIndex() {
   }
 }
 
+function listPacks() {
+  const set = new Set();
+  for (const item of items) {
+    if (item.pack) set.add(item.pack);
+  }
+  return Array.from(set).sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
 function syncState() {
-  ctx.stickers = { items: items.map(publicItem), dir: rootDir };
+  ctx.stickers = { items: items.map(publicItem), packs: listPacks(), dir: rootDir };
+  try {
+    require('./chat-bridge').notifyAuxChanged?.();
+  } catch {
+    /* мост чата ещё не инициализирован */
+  }
 }
 
 function makeThumb(item, source) {
@@ -217,6 +361,54 @@ function isImageAccept(value) {
   return /(?:^|[,;\s])\.?(?:png|jpe?g|webp|gif)(?:[,;\s]|$)/.test(accept);
 }
 
+function ensureDirs() {
+  try {
+    fs.mkdirSync(path.join(rootDir, THUMB_DIR), { recursive: true });
+  } catch {
+    /* каталог недоступен */
+  }
+}
+
+function importLocalFile(source, { pack = '', deduplicate = false } = {}) {
+  const ext = extensionOf(source);
+  if (!MIME[ext]) return { status: 'skipped' };
+
+  try {
+    const stat = fs.statSync(source);
+    if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_BYTES) {
+      return { status: 'skipped' };
+    }
+    const data = fs.readFileSync(source);
+    const hash = hashBuffer(data);
+    if (deduplicate && findDuplicateByHash(hash)) {
+      return { status: 'duplicate' };
+    }
+
+    const id = crypto.randomUUID();
+    const item = {
+      id,
+      ext,
+      name: path.basename(source, ext).slice(0, 120) || 'sticker',
+      size: data.length,
+      addedAt: Date.now(),
+      pack: String(pack || '')
+        .trim()
+        .slice(0, 60),
+      favorite: false,
+      usedAt: 0,
+      hash,
+    };
+    const destination = path.join(rootDir, `${id}${ext}`);
+    fs.writeFileSync(destination, data);
+    makeThumb(item, destination);
+    items.unshift(item);
+    return { status: 'added', item };
+  } catch (err) {
+    if (process.env.OCTO_DEBUG) console.warn('[octo] sticker import:', err.message);
+    return { status: 'skipped' };
+  }
+}
+
 async function addFromDialog() {
   if (!ctx.win || ctx.win.isDestroyed()) return;
   let result;
@@ -236,45 +428,13 @@ async function addFromDialog() {
   }
   if (result.canceled || !result.filePaths.length) return;
 
+  ensureDirs();
   let added = 0;
   let skipped = 0;
-  try {
-    fs.mkdirSync(path.join(rootDir, THUMB_DIR), { recursive: true });
-  } catch {
-    /* каталог недоступен */
-  }
-
   for (const source of result.filePaths) {
-    const ext = extensionOf(source);
-    if (!MIME[ext]) {
-      skipped += 1;
-      continue;
-    }
-
-    try {
-      const stat = fs.statSync(source);
-      if (!stat.isFile() || stat.size > MAX_BYTES) {
-        skipped += 1;
-        continue;
-      }
-
-      const id = crypto.randomUUID();
-      const item = {
-        id,
-        ext,
-        name: path.basename(source, ext).slice(0, 120) || 'sticker',
-        size: stat.size,
-        addedAt: Date.now(),
-      };
-      const destination = path.join(rootDir, `${id}${ext}`);
-      fs.copyFileSync(source, destination);
-      makeThumb(item, destination);
-      items.unshift(item);
-      added += 1;
-    } catch (err) {
-      skipped += 1;
-      if (process.env.OCTO_DEBUG) console.warn('[octo] sticker import:', err.message);
-    }
+    const res = importLocalFile(source);
+    if (res.status === 'added') added += 1;
+    else skipped += 1;
   }
 
   if (added) {
@@ -289,6 +449,194 @@ async function addFromDialog() {
   } else {
     toast('Не удалось добавить картинки: нужен PNG, JPG, WebP или GIF до 8 МБ');
   }
+}
+
+async function addFromFolder() {
+  if (!ctx.win || ctx.win.isDestroyed()) return { ok: false, error: 'no-window' };
+  let result;
+  try {
+    result = await showOpenDialog(ctx.win, {
+      title: 'Импорт пака стикеров',
+      buttonLabel: 'Импортировать',
+      properties: ['openDirectory'],
+    });
+  } catch (err) {
+    toast(`Не удалось открыть выбор папки: ${err.message}`);
+    return { ok: false, error: err.message };
+  }
+  if (result.canceled || !result.filePaths.length) return { ok: false, canceled: true };
+
+  const dir = result.filePaths[0];
+  const pack = path.basename(dir).trim().slice(0, 60) || 'Pack';
+  let entries = [];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    toast('Не удалось прочитать папку стикеров');
+    return { ok: false, error: 'read-failed' };
+  }
+
+  ensureDirs();
+  let added = 0;
+  let duplicate = 0;
+  let checked = 0;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const ext = extensionOf(entry.name);
+    if (!MIME[ext]) continue;
+    if (checked >= 200) break;
+    checked += 1;
+    const res = importLocalFile(path.join(dir, entry.name), { pack, deduplicate: true });
+    if (res.status === 'added') added += 1;
+    else if (res.status === 'duplicate') duplicate += 1;
+  }
+
+  if (added) {
+    writeIndex();
+    syncState();
+    pushState();
+    logger.info('stickers', 'imported pack', { pack, added, duplicate });
+    toast(`Импортирован пак «${pack}»: ${added}`);
+    return { ok: true, pack, added, duplicate };
+  }
+  if (duplicate > 0) {
+    toast('Все стикеры из папки уже есть в коллекции');
+    return { ok: true, pack, added: 0, duplicate };
+  }
+  toast('В папке нет подходящих картинок (PNG, JPG, WebP, GIF до 8 МБ)');
+  return { ok: false, error: 'empty' };
+}
+
+async function readResponseBuffer(res) {
+  const contentLen = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(contentLen) && contentLen > MAX_BYTES) {
+    throw new Error('too-big');
+  }
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_BYTES) throw new Error('too-big');
+    return buf;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value || !value.byteLength) continue;
+    total += value.byteLength;
+    if (total > MAX_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw new Error('too-big');
+    }
+    chunks.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+  }
+  return Buffer.concat(chunks, total);
+}
+
+async function addFromUrl(rawUrl, wc) {
+  const allowLocal = process.env.OCTO_E2E === '1';
+  if (!isSafeStickerUrl(rawUrl, allowLocal)) {
+    toast('Не удалось сохранить стикер');
+    return { ok: false, error: 'invalid-url' };
+  }
+
+  const fetcher =
+    wc && !wc.isDestroyed() && wc.session && typeof wc.session.fetch === 'function'
+      ? wc.session.fetch.bind(wc.session)
+      : net.fetch.bind(net);
+
+  let buf;
+  let finalUrl = rawUrl;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  try {
+    const res = await fetcher(rawUrl, { signal: controller.signal });
+    if (!res || !res.ok) {
+      toast('Не удалось скачать стикер');
+      return { ok: false, error: `http-${res?.status || 0}` };
+    }
+    finalUrl = res.url || rawUrl;
+    if (!isSafeStickerUrl(finalUrl, allowLocal)) {
+      toast('Не удалось сохранить стикер');
+      return { ok: false, error: 'unsafe-redirect' };
+    }
+    buf = await readResponseBuffer(res);
+  } catch (err) {
+    const code = err?.message === 'too-big' ? 'too-big' : 'fetch-failed';
+    toast(code === 'too-big' ? 'Файл слишком большой для сохранения' : 'Не удалось скачать стикер');
+    return { ok: false, error: code };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  const ext = detectImageExt(buf);
+  if (!ext || !MIME[ext]) {
+    toast('Можно сохранить только PNG, JPG, WebP или GIF');
+    return { ok: false, error: 'not-image' };
+  }
+
+  const hash = hashBuffer(buf);
+  const duplicate = findDuplicateByHash(hash);
+  if (duplicate) {
+    toast('Этот стикер уже есть в коллекции');
+    return { ok: true, duplicate: true, id: duplicate.id };
+  }
+
+  let pack = '';
+  let name = 'sticker';
+  try {
+    const parsed = new URL(finalUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (TIKTOK_STICKER_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) {
+      pack = 'TikTok';
+    }
+    const base = path.basename(parsed.pathname || '').replace(/\.[^.]+$/, '');
+    if (base && /^[a-z0-9_.-]+$/i.test(base)) name = base.slice(0, 60);
+  } catch {
+    /* оставляем имя по умолчанию */
+  }
+
+  ensureDirs();
+  const id = crypto.randomUUID();
+  const item = {
+    id,
+    ext,
+    name,
+    size: buf.length,
+    addedAt: Date.now(),
+    pack,
+    favorite: false,
+    usedAt: 0,
+    hash,
+  };
+  try {
+    const destination = path.join(rootDir, `${id}${ext}`);
+    fs.writeFileSync(destination, buf);
+    makeThumb(item, destination);
+  } catch (err) {
+    logger.warn('stickers', 'save url write failed', err?.message);
+    toast('Не удалось сохранить стикер');
+    return { ok: false, error: 'write-failed' };
+  }
+
+  items.unshift(item);
+  writeIndex();
+  syncState();
+  pushState();
+  logger.info('stickers', 'saved from url', { ext, size: buf.length, pack });
+  toast('Стикер сохранён в коллекцию');
+  return { ok: true, id, pack };
+}
+
+function toggleFavorite(id) {
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return false;
+  item.favorite = !item.favorite;
+  writeIndex();
+  syncState();
+  pushState();
+  return true;
 }
 
 function remove(id) {
@@ -1833,6 +2181,15 @@ async function sendItem(item) {
   try {
     const result = await runSend(item, wc, ticket, report);
     writeSendLog({ ...report, result });
+    if (result?.ok && result?.sent !== false && item.id && item.id !== 'dropped') {
+      const stored = items.find((entry) => entry.id === item.id);
+      if (stored) {
+        stored.usedAt = Date.now();
+        writeIndex();
+        syncState();
+        pushState();
+      }
+    }
     return result;
   } catch (err) {
     const message = String(err?.message || err);
@@ -1849,15 +2206,394 @@ async function sendItem(item) {
   }
 }
 
+async function importFromArchiveEntries(entries = []) {
+  if (!rootDir) init();
+  const metaById = new Map();
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || entry.name !== 'stickers/stickers.json' || !Buffer.isBuffer(entry.data)) continue;
+    try {
+      const parsed = JSON.parse(entry.data.toString('utf8'));
+      for (const raw of Array.isArray(parsed?.items) ? parsed.items : []) {
+        if (raw && typeof raw.id === 'string') metaById.set(raw.id, raw);
+      }
+    } catch {
+      /* повреждённый индекс стикеров пропускаем */
+    }
+  }
+
+  let added = 0;
+  let skipped = 0;
+  try {
+    fs.mkdirSync(path.join(rootDir, THUMB_DIR), { recursive: true });
+  } catch {
+    return { added: 0, skipped: 0 };
+  }
+
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (!entry || typeof entry.name !== 'string' || !Buffer.isBuffer(entry.data)) continue;
+    if (!entry.name.startsWith('stickers/') || entry.name === 'stickers/stickers.json') continue;
+    if (entry.name.includes('/thumbs/')) continue;
+    if (entry.data.length === 0 || entry.data.length > MAX_BYTES) {
+      skipped += 1;
+      continue;
+    }
+
+    const ext = detectImageExt(entry.data);
+    if (!ext || !MIME[ext]) {
+      skipped += 1;
+      continue;
+    }
+
+    const hash = hashBuffer(entry.data);
+    if (findDuplicateByHash(hash)) {
+      skipped += 1;
+      continue;
+    }
+
+    const baseId = path.basename(entry.name, path.extname(entry.name));
+    const meta = metaById.get(baseId) || {};
+    const id = crypto.randomUUID();
+    const file = path.join(rootDir, `${id}${ext}`);
+    try {
+      fs.writeFileSync(file, entry.data);
+      const nextItem = {
+        id,
+        ext,
+        name: String(meta.name || baseId || id).slice(0, 120),
+        size: entry.data.length,
+        addedAt: Number(meta.addedAt) || Date.now(),
+        pack: String(meta.pack || '')
+          .trim()
+          .slice(0, 60),
+        favorite: Boolean(meta.favorite),
+        usedAt: Number(meta.usedAt) || 0,
+        hash,
+      };
+      makeThumb(nextItem, file);
+      items.unshift(nextItem);
+      added += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  if (added > 0) {
+    writeIndex();
+    syncState();
+    pushState();
+  }
+  return { added, skipped };
+}
+
+function sanitizeIdent(raw, maxLen = 40) {
+  return String(raw || '')
+    .replace(/[^a-zA-Z0-9_.:-]/g, '')
+    .slice(0, maxLen);
+}
+
+function sanitizeKeyArray(list, cap = 24) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    const clean = sanitizeIdent(item, 48);
+    if (clean && !out.includes(clean)) {
+      out.push(clean);
+      if (out.length >= cap) break;
+    }
+  }
+  return out;
+}
+
+function sanitizeShortText(raw, maxLen = 140) {
+  return String(raw || '')
+    .replace(/https?:\/\/\S+/gi, '[url]')
+    .replace(/\d{7,}/g, '[id]')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+}
+
+function sanitizeNativeStickerSample(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  return {
+    type: Math.round(Number(raw.type) || 0),
+    subType: Math.round(Number(raw.subType) || 0),
+    scene: sanitizeIdent(raw.scene, 48),
+    stickerBizType: sanitizeIdent(raw.stickerBizType, 40),
+    inActiveConv: Boolean(raw.inActiveConv),
+    inStoreMap: Boolean(raw.inStoreMap),
+    hasClientId: Boolean(raw.hasClientId),
+    hasServerId: Boolean(raw.hasServerId),
+    hasContentPb: Boolean(raw.hasContentPb),
+    hasStickerCard: Boolean(raw.hasStickerCard),
+    stickerCardKeys: sanitizeKeyArray(raw.stickerCardKeys, 16),
+    contentPbKeys: sanitizeKeyArray(raw.contentPbKeys, 16),
+    contentType: sanitizeIdent(raw.contentType, 16),
+    contentKeys: sanitizeKeyArray(raw.contentKeys, 16),
+    extKeys: sanitizeKeyArray(raw.extKeys, 16),
+    hasFileInfo: Boolean(raw.hasFileInfo),
+    hasUrl: Boolean(raw.hasUrl),
+    urlHost: sanitizeIdent(raw.urlHost, 80),
+    width: Math.max(0, Math.round(Number(raw.width) || 0)),
+    height: Math.max(0, Math.round(Number(raw.height) || 0)),
+    fromMe: Boolean(raw.fromMe),
+  };
+}
+
+function sanitizeNativeStickerReport(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const stickerTypeCounts = {};
+  if (src.stickerTypeCounts && typeof src.stickerTypeCounts === 'object') {
+    for (const [k, v] of Object.entries(src.stickerTypeCounts).slice(0, 12)) {
+      const cleanKey = sanitizeIdent(k, 16);
+      const num = Math.max(0, Math.round(Number(v) || 0));
+      if (cleanKey && num > 0) stickerTypeCounts[cleanKey] = num;
+    }
+  }
+  const topMessageTypes = Array.isArray(src.topMessageTypes)
+    ? src.topMessageTypes
+        .filter((x) => x && typeof x === 'object')
+        .slice(0, 12)
+        .map((x) => ({
+          type: Math.round(Number(x.type) || 0),
+          count: Math.max(0, Math.round(Number(x.count) || 0)),
+        }))
+    : [];
+  const samples = Array.isArray(src.samples)
+    ? src.samples.slice(0, 6).map(sanitizeNativeStickerSample).filter(Boolean)
+    : [];
+
+  return {
+    framesScanned: Math.max(0, Math.round(Number(src.framesScanned) || 0)),
+    hasBytedIM: Boolean(src.hasBytedIM),
+    bytedIMSource: sanitizeIdent(src.bytedIMSource || 'none', 32),
+    hasStorePlugin: Boolean(src.hasStorePlugin),
+    storeKeys: sanitizeKeyArray(src.storeKeys, 32),
+    cmKeys: sanitizeKeyArray(src.cmKeys, 32),
+    activeConvFound: Boolean(src.activeConvFound),
+    activeConvSource: sanitizeIdent(src.activeConvSource || 'none', 32),
+    hasActiveConvInstance: Boolean(src.hasActiveConvInstance),
+    canForwardMessage: Boolean(src.canForwardMessage),
+    canCreateMessage: Boolean(src.canCreateMessage),
+    canSendMessage: Boolean(src.canSendMessage),
+    storeMsgCount: Math.max(0, Math.round(Number(src.storeMsgCount) || 0)),
+    mmMsgCount: Math.max(0, Math.round(Number(src.mmMsgCount) || 0)),
+    totalMsgsScanned: Math.max(0, Math.round(Number(src.totalMsgsScanned) || 0)),
+    stickerMsgTotal: Math.max(0, Math.round(Number(src.stickerMsgTotal) || 0)),
+    uniqueStickers: Math.max(0, Math.round(Number(src.uniqueStickers) || 0)),
+    stickerTypeCounts,
+    topMessageTypes,
+    bestCandidate: sanitizeNativeStickerSample(src.bestCandidate),
+    samples,
+    urlPath: sanitizeIdent(src.urlPath, 48),
+  };
+}
+
+function sanitizeSendTestResult(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  return {
+    ok: Boolean(src.ok),
+    reason: sanitizeIdent(src.reason, 32),
+    via: sanitizeIdent(src.via, 24),
+    candidate: sanitizeNativeStickerSample(src.candidate),
+    statusCode:
+      src.statusCode != null && Number.isFinite(Number(src.statusCode))
+        ? Number(src.statusCode)
+        : null,
+    statusMsg: sanitizeShortText(src.statusMsg, 140),
+    checkCode:
+      src.checkCode != null && Number.isFinite(Number(src.checkCode))
+        ? Number(src.checkCode)
+        : null,
+    checkMsg: sanitizeShortText(src.checkMsg, 140),
+    hasServerId: Boolean(src.hasServerId),
+    flightStatus:
+      src.flightStatus != null && Number.isFinite(Number(src.flightStatus))
+        ? Number(src.flightStatus)
+        : null,
+    errorName: sanitizeIdent(src.errorName, 32),
+    errorMsg: sanitizeShortText(src.errorMsg, 140),
+  };
+}
+
+function collectChatCandidateWebContents() {
+  const list = [];
+  const candidates = ctx.chatOpen
+    ? [ctx.chatView?.webContents, ctx.view?.webContents]
+    : [ctx.view?.webContents, ctx.chatView?.webContents];
+  const seen = new Set();
+  for (const wc of candidates) {
+    if (!wc || wc.isDestroyed() || seen.has(wc)) continue;
+    seen.add(wc);
+    list.push(wc);
+  }
+  return list;
+}
+
+async function evalEnhanceAcrossFrames(methodName, { userGesture = false, timeout = 5000 } = {}) {
+  const expr = `window.__octoChatEnhance && typeof window.__octoChatEnhance.${methodName} === 'function' ? window.__octoChatEnhance.${methodName}() : null`;
+  const entries = [];
+  for (const wc of collectChatCandidateWebContents()) {
+    const frames = framesOf(wc);
+    const results = await Promise.all(
+      frames.map(async (frame) => {
+        if (!frame || frame.isDestroyed?.()) return null;
+        try {
+          const val = await withTimeout(
+            frame.executeJavaScript(expr, userGesture),
+            timeout,
+            'таймаут стикеров',
+          );
+          return val && typeof val === 'object' ? { wc, frame, val } : null;
+        } catch {
+          return null;
+        }
+      }),
+    );
+    for (const item of results) {
+      if (item) entries.push(item);
+    }
+  }
+  return entries;
+}
+
+function scoreEnhanceReport(entry) {
+  const d = entry?.val?.diag || entry?.val || {};
+  let s = 0;
+  if (entry?.val?.ok) s += 1000;
+  if (d.activeConvFound) s += 200;
+  if (d.hasBytedIM) s += 100;
+  if (d.hasStorePlugin) s += 50;
+  s += Math.min(50, Number(d.stickerMsgTotal) || 0);
+  s += Math.min(20, Number(d.totalMsgsScanned) || 0) * 0.1;
+  return s;
+}
+
+/**
+ * Read-only диагностика нативных стикеров TikTok в живом BytedIM:
+ * проверяет, какие сообщения-стикеры (`1805`, `5`, `15`) уже есть в памяти
+ * открытой сессии и доступны ли методы `StorePlugin` / `BytedIM`.
+ */
+async function diagnoseNative() {
+  const entries = await evalEnhanceAcrossFrames('diagnoseStickers');
+  if (!entries.length) {
+    toast('Откройте диалог в «Сообщениях» TikTok и выберите собеседника');
+    return { ok: false, error: 'not-chat' };
+  }
+  entries.sort((a, b) => scoreEnhanceReport(b) - scoreEnhanceReport(a));
+  const best = entries[0].val;
+  const report = sanitizeNativeStickerReport({ ...best, framesScanned: entries.length });
+  logger.info('stickers', 'diagnose native', report);
+  try {
+    clipboard.writeText(JSON.stringify(report, null, 2));
+  } catch {
+    /* буфер обмена недоступен */
+  }
+  if (report.stickerMsgTotal > 0) {
+    toast(`Стикеры BytedIM: найдено ${report.stickerMsgTotal}. Отчёт скопирован`);
+  } else {
+    toast('Стикеры BytedIM: пока 0. Откройте чат со стикером; отчёт скопирован');
+  }
+  return { ok: true, report };
+}
+
+/**
+ * Пилотный тест отправки ОДНОГО уже найденного в BytedIM нативного стикера
+ * в текущий открытый чат после явного подтверждения пользователя.
+ */
+async function testSendNative() {
+  const entries = await evalEnhanceAcrossFrames('previewNativeStickerTest');
+  if (!entries.length) {
+    toast('Откройте диалог в «Сообщениях» TikTok и выберите собеседника');
+    return { ok: false, error: 'not-chat' };
+  }
+  entries.sort((a, b) => scoreEnhanceReport(b) - scoreEnhanceReport(a));
+  const target = entries[0];
+  const preview = target.val;
+  const diag = sanitizeNativeStickerReport({ ...preview.diag, framesScanned: entries.length });
+
+  if (!preview.ok) {
+    if (preview.reason === 'no-stickers-found') {
+      toast('В загруженных чатах нет стикеров TikTok — пролистайте чат со стикером');
+      return { ok: false, error: 'no-stickers-found', diag };
+    }
+    toast('Откройте диалог в «Сообщениях» TikTok и выберите собеседника');
+    return { ok: false, error: preview.reason || 'not-chat', diag };
+  }
+
+  const cand = sanitizeNativeStickerSample(preview.candidate);
+  const typeLabel = String(cand?.type || 0);
+  const bizLabel = cand?.stickerBizType || 'sticker';
+  const viaLabel = preview.via === 'store-forward' ? 'forwardMessage' : 'createMessage';
+  const parentWin = ctx.win && !ctx.win.isDestroyed() ? ctx.win : undefined;
+  const confirm = await showMessageBox(parentWin, {
+    type: 'question',
+    title: 'Тест отправки стикера TikTok',
+    message: 'Отправить один найденный стикер TikTok в текущий открытый диалог?',
+    detail: `Тип ${typeLabel} (${bizLabel}), метод ${viaLabel}. Это проверка ответа сервера без сохранения. Результат скопируется в буфер обмена.`,
+    buttons: ['Отправить тестовый стикер', 'Отмена'],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  if (confirm.response !== 0) {
+    return { ok: false, cancelled: true };
+  }
+
+  let rawResult = null;
+  try {
+    rawResult = await withTimeout(
+      target.frame.executeJavaScript(
+        "window.__octoChatEnhance && typeof window.__octoChatEnhance.testSendNativeSticker === 'function' ? window.__octoChatEnhance.testSendNativeSticker() : null",
+        true,
+      ),
+      10000,
+      'таймаут отправки теста',
+    );
+  } catch (err) {
+    rawResult = { ok: false, reason: 'exec-error', errorName: err?.name, errorMsg: err?.message };
+  }
+
+  const result = sanitizeSendTestResult(rawResult);
+  const report = { ...result, diag };
+  logger.info('stickers', 'test send native', report);
+  try {
+    clipboard.writeText(JSON.stringify(report, null, 2));
+  } catch {
+    /* буфер обмена недоступен */
+  }
+
+  if (result.ok) {
+    toast('Сервер принял нативный стикер! Результат скопирован в буфер');
+  } else {
+    const code =
+      result.checkCode ?? result.statusCode ?? (result.errorName || result.reason || 'error');
+    if (result.statusCode !== null || result.checkCode !== null) {
+      toast(`Сервер отклонил стикер (${code}). Результат скопирован в буфер`);
+    } else {
+      toast(`Не удалось проверить отправку стикера (${code})`);
+    }
+  }
+  return { ok: result.ok, report };
+}
+
 module.exports = {
+  SCHEME_PRIVILEGE,
   registerScheme,
   init,
   addFromDialog,
+  addFromFolder,
+  addFromUrl,
+  toggleFavorite,
   remove,
   openFolder,
   openNativePanel,
+  diagnoseNative,
+  testSendNative,
   send,
   sendFile,
   findChatFrame,
+  detectImageExt,
+  isSafeStickerUrl,
+  importFromArchiveEntries,
   DEEP_QUERY_EXPR,
 };

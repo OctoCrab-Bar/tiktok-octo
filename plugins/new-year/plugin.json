@@ -1,0 +1,223 @@
+{
+  "id": "app.octo.new-year",
+  "name": "Новогодний интерфейс",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minAppVersion": "2.5.0",
+  "description": "Праздничное зимнее оформление для клиента",
+  "author": {
+    "name": "@iwuusu"
+  },
+  "license": "GPL-3.0-only",
+  "main": "index.js",
+  "icon": "icon.jpg",
+  "permissions": ["page:css", "ui:atmosphere"],
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "boolean",
+      "title": "Новогоднее оформление",
+      "description": "Главный выключатель. Быстро убирает и возвращает зимнюю тему, гирлянду и снег.",
+      "default": true
+    },
+    {
+      "key": "theme",
+      "type": "select",
+      "title": "Зимняя палитра",
+      "description": "Перекрашивает интерфейс приложения, бокового чата и страниц TikTok в зимнюю гамму.",
+      "options": [
+        { "value": "frost", "label": "Морозная ночь (лёд и золото)" },
+        { "value": "pine", "label": "Ёлка и золото" },
+        { "value": "garnet", "label": "Новогодний бархат" },
+        { "value": "aurora", "label": "Северное сияние" },
+        { "value": "none", "label": "Не менять цвета темы" }
+      ],
+      "default": "frost"
+    },
+    {
+      "key": "decor",
+      "type": "select",
+      "title": "Декор интерфейса",
+      "description": "Хвойная гирлянда с огоньками и морозный блеск карточек и меню.",
+      "options": [
+        { "value": "all", "label": "Гирлянда и морозный блеск" },
+        { "value": "garland", "label": "Только гирлянда сверху" },
+        { "value": "frost", "label": "Только морозный блеск" },
+        { "value": "none", "label": "Без декора" }
+      ],
+      "default": "all"
+    },
+    {
+      "key": "snow_on_site",
+      "type": "boolean",
+      "title": "Снег на страницах TikTok",
+      "description": "Снегопад в ленте, профилях, поиске, трансляциях и вложенных фреймах.",
+      "default": true
+    },
+    {
+      "key": "snow_on_chat",
+      "type": "boolean",
+      "title": "Снег в боковом чате",
+      "description": "Рисует падающие снежинки поверх панели личных сообщений слева.",
+      "default": true
+    },
+    {
+      "key": "snow_on_shell",
+      "type": "boolean",
+      "title": "Снег в оболочке и Настройках",
+      "description": "Снежинки поверх верхней полосы заголовка, Настроек, менеджера плагинов и диалогов.",
+      "default": true
+    },
+    {
+      "key": "snow_zone",
+      "type": "select",
+      "title": "Где падает на экране сайта",
+      "description": "Выберите область: везде, только по бокам от видео или на фоне за карточками.",
+      "options": [
+        { "value": "everywhere", "label": "По всему экрану" },
+        { "value": "around_video", "label": "Вокруг видео (не перекрывать ролик)" },
+        { "value": "sides_only", "label": "Только свободные поля по бокам" },
+        { "value": "background", "label": "За карточками и меню (на фоне)" },
+        { "value": "video_only", "label": "Только поверх видео" },
+        { "value": "sidebar_only", "label": "Только над боковым меню" }
+      ],
+      "default": "around_video"
+    },
+    {
+      "key": "snow_texture",
+      "type": "select",
+      "title": "Текстура снежинок",
+      "description": "Форма и стиль снежинок.",
+      "options": [
+        { "value": "crystal", "label": "Ажурные кристаллы (6 лучей)" },
+        { "value": "ornate", "label": "Морозное кружево" },
+        { "value": "soft", "label": "Мягкие пушистые хлопья (боке)" },
+        { "value": "stars", "label": "Новогодние звёзды и искры" },
+        { "value": "pixel", "label": "Пиксельный ретро-снег" },
+        { "value": "mixed", "label": "Смешанный снегопад" }
+      ],
+      "default": "crystal"
+    },
+    {
+      "key": "snow_opacity",
+      "type": "number",
+      "title": "Прозрачность снежинок",
+      "description": "Общая непрозрачность от 0,1 до 1.",
+      "default": 0.85,
+      "min": 0.1,
+      "max": 1,
+      "step": 0.05
+    },
+    {
+      "key": "snow_opacity_spread",
+      "type": "number",
+      "title": "Разброс прозрачности слоёв",
+      "description": "От 0 (все одинаково яркие) до 0,85 (дальний снег заметно тусклее ближнего).",
+      "default": 0.35,
+      "min": 0,
+      "max": 0.85,
+      "step": 0.05
+    },
+    {
+      "key": "snow_density",
+      "type": "number",
+      "title": "Количество снежинок",
+      "description": "Сколько снежинок одновременно в кадре (от 10 до 280).",
+      "default": 90,
+      "min": 10,
+      "max": 280,
+      "step": 10
+    },
+    {
+      "key": "snow_size",
+      "type": "number",
+      "title": "Размер снежинок, px",
+      "description": "Базовый размер снежинок в пикселях.",
+      "default": 14,
+      "min": 4,
+      "max": 36,
+      "step": 1
+    },
+    {
+      "key": "snow_size_spread",
+      "type": "number",
+      "title": "Разброс размеров, %",
+      "description": "Разница между самыми мелкими и крупными снежинками (0–100 %).",
+      "default": 55,
+      "min": 0,
+      "max": 100,
+      "step": 5
+    },
+    {
+      "key": "snow_scatter",
+      "type": "number",
+      "title": "Разброс траекторий, %",
+      "description": "Случайное рассеивание и индивидуальный дрейф снежинок по ширине (0–100 %).",
+      "default": 60,
+      "min": 0,
+      "max": 100,
+      "step": 5
+    },
+    {
+      "key": "snow_gravity",
+      "type": "number",
+      "title": "Гравитация (скорость падения)",
+      "description": "Множитель скорости падения вниз (от 0,2 до 3).",
+      "default": 1,
+      "min": 0.2,
+      "max": 3,
+      "step": 0.1
+    },
+    {
+      "key": "snow_wind",
+      "type": "number",
+      "title": "Ветер (влево ↔ вправо)",
+      "description": "От -2,5 (сильный ветер влево) до 2,5 (вправо). 0 — падают прямо.",
+      "default": 0.35,
+      "min": -2.5,
+      "max": 2.5,
+      "step": 0.1
+    },
+    {
+      "key": "snow_turbulence",
+      "type": "number",
+      "title": "Турбулентность и покачивание",
+      "description": "Сила порывов ветра и плавного покачивания в воздухе (0–2).",
+      "default": 0.7,
+      "min": 0,
+      "max": 2,
+      "step": 0.1
+    },
+    {
+      "key": "snow_spin",
+      "type": "number",
+      "title": "Вращение снежинок",
+      "description": "Скорость вращения резных кристаллов и звёзд в полёте (0–2,5).",
+      "default": 0.8,
+      "min": 0,
+      "max": 2.5,
+      "step": 0.1
+    },
+    {
+      "key": "snow_cursor",
+      "type": "select",
+      "title": "Реакция на курсор",
+      "description": "Физическое взаимодействие снежинок с указателем мыши.",
+      "options": [
+        { "value": "repel", "label": "Отталкивать от курсора" },
+        { "value": "swirl", "label": "Закручивать за курсором" },
+        { "value": "none", "label": "Без реакции" }
+      ],
+      "default": "repel"
+    },
+    {
+      "key": "reduce_motion",
+      "type": "boolean",
+      "title": "Уважать уменьшение движения",
+      "description": "Останавливать анимацию снега и гирлянды, если в системе включено уменьшение движения.",
+      "default": true
+    }
+  ],
+  "changelog": "Первый выпуск: физический снегопад (гравитация, ветер, турбулентность, вращение, реакция на курсор), 6 текстур снежинок, настройки прозрачности и разброса, выбор зон и экранов (сайт, боковой чат, оболочка и Настройки), гирлянда и 4 зимние палитры.",
+  "categories": ["cosmetics", "appearance", "seasonal"]
+}

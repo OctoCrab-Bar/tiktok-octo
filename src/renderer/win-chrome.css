@@ -18,14 +18,8 @@ body.octo-frameless.is-maximized {
   height: 38px;
   padding-block: 0;
   padding-inline: 12px 8px;
-  background:
-    radial-gradient(
-      220px 60px at 0% 50%,
-      color-mix(in srgb, var(--md-primary, #8c84a9) 14%, transparent),
-      transparent 72%
-    ),
-    var(--md-surface-container-low, #211d30);
-  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 55%, transparent);
+  background: var(--md-surface-container-low, #211d30);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 32%, transparent);
   user-select: none;
   -webkit-app-region: drag;
 }
@@ -53,7 +47,7 @@ body.octo-frameless.is-maximized {
 .octo-winbar-title {
   overflow: hidden;
   color: var(--md-on-surface, #ddd2e0);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
   white-space: nowrap;
@@ -155,13 +149,7 @@ body.is-maximized .octo-winbar .ico-restore {
 }
 
 [dir='rtl'] .octo-winbar {
-  background:
-    radial-gradient(
-      220px 60px at 100% 50%,
-      color-mix(in srgb, var(--md-primary, #8c84a9) 14%, transparent),
-      transparent 72%
-    ),
-    var(--md-surface-container-low, #211d30);
+  background: var(--md-surface-container-low, #211d30);
 }
 
 @media (prefers-reduced-motion: reduce) {

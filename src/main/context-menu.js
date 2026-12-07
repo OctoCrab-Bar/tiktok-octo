@@ -18,7 +18,26 @@ let pendingOpen = null;
 let ipcInstalled = false;
 let nextToken = 1;
 let active = null;
+let idleDisposeTimer = null;
 const winListenersAttached = new WeakSet();
+const IDLE_DISPOSE_MS = 60_000;
+
+function cancelIdleDispose() {
+  if (idleDisposeTimer) {
+    clearTimeout(idleDisposeTimer);
+    idleDisposeTimer = null;
+  }
+}
+
+function scheduleIdleDispose() {
+  cancelIdleDispose();
+  if (!menuView || menuView.webContents.isDestroyed()) return;
+  idleDisposeTimer = setTimeout(() => {
+    idleDisposeTimer = null;
+    if (!active) dispose();
+  }, IDLE_DISPOSE_MS);
+  if (typeof idleDisposeTimer.unref === 'function') idleDisposeTimer.unref();
+}
 
 function close() {
   if (!active && (!menuView || menuView.webContents.isDestroyed())) return;
@@ -31,6 +50,7 @@ function close() {
     } catch {
       /* окно закрывается */
     }
+    scheduleIdleDispose();
   }
 }
 
@@ -39,7 +59,9 @@ function isOpen() {
 }
 
 function dispose() {
+  cancelIdleDispose();
   close();
+  cancelIdleDispose();
   if (menuView) {
     try {
       if (ctx.win && !ctx.win.isDestroyed()) {
@@ -204,11 +226,21 @@ function anchorInWindow(targetWc, params) {
     const b = ctx.chatView.getBounds();
     return { x: b.x + rawX, y: b.y + rawY };
   }
+  try {
+    const tabView = require('./tabs').viewForContents(targetWc);
+    if (tabView && !tabView.webContents?.isDestroyed()) {
+      const b = tabView.getBounds();
+      return { x: b.x + rawX, y: b.y + rawY };
+    }
+  } catch {
+    /* вкладки ещё не инициализированы */
+  }
   return { x: rawX, y: rawY };
 }
 
 function open({ targetWc, params, items }) {
   if (!ctx.win || ctx.win.isDestroyed()) return false;
+  cancelIdleDispose();
   const view = ensureView();
   if (!view) return false;
 

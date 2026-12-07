@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, ipcMain, globalShortcut } = require('electron');
+const { app, ipcMain, globalShortcut, protocol } = require('electron');
 
 // Тесты подменяют каталог профиля, чтобы не трогать реальную сессию и логин.
 if (process.env.OCTO_USER_DATA) app.setPath('userData', process.env.OCTO_USER_DATA);
@@ -44,17 +44,22 @@ if (process.platform === 'linux') {
   }
 }
 
+// Фиксированный бюджет встроенного HTTP-кэша (256 МБ): видеопотоки отсекаются
+// в web-cache.js через no-store, поэтому статика TikTok не вытесняется между запусками.
+app.commandLine.appendSwitch('disk-cache-size', String(256 * 1024 * 1024));
+
 const { ctx, pushState, setChromeHeight, toast } = require('./app-context');
 const { buildAppMenu } = require('./menu');
 const { createWindow } = require('./window');
 const { createTray, refreshTrayMenu, showWindow, destroyTray } = require('./tray');
 const { handleCommand } = require('./commands');
 const { installWebContentsGuards } = require('./hardening');
-const { initUpdates } = require('./updates');
+const { initUpdates, initUpdateChannelState } = require('./updates');
 const { initMpris, isActive: mprisActive, stop: stopMpris } = require('./mpris');
 const autostart = require('./autostart');
 const appimage = require('./appimage-install');
 const ads = require('./ads');
+const tabs = require('./tabs');
 const region = require('./region');
 const welcome = require('./welcome');
 const cosmetics = require('./cosmetics');
@@ -62,12 +67,16 @@ const badges = require('./badges');
 const find = require('./find');
 const plugins = require('./plugins');
 const stickers = require('./stickers');
+const chatBridge = require('./chat-bridge');
+const offlinePlayer = require('./offline-player');
+const streaks = require('./streaks');
 const i18n = require('./i18n');
 const session = require('./session');
 const settingsTransfer = require('./settings-transfer');
 const privacy = require('./privacy');
 require('./ui-custom');
 const resilience = require('./resilience');
+const webCache = require('./web-cache');
 const deepLinks = require('./deep-links');
 const { externalHttpUrlFromArgv } = require('./deep-link-url');
 const linkHandler = require('./link-handler');
@@ -75,11 +84,16 @@ const jumpList = require('./jump-list');
 const videoQuality = require('./video-quality');
 const media = require('./media');
 const fullscreenNav = require('./fullscreen-nav');
+const aiAgent = require('./ai-agent');
 
-// Кастомные схемы (хосты плагинов и превью стикеров) должны быть объявлены
-// до app.whenReady().
-plugins.registerScheme();
-stickers.registerScheme();
+// Кастомные схемы (хосты плагинов, превью стикеров, медиа чата и оффлайн-плеер) должны быть
+// объявлены одним вызовом до app.whenReady().
+protocol.registerSchemesAsPrivileged([
+  plugins.SCHEME_PRIVILEGE,
+  stickers.SCHEME_PRIVILEGE,
+  chatBridge.SCHEME_PRIVILEGE,
+  offlinePlayer.SCHEME_PRIVILEGE,
+]);
 
 const cliInstall = process.argv.includes('--install-appimage');
 const cliUninstall = process.argv.includes('--uninstall-appimage');
@@ -195,11 +209,15 @@ if (!gotLock) {
     }
 
     resilience.init();
+    webCache.init();
+    initUpdateChannelState();
+    initUpdateChannelState();
     safeModeNoticePending = resilience.isSafeMode();
     cosmetics.initThemeListener();
     app.setAppUserModelId('app.octo.tiktok');
     ctx.appimageInstalled = appimage.isInstalled();
     ads.sync();
+    tabs.syncPrefs();
     i18n.sync();
     i18n.installIpc();
     region.sync();
@@ -213,6 +231,10 @@ if (!gotLock) {
 
     installWebContentsGuards();
     stickers.init();
+    chatBridge.installProtocol();
+    chatBridge.installIpc();
+    offlinePlayer.init();
+    streaks.init();
     badges.init({
       onSynced: () => {
         if (cosmetics.isEnabled('user-badges')) {
@@ -235,6 +257,10 @@ if (!gotLock) {
       session.applySpellChecker();
       fullscreenNav.syncLabels();
       if (cosmetics.isEnabled('feed-publish-date')) cosmetics.scheduleScripts(0);
+      const chatEnhancements = require('./chat-enhancements');
+      chatEnhancements.apply(ctx.view?.webContents);
+      chatEnhancements.apply(ctx.chatView?.webContents);
+      plugins.onLanguageChange?.();
     });
     buildAppMenu();
     deepLinks.queueFrom(process.argv);
@@ -243,6 +269,7 @@ if (!gotLock) {
     deepLinks.setReady();
     jumpList.install();
     plugins.init({ onChange: rebuildMenus, safeMode: resilience.isSafeMode() });
+    aiAgent.sync();
     settingsTransfer.init({
       onChange: () => {
         rebuildMenus();
@@ -278,10 +305,17 @@ if (!gotLock) {
     } catch {
       ctx.autostart = false;
     }
-    try {
-      ctx.linkHandler = process.env.OCTO_E2E ? false : linkHandler.isEnabled();
-    } catch {
-      ctx.linkHandler = false;
+    ctx.linkHandler = false;
+    if (!process.env.OCTO_E2E) {
+      linkHandler
+        .isEnabledAsync()
+        .then((enabled) => {
+          const next = Boolean(enabled);
+          if (ctx.linkHandler === next) return;
+          ctx.linkHandler = next;
+          pushState();
+        })
+        .catch(() => {});
     }
 
     initMpris();
@@ -304,7 +338,7 @@ if (!gotLock) {
         return;
       }
       logger.info('renderer', 'titlebar ready');
-      pushState();
+      pushState({ immediate: true });
       // Сообщаем один раз, что медиа-клавиши не достались (Wayland, заняты).
       if (mediaKeysFailed) {
         mediaKeysFailed = false;
@@ -328,6 +362,13 @@ if (!gotLock) {
         return;
       }
       find.handle(payload);
+    });
+    ipcMain.handle('octo:ai', (event, action, payload) => {
+      if (!isMainWindowSender(event)) {
+        logger.warn('ipc', 'ignored ipc from non-shell sender', { channel: 'octo:ai' });
+        return { ok: false, error: 'Запрещённый источник IPC' };
+      }
+      return aiAgent.handleIpc(action, payload);
     });
     ipcMain.on('octo:log', (event, entry) => {
       if (!isMainWindowSender(event)) {
@@ -375,6 +416,7 @@ if (!gotLock) {
   app.on('before-quit', () => {
     logger.info('app', 'before-quit');
     ctx.quitting = true;
+    webCache.flushSync();
     logger.flush();
   });
 
@@ -387,6 +429,7 @@ if (!gotLock) {
     require('./gif').dispose();
     require('./attention').stop();
     region.stopDpi();
+    webCache.flushSync();
     destroyTray();
     logger.flush();
   });

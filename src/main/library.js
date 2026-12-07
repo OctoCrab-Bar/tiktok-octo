@@ -8,6 +8,7 @@ const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { isTikTokUrl, authorFromUrl } = require('./shared');
 const player = require('./player');
+const logger = require('./logger');
 
 /**
  * Библиотека: закладки с таймкодом и заметкой, очередь «посмотреть позже»,
@@ -16,6 +17,8 @@ const player = require('./player');
  */
 
 const MAX_ITEMS = 500;
+const MAX_TAGS = 10;
+const LOCAL_VIDEO_EXT = /\.(mp4|webm|mov|mkv|m4v)$/i;
 
 let items = [];
 let queue = [];
@@ -36,6 +39,25 @@ function cleanTitle(raw) {
     .slice(0, 160);
 }
 
+function normalizeTags(raw) {
+  const list = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(',') : [];
+  const seen = new Set();
+  const result = [];
+  for (const tag of list) {
+    const clean = String(tag || '')
+      .trim()
+      .replace(/^#+/, '')
+      .slice(0, 32);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+    if (result.length >= MAX_TAGS) break;
+  }
+  return result;
+}
+
 function readSettings() {
   const saved = readState().library;
   const value = saved && typeof saved === 'object' ? saved : {};
@@ -52,6 +74,8 @@ function readSettings() {
       title: typeof item.title === 'string' ? item.title : '',
       time: Math.max(0, Number(item.time) || 0),
       note: typeof item.note === 'string' ? item.note.slice(0, 500) : '',
+      tags: normalizeTags(item.tags),
+      localPath: typeof item.localPath === 'string' ? item.localPath.trim().slice(0, 1024) : '',
       savedAt: Number(item.savedAt) || Date.now(),
     }));
 
@@ -63,9 +87,28 @@ function readSettings() {
   };
 }
 
+function hasUsableLocalFile(filePath) {
+  if (!filePath || typeof filePath !== 'string' || !LOCAL_VIDEO_EXT.test(filePath)) return false;
+  try {
+    return fs.statSync(filePath).isFile();
+  } catch {
+    return false;
+  }
+}
+
 function publicState() {
   return {
-    items: items.map((item) => ({ ...item })),
+    items: items.map((item) => ({
+      id: item.id,
+      url: item.url,
+      author: item.author,
+      title: item.title,
+      time: item.time,
+      note: item.note,
+      tags: Array.isArray(item.tags) ? item.tags.slice() : [],
+      hasLocalFile: hasUsableLocalFile(item.localPath),
+      savedAt: item.savedAt,
+    })),
     queue: queue.slice(),
     auto,
   };
@@ -75,18 +118,128 @@ function snapshot() {
   return publicState();
 }
 
+function videoIdFromUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return '';
+  const match = rawUrl.match(/\/(?:video|photo)\/(\d+)/i);
+  return match ? match[1] : '';
+}
+
+function normalizePageKey(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim()) return '';
+  try {
+    const parsed = new URL(rawUrl);
+    const pathname = parsed.pathname.replace(/\/+$/, '') || '/';
+    return `${parsed.origin}${pathname}`;
+  } catch {
+    return '';
+  }
+}
+
+/** Данные о закладках и метках плагинов для отрисовки на волне прогресса. */
+function buildSeekMarkers(list = items) {
+  const markers = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    const time = Math.max(0, Math.round(Number(item?.time) || 0));
+    if (time <= 0 || typeof item?.url !== 'string') continue;
+    const pageKey = normalizePageKey(item.url);
+    const videoId = videoIdFromUrl(item.url);
+    if (!pageKey && !videoId) continue;
+    markers.push({
+      id: item.id || '',
+      time,
+      note: typeof item.note === 'string' ? item.note : '',
+      title: typeof item.title === 'string' ? item.title : '',
+      pageKey,
+      videoId,
+    });
+  }
+  try {
+    const pluginMarkers = require('./plugins').getSeekMarkers?.();
+    if (Array.isArray(pluginMarkers)) {
+      for (const pm of pluginMarkers) {
+        const time = Math.max(0, Math.round(Number(pm?.time) || 0));
+        const endTime = Number(pm?.endTime) > time ? Math.round(Number(pm.endTime)) : undefined;
+        if (time === 0 && !endTime) continue;
+        const url = typeof pm?.url === 'string' ? pm.url : '';
+        const pageKey = url ? normalizePageKey(url) : '';
+        const videoId =
+          typeof pm?.videoId === 'string' && pm.videoId
+            ? pm.videoId
+            : url
+              ? videoIdFromUrl(url)
+              : '*';
+        markers.push({
+          id: String(pm?.id || ''),
+          time,
+          ...(endTime ? { endTime } : {}),
+          note: typeof pm?.label === 'string' ? pm.label : '',
+          title: typeof pm?.pluginName === 'string' ? pm.pluginName : '',
+          color: typeof pm?.color === 'string' ? pm.color : '',
+          pageKey,
+          videoId,
+          source: 'plugin',
+        });
+      }
+    }
+  } catch {
+    /* plugins ещё не загружен */
+  }
+  markers.sort((left, right) => left.time - right.time);
+  return markers.slice(0, 260);
+}
+
+/** Передать список закладок с таймкодами во вкладки и основной view для меток на seekbar. */
+function syncSeekMarkers(targetWc = null) {
+  const targets = [];
+  const pushTarget = (wc) => {
+    if (!wc || typeof wc.isDestroyed !== 'function' || wc.isDestroyed()) return;
+    if (typeof wc.executeJavaScript !== 'function') return;
+    if (!targets.includes(wc)) targets.push(wc);
+  };
+
+  if (targetWc) {
+    pushTarget(targetWc);
+  } else {
+    pushTarget(ctx.view?.webContents);
+    try {
+      const tabs = require('./tabs');
+      if (typeof tabs.allWebContents === 'function') {
+        for (const wc of tabs.allWebContents()) pushTarget(wc);
+      }
+    } catch {
+      /* tabs ещё не инициализирован */
+    }
+  }
+
+  if (!targets.length) return;
+  const payload = JSON.stringify(buildSeekMarkers());
+  const script = `(() => {
+    window.__octoSeekBookmarks = ${payload};
+    if (window.__octoMd3 && typeof window.__octoMd3.refreshSeekMarkers === 'function') {
+      window.__octoMd3.refreshSeekMarkers();
+    }
+  })();`;
+  for (const wc of targets) {
+    const url = typeof wc.getURL === 'function' ? wc.getURL() : '';
+    if (url && !/^https?:/i.test(url)) continue;
+    wc.executeJavaScript(script, true).catch(() => {});
+  }
+}
+
 function sync() {
   const saved = readSettings();
   items = saved.items;
   queue = saved.queue;
   auto = saved.auto === true;
   ctx.library = publicState();
+  syncSeekMarkers();
 }
 
 function save() {
   writeState({ library: { items, queue, auto } });
   ctx.library = publicState();
   pushState();
+  syncSeekMarkers();
 }
 
 function currentVideo() {
@@ -96,6 +249,28 @@ function currentVideo() {
   const url = process.env.OCTO_LIBRARY_URL || wc.getURL();
   if (!isTikTokUrl(url)) return null;
   return { url, author: authorFromUrl(url), title: cleanTitle(wc.getTitle()) };
+}
+
+function matchesBookmarkUrl(itemUrl, targetUrl) {
+  if (!itemUrl || !targetUrl) return false;
+  if (samePage(itemUrl, targetUrl)) return true;
+  const itemId = videoIdFromUrl(itemUrl);
+  const targetId = videoIdFromUrl(targetUrl);
+  return Boolean(itemId && targetId && itemId === targetId);
+}
+
+function findCompletedLocalFile(targetUrl) {
+  if (!targetUrl) return '';
+  for (const entry of ctx.downloads || []) {
+    if (!entry || entry.state !== 'completed' || !hasUsableLocalFile(entry.path)) continue;
+    if (
+      matchesBookmarkUrl(targetUrl, entry.sourceUrl) ||
+      matchesBookmarkUrl(targetUrl, entry.url)
+    ) {
+      return entry.path;
+    }
+  }
+  return '';
 }
 
 async function addCurrent({ queue: toQueue = false } = {}) {
@@ -120,6 +295,8 @@ async function addCurrent({ queue: toQueue = false } = {}) {
     title: video.title,
     time,
     note: '',
+    tags: [],
+    localPath: findCompletedLocalFile(video.url),
     savedAt: Date.now(),
   };
   items.unshift(item);
@@ -136,6 +313,8 @@ function addItem({
   title = '',
   time = 0,
   note = '',
+  tags = [],
+  localPath = '',
   queue: toQueue = false,
   silent = false,
 } = {}) {
@@ -163,6 +342,8 @@ function addItem({
     title: cleanTitle(title),
     time: cleanSec,
     note: typeof note === 'string' ? note.slice(0, 500) : '',
+    tags: normalizeTags(tags),
+    localPath: hasUsableLocalFile(localPath) ? localPath : findCompletedLocalFile(cleanUrl),
     savedAt: Date.now(),
   };
   items.unshift(item);
@@ -189,6 +370,45 @@ function setNote(id, note) {
   if (!item) return;
   item.note = String(note || '').slice(0, 500);
   save();
+}
+
+function setTags(id, rawTags) {
+  const item = items.find((entry) => entry.id === id);
+  if (!item) return false;
+  item.tags = normalizeTags(rawTags);
+  logger.info('library', 'setTags', { id, count: item.tags.length });
+  save();
+  return true;
+}
+
+function attachLocalFile(sourceUrl, filePath) {
+  if (!sourceUrl || !hasUsableLocalFile(filePath)) return 0;
+  let updated = 0;
+  for (const item of items) {
+    if (matchesBookmarkUrl(item.url, sourceUrl)) {
+      item.localPath = filePath;
+      updated += 1;
+    }
+  }
+  if (updated > 0) {
+    logger.info('library', 'attachLocalFile', { count: updated });
+    save();
+  }
+  return updated;
+}
+
+function linkLocalFile(id, filePath) {
+  const item = items.find((entry) => entry.id === id);
+  if (!item || !hasUsableLocalFile(filePath)) return false;
+  item.localPath = filePath;
+  logger.info('library', 'linkLocalFile', { id });
+  save();
+  return true;
+}
+
+function getItem(id) {
+  const item = items.find((entry) => entry.id === id);
+  return item ? { ...item, tags: Array.isArray(item.tags) ? item.tags.slice() : [] } : null;
 }
 
 function toggleQueue(id) {
@@ -307,10 +527,18 @@ function toggleAuto() {
 }
 
 /** Открыть сохранённый ролик и вернуться на его секунду. */
-function openItem(id) {
+function openItem(id, { inTab = false } = {}) {
   const item = items.find((entry) => entry.id === id);
+  if (!item) return false;
+  if (inTab) {
+    require('./tabs').open(item.url, {
+      title: item.title || item.author || '',
+      seekTo: item.time > 0 ? item.time : 0,
+    });
+    return true;
+  }
   const wc = ctx.view?.webContents;
-  if (!item || !wc || wc.isDestroyed()) return false;
+  if (!wc || wc.isDestroyed()) return false;
 
   pendingSeek = { url: item.url, time: item.time };
   currentId = item.id;
@@ -363,6 +591,9 @@ function buildMarkdown(list) {
     lines.push(
       `  ${item.author ? `@${item.author} · ` : ''}${stamp(item.time)} · ${formatDate(item.savedAt)}`,
     );
+    if (Array.isArray(item.tags) && item.tags.length) {
+      lines.push(`  Теги: ${item.tags.map((tag) => `#${tag}`).join(' ')}`);
+    }
     if (item.note) lines.push(`  > ${item.note.replace(/\n/g, '\n  > ')}`);
   }
   lines.push('');
@@ -423,10 +654,19 @@ module.exports = {
   addItem,
   remove,
   setNote,
+  setTags,
+  normalizeTags,
+  attachLocalFile,
+  linkLocalFile,
+  getItem,
   toggleQueue,
   clearQueue,
   openItem,
   openNext,
   toggleAuto,
   exportLibrary,
+  videoIdFromUrl,
+  normalizePageKey,
+  buildSeekMarkers,
+  syncSeekMarkers,
 };

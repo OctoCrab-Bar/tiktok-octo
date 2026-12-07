@@ -1,0 +1,229 @@
+[hidden] {
+  display: none !important;
+}
+
+.rpc-page {
+  gap: 12px;
+}
+
+.rpc-preview-card {
+  gap: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.rpc-head {
+  align-items: center;
+}
+
+.rpc-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rpc-title {
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.rpc-dot {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--md-sys-color-outline, #938f99);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--md-sys-color-outline, #938f99) 22%, transparent);
+}
+
+.rpc-dot[data-state='ok'] {
+  background: #23a55a;
+  box-shadow: 0 0 0 3px rgba(35, 165, 90, 0.24);
+}
+
+.rpc-dot[data-state='err'] {
+  background: #f23f43;
+  box-shadow: 0 0 0 3px rgba(242, 63, 67, 0.24);
+}
+
+.rpc-master-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.discord-card {
+  background: #111214;
+  color: #f2f3f5;
+  border-radius: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.discord-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.discord-card__verb {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #b5bac1;
+}
+
+.discord-card__body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.discord-card__art {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #25f4ee 0%, #5865f2 52%, #fe2c55 100%);
+}
+
+.discord-card__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.discord-card__app {
+  font-size: 11.5px;
+  color: #949ba4;
+}
+
+.discord-card__details {
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.discord-card__state,
+.discord-card__timer {
+  font-size: 12.5px;
+  color: #dbdee1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.discord-card__timer {
+  color: #949ba4;
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+
+.discord-card__btn {
+  text-align: center;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: #4e5058;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rpc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rpc-field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.rpc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rpc-chip {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--md-sys-color-outline-variant, #49454f);
+  background: var(--md-sys-color-surface-container-low, #1d1b20);
+  color: var(--md-sys-color-on-surface, #e6e0e9);
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  transition:
+    background 0.14s ease,
+    border-color 0.14s ease;
+}
+
+.rpc-chip:hover {
+  background: var(--md-sys-color-surface-container-high, #2b2930);
+}
+
+.rpc-chip.is-active {
+  background: var(--md-sys-color-primary, #d0bcff);
+  color: var(--md-sys-color-on-primary, #381e72);
+  border-color: var(--md-sys-color-primary, #d0bcff);
+}
+
+.rpc-custom-box {
+  padding-top: 4px;
+}
+
+.rpc-toggles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 14px;
+}
+
+.rpc-check {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.rpc-two-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rpc-id-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.rpc-id-row .octo-input {
+  flex: 1;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--md-sys-color-surface-container-highest, #36343b);
+}

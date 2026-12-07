@@ -64,25 +64,35 @@ const SETTINGS_KEYS = [
   'uiFont',
   'uiCustom',
   'topbarButtons',
+  'topbarHidden',
   'alwaysOnTop',
   'closeToTray',
   'startInTray',
   'chatWidth',
   'chatDock',
+  'chatCustomUi',
+  'feedTabs',
   'pip',
   'sleep',
   'downloadNaming',
   'filters',
   'gif',
+  'lowSpecMode',
+  'webCache',
+  'updateChannel',
 ];
 
 const BOOLEAN_KEYS = new Set([
   'themeAmoled',
   'themeRandomOnStart',
   'feedKeys',
+  'feedTabs',
+  'topbarHidden',
   'alwaysOnTop',
   'closeToTray',
   'startInTray',
+  'lowSpecMode',
+  'webCache',
 ]);
 
 let onChange = null;
@@ -244,6 +254,10 @@ function cleanSettings(raw) {
       else if (value === 'light') result.themeMode = 'dark';
       continue;
     }
+    if (key === 'updateChannel') {
+      if (value === 'stable' || value === 'dev') result.updateChannel = value;
+      continue;
+    }
     if (key === 'themePalette') {
       const { normalizePaletteId } = require('./md3-palettes');
       if (typeof value === 'string') result.themePalette = normalizePaletteId(value);
@@ -267,6 +281,10 @@ function cleanSettings(raw) {
     if (key === 'sleep') {
       const sleep = cleanSleep(value);
       if (sleep) result.sleep = sleep;
+      continue;
+    }
+    if (key === 'updateChannel') {
+      if (value === 'dev' || value === 'stable') result.updateChannel = value;
       continue;
     }
 
@@ -310,14 +328,17 @@ function liveDefaults() {
     feedKeys: ctx.feedKeys !== false,
     zoomFactor: 1,
     uiScale: ctx.uiScale || 1,
-    uiFont: ctx.uiFont || { preset: 'google-sans-medium', family: '', fileName: '' },
+    uiFont: ctx.uiFont || { preset: 'onest', family: '', fileName: '' },
     uiCustom: ctx.uiCustom || {},
     topbarButtons: ctx.topbarButtons || [],
+    topbarHidden: Boolean(ctx.topbarHidden),
     alwaysOnTop: false,
     closeToTray: ctx.closeToTray,
     startInTray: ctx.startInTray,
     chatWidth: ctx.chatWidth,
     chatDock: ctx.chatDock,
+    chatCustomUi: ctx.chatCustomUi !== false,
+    feedTabs: ctx.feedTabs !== false,
     pip: { auto: ctx.pipAuto, adaptive: ctx.pipAdaptive },
     sleep: { mode: 'off', endsAt: 0, videos: 3, minutes: 0, videosLeft: 0, fade: false },
     downloadNaming: ctx.downloadNaming,
@@ -326,8 +347,15 @@ function liveDefaults() {
       keywords: ctx.filters?.keywords || [],
       hashtags: ctx.filters?.hashtags || [],
       authors: ctx.filters?.authors || [],
+      hideLive: ctx.filters?.hideLive === true,
+      hidePhoto: ctx.filters?.hidePhoto === true,
+      minDuration: Number(ctx.filters?.minDuration) || 0,
+      maxDuration: Number(ctx.filters?.maxDuration) || 0,
     },
     gif: ctx.gif,
+    lowSpecMode: Boolean(ctx.lowSpecMode),
+    webCache: ctx.webCache !== false,
+    updateChannel: ctx.updateChannel === 'dev' ? 'dev' : 'stable',
   };
 }
 
@@ -485,7 +513,10 @@ function refreshLive() {
   call('./focus', 'sync');
   call('./ads', 'sync');
   call('./resilience', 'sync');
+  call('./web-cache', 'sync');
+  call('./updates', 'initUpdateChannelState');
 
+  call('./cosmetics', 'invalidateCache');
   setCosmeticsState(state.cosmetics || {});
   if ('themeAmoled' in state) {
     call('./cosmetics', 'applyThemeAmoled', state.themeAmoled === true);
@@ -528,6 +559,17 @@ function refreshLive() {
 
   ctx.feedKeys = state.feedKeys !== false;
   call('./feed-keys', 'sync');
+  if (typeof state.feedTabs === 'boolean') {
+    call('./tabs', 'setAuto', state.feedTabs, { silent: true });
+  }
+  ctx.topbarHidden = state.topbarHidden === true;
+  if (!ctx.ambient && !ctx.barOnly && !ctx.pipActive && !ctx.htmlFullscreen) {
+    if (!ctx.find?.open && (!ctx.popover || ctx.popover === 'plugins')) {
+      ctx.chromeHeightCss = ctx.topbarHidden ? 0 : require('./shared').TITLEBAR_H;
+    }
+    require('./app-context').restoreChromeHeight();
+    require('./app-context').layoutSoon();
+  }
   setCloseToTray(state.closeToTray === true);
   ctx.startInTray = state.startInTray === true;
 
@@ -680,6 +722,22 @@ function createBackup(reason = 'manual', { silent = false } = {}) {
     const createdAt = new Date();
     const saved = pluginsState.read();
     const state = readState();
+    const safePlugins = {};
+    for (const [pluginId, rec] of Object.entries(saved.plugins || {})) {
+      if (!rec || typeof rec !== 'object') continue;
+      const copy = { ...rec };
+      delete copy.secrets;
+      delete copy.lastLogs;
+      if (Array.isArray(copy.history)) {
+        copy.history = copy.history.map((item) => {
+          if (!item || typeof item !== 'object') return item;
+          const h = { ...item };
+          delete h.secrets;
+          return h;
+        });
+      }
+      safePlugins[pluginId] = copy;
+    }
     const payload = {
       app: 'TikTok Octo',
       kind: BACKUP_KIND,
@@ -688,9 +746,9 @@ function createBackup(reason = 'manual', { silent = false } = {}) {
       createdAt: createdAt.toISOString(),
       reason,
       // Копию могут переслать или приложить к отчёту об ошибке: пароль
-      // прокси в неё не пишем, адрес остаётся.
+      // прокси и секреты плагинов в неё не пишем, адрес остаётся.
       state: state.region ? { ...state, region: stripRegionCredentials(state.region) } : state,
-      plugins: { settings: saved.settings, plugins: saved.plugins },
+      plugins: { settings: saved.settings, plugins: safePlugins },
     };
     const content = `${JSON.stringify(payload, null, 2)}\n`;
     if (Buffer.byteLength(content, 'utf8') > MAX_BACKUP_BYTES) {
@@ -839,6 +897,7 @@ module.exports = {
   buildSettings,
   cleanSettings,
   parseImport,
+  refreshLive,
   backupDir,
   SETTINGS_KEYS,
 };

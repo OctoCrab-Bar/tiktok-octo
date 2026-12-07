@@ -25,6 +25,13 @@
   let observer = null;
   let reapplying = false;
   let titleSource = '';
+  let everNonRu = false;
+
+  function stopObserver() {
+    if (!observer) return;
+    observer.disconnect();
+    observer = null;
+  }
 
   const textSources = new WeakMap();
   const lastText = new WeakMap();
@@ -234,6 +241,16 @@
     dict = payload.dict || {};
     fallback = payload.fallback || {};
 
+    if (lang === 'ru' && !everNonRu) {
+      document.documentElement.lang = 'ru';
+      document.documentElement.dir = 'ltr';
+      document.body?.classList.remove('is-rtl');
+      stopObserver();
+      return;
+    }
+
+    if (lang !== 'ru') everNonRu = true;
+
     currentCompiled = compile(dict);
     patterns = currentCompiled.patterns;
     fallbackCompiled = compile(fallback);
@@ -250,6 +267,11 @@
     } finally {
       observer?.takeRecords();
       reapplying = false;
+    }
+    if (lang === 'ru') {
+      stopObserver();
+    } else if (document.documentElement) {
+      startObserver();
     }
   }
 
@@ -313,5 +335,4 @@
 
   if (bridge.i18n) setI18n(bridge.i18n);
   bridge.onI18n?.(setI18n);
-  startObserver();
 })();

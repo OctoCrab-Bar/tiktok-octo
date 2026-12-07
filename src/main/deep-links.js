@@ -3,7 +3,13 @@
 const { app } = require('electron');
 const { ctx, toast } = require('./app-context');
 const { isTikTokUrl } = require('./shared');
-const { PROTOCOL, decodeArgument, targetFromArgv } = require('./deep-link-url');
+const {
+  PROTOCOL,
+  decodeArgument,
+  targetFromArgv,
+  decodePluginDeepLink,
+  pluginDeepLinkFromArgv,
+} = require('./deep-link-url');
 const logger = require('./logger');
 
 /**
@@ -53,7 +59,27 @@ function open(url) {
   return true;
 }
 
+function openPluginDeepLink(rawUrl) {
+  const parsed = typeof rawUrl === 'string' ? decodePluginDeepLink(rawUrl) : rawUrl;
+  if (!parsed) return false;
+  logger.info('deeplink', 'plugin deep link', {
+    pluginId: parsed.pluginId,
+    path: parsed.path,
+  });
+  try {
+    return Boolean(require('./plugins').dispatchDeepLink?.(parsed));
+  } catch (err) {
+    logger.warn('deeplink', 'plugin dispatch failed', err?.message);
+    return false;
+  }
+}
+
 function queueFrom(argv) {
+  const pluginLink = pluginDeepLinkFromArgv(argv);
+  if (pluginLink) {
+    openPluginDeepLink(pluginLink);
+    return true;
+  }
   const url = targetFromArgv(argv);
   if (!url) return false;
   pending = url;
@@ -71,6 +97,12 @@ function init() {
 
   app.on('open-url', (event, url) => {
     event.preventDefault();
+    if (decodePluginDeepLink(url)) {
+      openPluginDeepLink(url);
+      if (ctx.win && !ctx.win.isDestroyed()) require('./tray').showWindow();
+      else require('./window').createWindow();
+      return;
+    }
     const target = decodeArgument(url);
     if (isTikTokUrl(target)) {
       open(target);
@@ -99,7 +131,10 @@ module.exports = {
   takePending,
   consumePending,
   open,
+  openPluginDeepLink,
   queueFrom,
   decodeArgument,
   targetFromArgv,
+  decodePluginDeepLink,
+  pluginDeepLinkFromArgv,
 };

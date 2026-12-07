@@ -2,6 +2,22 @@
 
 const logger = require('./logger');
 
+function isBenignEvalError(msg) {
+  return /destroyed|disposed|navigation|aborted|frame was removed/i.test(String(msg || ''));
+}
+
+function logEvalFailure(err) {
+  const msg = err?.message;
+  logger.throttled(
+    'page-eval-run',
+    5000,
+    isBenignEvalError(msg) ? 'DEBUG' : 'WARN',
+    'page-eval',
+    'evaluate failed',
+    msg,
+  );
+}
+
 /**
  * Выполнение наших скриптов в странице сайта.
  *
@@ -17,16 +33,7 @@ async function evalInPage(wc, scripts, { userGesture = false } = {}) {
   if (!wc.isLoading()) {
     for (const script of scripts) {
       target.executeJavaScript(script, Boolean(userGesture)).catch((err) => {
-        if (!wc.isDestroyed()) {
-          logger.throttled(
-            'page-eval-run',
-            5000,
-            'DEBUG',
-            'page-eval',
-            'evaluate failed',
-            err?.message,
-          );
-        }
+        if (!wc.isDestroyed()) logEvalFailure(err);
       });
     }
     return;
@@ -38,16 +45,7 @@ async function evalInPage(wc, scripts, { userGesture = false } = {}) {
       wc.isDestroyed()
         ? Promise.resolve()
         : target.executeJavaScript(script, Boolean(userGesture)).catch((err) => {
-            if (!wc.isDestroyed()) {
-              logger.throttled(
-                'page-eval-run',
-                5000,
-                'DEBUG',
-                'page-eval',
-                'evaluate failed',
-                err?.message,
-              );
-            }
+            if (!wc.isDestroyed()) logEvalFailure(err);
           }),
     ),
   ).finally(() => {

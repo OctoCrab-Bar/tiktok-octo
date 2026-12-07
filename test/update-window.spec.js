@@ -188,3 +188,145 @@ test('проверка обновлений отличает null (пакетн�
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('бейдж DEV в окне обновления, applyUpdaterChannel и сохранение канала обновлений', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-update-channel-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'главное окно',
+    );
+
+    // Проверяем detectBuildChannel и критичный порядок allowDowngrade после сеттера channel.
+    const channelChecks = await app.evaluate(({ app: electronApp }) => {
+      const { applyUpdaterChannel, detectBuildChannel } = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/updates.js`,
+      );
+      const fakeUpdater = {
+        _channel: 'latest',
+        allowPrerelease: false,
+        allowDowngrade: false,
+        set channel(val) {
+          this._channel = val;
+          this.allowDowngrade = true;
+        },
+        get channel() {
+          return this._channel;
+        },
+      };
+
+      applyUpdaterChannel(fakeUpdater, 'dev', '2.5.1');
+      const devState = {
+        channel: fakeUpdater.channel,
+        allowPrerelease: fakeUpdater.allowPrerelease,
+        allowDowngrade: fakeUpdater.allowDowngrade,
+      };
+
+      applyUpdaterChannel(fakeUpdater, 'stable', '2.6.0-dev.12');
+      const stableFromDev = {
+        channel: fakeUpdater.channel,
+        allowPrerelease: fakeUpdater.allowPrerelease,
+        allowDowngrade: fakeUpdater.allowDowngrade,
+      };
+
+      applyUpdaterChannel(fakeUpdater, 'stable', '2.5.1');
+      const stableFromStable = {
+        allowDowngrade: fakeUpdater.allowDowngrade,
+      };
+
+      return {
+        detectedStable: detectBuildChannel('2.5.1'),
+        detectedDev: detectBuildChannel('2.6.0-dev.12'),
+        devState,
+        stableFromDev,
+        stableFromStable,
+      };
+    });
+
+    expect(channelChecks.detectedStable).toBe('stable');
+    expect(channelChecks.detectedDev).toBe('dev');
+    expect(channelChecks.devState).toEqual({
+      channel: 'dev',
+      allowPrerelease: true,
+      allowDowngrade: false,
+    });
+    expect(channelChecks.stableFromDev).toEqual({
+      channel: 'latest',
+      allowPrerelease: false,
+      allowDowngrade: true,
+    });
+    expect(channelChecks.stableFromStable.allowDowngrade).toBe(false);
+
+    // Стабильное обновление скрывает бейдж DEV, dev-сборка показывает его.
+    await showUpdate(app, { phase: 'available', version: '2.5.2', channel: 'stable', percent: 0 });
+    const update = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/update.html'),
+      'окно обновления',
+    );
+    await expect(update.locator('#updateChannelBadge')).toBeHidden();
+
+    await showUpdate(app, {
+      phase: 'available',
+      version: '2.6.0-dev.5',
+      channel: 'dev',
+      percent: 0,
+    });
+    await expect(update.locator('#updateChannelBadge')).toBeVisible();
+    await expect(update.locator('#updateChannelBadge')).toHaveText('DEV');
+    await clickAndWaitForClose(update, '#btnLater');
+
+    // Переключение канала в настройках сохраняется после перезапуска.
+    if (await page.locator('#panel').evaluate((node) => node.hidden)) {
+      await page.click('#btnPanel');
+    }
+    await page.click('[data-cat-head="app"]');
+    await expect(page.locator('#updateChannelSelect')).toHaveValue('stable');
+    await expect(page.locator('#updateChannelNote')).toBeHidden();
+    await page.selectOption('#updateChannelSelect', 'dev');
+    await expect(page.locator('#updateChannelSelect')).toHaveValue('dev');
+    await expect(page.locator('#updateChannelNote')).toBeVisible();
+
+    await app.close();
+    app = null;
+
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+    await app.firstWindow();
+    const restarted = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'главное окно после перезапуска',
+    );
+    if (await restarted.locator('#panel').evaluate((node) => node.hidden)) {
+      await restarted.click('#btnPanel');
+    }
+    await restarted.click('[data-cat-head="app"]');
+    await expect(restarted.locator('#updateChannelSelect')).toHaveValue('dev');
+    await expect(restarted.locator('#updateChannelNote')).toBeVisible();
+  } finally {
+    await app?.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

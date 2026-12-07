@@ -535,6 +535,7 @@ octo.onPageReady(async ({ url }) => {
   pageIsLoopback = detectLoopback(url);
   currentUrl = canonicalUrl(url, { allowLoopback: true });
   await readyPromise;
+  await applyCss();
   await syncBadge();
 });
 

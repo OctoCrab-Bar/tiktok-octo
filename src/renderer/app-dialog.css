@@ -18,11 +18,18 @@
   position: fixed;
   inset: 0;
   background: var(--md-scrim, rgba(10, 8, 16, 0.56));
-  backdrop-filter: blur(8px);
 }
 
-:root[data-rainbow='true'] .app-dialog-backdrop {
-  backdrop-filter: none !important;
+:root[data-low-spec='true'] *,
+:root[data-low-spec='true'] *::before,
+:root[data-low-spec='true'] *::after {
+  transition-duration: 0.001ms !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+:root[data-low-spec='true'] .app-dialog-card {
+  box-shadow: none !important;
 }
 
 .app-dialog-card {
@@ -37,18 +44,7 @@
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 78%, transparent);
   border-radius: var(--md-shape-xl, 28px);
-  background:
-    radial-gradient(
-      85% 58% at 0% 0%,
-      color-mix(in srgb, var(--md-primary, #8c84a9) 20%, transparent),
-      transparent 65%
-    ),
-    radial-gradient(
-      70% 50% at 100% 0%,
-      color-mix(in srgb, var(--md-tertiary, #ddd2e0) 14%, transparent),
-      transparent 62%
-    ),
-    var(--md-surface-container, #2b263d);
+  background: var(--md-surface-container, #2b263d);
   color: var(--md-on-surface, #ddd2e0);
   box-shadow:
     inset 0 1px 0 color-mix(in srgb, var(--md-on-surface, #ddd2e0) 9%, transparent),
@@ -66,13 +62,7 @@
 }
 
 :root[data-theme='dark'][data-amoled='true'] .app-dialog-card {
-  background:
-    radial-gradient(
-      85% 55% at 0% 0%,
-      color-mix(in srgb, var(--md-primary, #8c84a9) 14%, transparent),
-      transparent 62%
-    ),
-    var(--md-surface-container-low, #08080a);
+  background: var(--md-surface-container-low, #08080a);
 }
 
 @keyframes app-dialog-in {
@@ -92,7 +82,7 @@ body.dialog-standalone {
   min-height: 100vh;
   background: var(--md-surface-container, #2b263d);
   color: var(--md-on-surface, #ddd2e0);
-  font-family: var(--ui-font, 'Inter', system-ui, sans-serif);
+  font-family: var(--ui-font, 'Onest', 'Inter', system-ui, sans-serif);
   overflow: hidden;
 }
 
@@ -160,6 +150,8 @@ body.dialog-standalone .app-dialog-close {
 .app-dialog-badge[data-tone='info']::before,
 .app-dialog-badge[data-tone='question']::before {
   background: var(--md-primary-container, #4b4363);
+  -webkit-mask-image: url('assets/md3-clover.svg');
+  mask-image: url('assets/md3-clover.svg');
 }
 
 .app-dialog-badge[data-tone='info'],
@@ -169,6 +161,8 @@ body.dialog-standalone .app-dialog-close {
 
 .app-dialog-badge[data-tone='warning']::before {
   background: var(--md-tertiary-container, #4c4566);
+  -webkit-mask-image: url('assets/md3-diamond.svg');
+  mask-image: url('assets/md3-diamond.svg');
 }
 
 .app-dialog-badge[data-tone='warning'] {
@@ -177,6 +171,8 @@ body.dialog-standalone .app-dialog-close {
 
 .app-dialog-badge[data-tone='error']::before {
   background: var(--md-error-container, #8c1d18);
+  -webkit-mask-image: url('assets/md3-burst.svg');
+  mask-image: url('assets/md3-burst.svg');
 }
 
 .app-dialog-badge[data-tone='error'] {
@@ -185,6 +181,8 @@ body.dialog-standalone .app-dialog-close {
 
 .app-dialog-badge[data-tone='brand']::before {
   background: var(--md-secondary-container, #564e70);
+  -webkit-mask-image: url('assets/md3-scallop.svg');
+  mask-image: url('assets/md3-scallop.svg');
 }
 
 .app-dialog-badge svg,
@@ -215,7 +213,7 @@ body.dialog-standalone .app-dialog-close {
 
 .app-dialog-eyebrow {
   color: var(--md-primary, #8c84a9);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
 }
@@ -329,7 +327,7 @@ body.dialog-standalone .app-dialog-close {
   border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 45%, transparent);
   border-radius: 18px;
   background: var(--md-surface-container-low, #211d30);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 
 /* Карточка плагина / сводки */
@@ -338,15 +336,9 @@ body.dialog-standalone .app-dialog-close {
   align-items: flex-start;
   gap: 14px;
   padding: 14px 16px;
-  border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 50%, transparent);
+  border: 0;
   border-radius: 20px;
-  background:
-    radial-gradient(
-      90% 100% at 100% 0%,
-      color-mix(in srgb, var(--md-primary, #8c84a9) 14%, transparent),
-      transparent 65%
-    ),
-    var(--md-surface-container-low, #211d30);
+  background: var(--md-surface-container-low, #211d30);
 }
 
 .app-dialog-summary-icon {
@@ -412,7 +404,7 @@ body.dialog-standalone .app-dialog-close {
 .app-dialog-summary-desc {
   margin: 0;
   color: var(--md-on-surface-variant, #b8aec8);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 1.5;
 }
 
@@ -431,7 +423,7 @@ body.dialog-standalone .app-dialog-close {
   border-radius: var(--md-shape-full, 9999px);
   background: var(--md-surface-container-low, #211d30);
   color: var(--md-on-surface-variant, #b8aec8);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -468,7 +460,7 @@ body.dialog-standalone .app-dialog-close {
 .app-dialog-section-title {
   margin: 0;
   color: var(--md-secondary, #c5bddb);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
 }
@@ -534,7 +526,7 @@ body.dialog-standalone .app-dialog-close {
   border-radius: var(--md-shape-full, 9999px);
   background: var(--md-surface-container-high, #3e3854);
   color: var(--md-on-surface-variant, #b8aec8);
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
 }
 
@@ -568,7 +560,7 @@ body.dialog-standalone .app-dialog-close {
   background: var(--md-surface-container-low, #211d30);
   color: var(--md-on-surface, #ddd2e0);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .app-dialog-callout {
@@ -743,7 +735,7 @@ body.dialog-standalone .app-dialog-close {
   background: var(--md-surface-container-lowest, #120f1a);
   color: var(--md-on-surface, #ddd2e0);
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
   white-space: pre;
   tab-size: 2;

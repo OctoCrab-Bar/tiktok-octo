@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const acorn = require('acorn');
 const { ipcMain } = require('electron');
 const { PROTOCOL } = require('./constants');
 
@@ -38,7 +39,7 @@ const PAGE_WORLD_CSP = [
 ].join('; ');
 
 const READY_FLAG = '__octoPageWorldReady';
-const PAGE_RUN_RESULT_BYTES = 256 * 1024;
+const PAGE_RUN_RESULT_BYTES = 8 * 1024 * 1024;
 const ACK_TIMEOUT_MS = 3000;
 const STARTUP_ACK_TIMEOUT_MS = 8000;
 
@@ -128,6 +129,128 @@ function hardenPageWorld(bridgeToken, worldId) {
   lockSetter(window.HTMLLinkElement?.prototype, 'href', 'link');
 
   const createElement = Document.prototype.createElement;
+  const origInnerHtmlDesc = describe(Element.prototype, 'innerHTML');
+  const origOuterHtmlDesc = describe(Element.prototype, 'outerHTML');
+  const origInsertAdjHtml = Element.prototype.insertAdjacentHTML;
+  const origCreateFrag = window.Range?.prototype?.createContextualFragment;
+  const origShadowInnerDesc = window.ShadowRoot
+    ? describe(window.ShadowRoot.prototype, 'innerHTML')
+    : null;
+  const origNodeValueDesc = describe(window.Node?.prototype, 'nodeValue');
+  const origTextContentDesc = describe(window.Node?.prototype, 'textContent');
+  const origRemoveAttr = Element.prototype.removeAttribute;
+  const origRemoveChild = window.Node?.prototype?.removeChild;
+  const origChildNodesGet = describe(window.Node?.prototype, 'childNodes')?.get;
+  const origAttrsGet = describe(Element.prototype, 'attributes')?.get;
+  const origTplContentGet = describe(window.HTMLTemplateElement?.prototype, 'content')?.get;
+  const attrValueDesc = describe(Attr.prototype, 'value');
+  const jsProtoRe = /^\s*(?:javascript|vbscript):/i;
+  const uriAttrs = new Set(['href', 'src', 'xlink:href', 'action', 'formaction']);
+
+  const sanitizeSubtree = (root) => {
+    if (!root) return;
+    const list = origChildNodesGet ? Array.from(apply(origChildNodesGet, root, [])) : [];
+    for (const child of list) {
+      if (!child || child.nodeType !== 1) continue;
+      const local = elLocalNameGet ? apply(elLocalNameGet, child, []) : child.localName;
+      if (isBlockedTag(local)) {
+        if (origRemoveChild) apply(origRemoveChild, root, [child]);
+        continue;
+      }
+      const attrs = origAttrsGet ? Array.from(apply(origAttrsGet, child, [])) : [];
+      for (const attr of attrs) {
+        const rawName = attrNameGet ? apply(attrNameGet, attr, []) : attr.name;
+        const attrName = lower(rawName);
+        const attrLocal = attrName.split(':').pop();
+        if (attrLocal.startsWith('on')) {
+          apply(origRemoveAttr, child, [rawName]);
+          continue;
+        }
+        if (uriAttrs.has(attrName) || uriAttrs.has(attrLocal)) {
+          const val = attrValueDesc?.get
+            ? String(apply(attrValueDesc.get, attr, []))
+            : String(attr.value || '');
+          if (jsProtoRe.test(val)) {
+            apply(origRemoveAttr, child, [rawName]);
+          }
+        }
+      }
+      if (lower(local) === 'template' && origTplContentGet) {
+        sanitizeSubtree(apply(origTplContentGet, child, []));
+      }
+      sanitizeSubtree(child);
+    }
+  };
+
+  const sanitizeHtml = (rawHtml) => {
+    if (!origInnerHtmlDesc?.set || !origInnerHtmlDesc?.get || !origTplContentGet) {
+      return String(rawHtml ?? '');
+    }
+    const tpl = apply(createElement, document, ['template']);
+    apply(origInnerHtmlDesc.set, tpl, [String(rawHtml ?? '')]);
+    sanitizeSubtree(apply(origTplContentGet, tpl, []));
+    return apply(origInnerHtmlDesc.get, tpl, []);
+  };
+
+  if (origInnerHtmlDesc?.set && origInnerHtmlDesc?.get) {
+    lock(Element.prototype, 'innerHTML', {
+      get: origInnerHtmlDesc.get,
+      set(html) {
+        return apply(origInnerHtmlDesc.set, this, [sanitizeHtml(html)]);
+      },
+    });
+  }
+  if (origOuterHtmlDesc?.set && origOuterHtmlDesc?.get) {
+    lock(Element.prototype, 'outerHTML', {
+      get: origOuterHtmlDesc.get,
+      set(html) {
+        return apply(origOuterHtmlDesc.set, this, [sanitizeHtml(html)]);
+      },
+    });
+  }
+  if (typeof origInsertAdjHtml === 'function') {
+    lock(Element.prototype, 'insertAdjacentHTML', {
+      writable: false,
+      value: function guardedInsertAdjacentHTML(position, html) {
+        return apply(origInsertAdjHtml, this, [position, sanitizeHtml(html)]);
+      },
+    });
+  }
+  if (typeof origCreateFrag === 'function') {
+    lock(window.Range.prototype, 'createContextualFragment', {
+      writable: false,
+      value: function guardedCreateContextualFragment(html) {
+        return apply(origCreateFrag, this, [sanitizeHtml(html)]);
+      },
+    });
+  }
+  if (origShadowInnerDesc?.set && origShadowInnerDesc?.get) {
+    lock(window.ShadowRoot.prototype, 'innerHTML', {
+      get: origShadowInnerDesc.get,
+      set(html) {
+        return apply(origShadowInnerDesc.set, this, [sanitizeHtml(html)]);
+      },
+    });
+  }
+  deny(Element.prototype, 'setHTMLUnsafe', 'setHTMLUnsafe');
+  deny(window.ShadowRoot?.prototype, 'setHTMLUnsafe', 'setHTMLUnsafe');
+  deny(Document, 'parseHTMLUnsafe', 'parseHTMLUnsafe');
+  deny(Document.prototype, 'write', 'document.write');
+  deny(Document.prototype, 'writeln', 'document.writeln');
+
+  for (const ctor of ['HTMLAnchorElement', 'HTMLAreaElement']) {
+    const desc = describe(window[ctor]?.prototype, 'href');
+    if (desc?.set && desc?.get) {
+      lock(window[ctor].prototype, 'href', {
+        get: desc.get,
+        set(next) {
+          if (jsProtoRe.test(String(next ?? ''))) fail('javascript: URL');
+          return apply(desc.set, this, [next]);
+        },
+      });
+    }
+  }
+
   lock(Document.prototype, 'createElement', {
     writable: false,
     value: function createElementGuarded(name, ...rest) {
@@ -147,10 +270,15 @@ function hardenPageWorld(bridgeToken, worldId) {
     },
   });
 
-  // Атрибуты: обработчики on* и атрибуты фреймов/скриптов/base/meta/link.
+  // Атрибуты: обработчики on*, javascript: и атрибуты фреймов/скриптов/base/meta/link.
   const riskyAttr = (element, name) => {
     const attr = lower(name).split(':').pop();
     return attr.startsWith('on') || (isFrameLike(element) && attr !== 'class' && attr !== 'id');
+  };
+  const riskyAttrValue = (name, val) => {
+    const full = lower(name);
+    const local = full.split(':').pop();
+    return (uriAttrs.has(full) || uriAttrs.has(local)) && jsProtoRe.test(String(val ?? ''));
   };
   for (const key of ['setAttribute', 'setAttributeNS', 'toggleAttribute']) {
     const original = Element.prototype[key];
@@ -159,8 +287,12 @@ function hardenPageWorld(bridgeToken, worldId) {
       writable: false,
       value: function guardedAttribute(...args) {
         const nameIndex = key === 'setAttributeNS' ? 1 : 0;
+        const valIndex = key === 'setAttributeNS' ? 2 : 1;
         const attrName = String(args[nameIndex]);
         if (riskyAttr(this, attrName)) fail(`Атрибут ${lower(attrName)}`);
+        if (key !== 'toggleAttribute' && riskyAttrValue(attrName, args[valIndex])) {
+          fail('javascript: URL');
+        }
         const nextArgs = args.slice();
         nextArgs[nameIndex] = attrName;
         if (key === 'setAttributeNS' && nextArgs[0] !== null && nextArgs[0] !== undefined) {
@@ -181,6 +313,11 @@ function hardenPageWorld(bridgeToken, worldId) {
             ? String(apply(attrNameGet, attr, []))
             : String(attr?.name || '');
         if (riskyAttr(this, attrName)) fail('Атрибут');
+        const attrVal =
+          attr instanceof Attr && attrValueDesc?.get
+            ? String(apply(attrValueDesc.get, attr, []))
+            : String(attr?.value || '');
+        if (riskyAttrValue(attrName, attrVal)) fail('javascript: URL');
         return apply(original, this, [attr]);
       },
     });
@@ -188,46 +325,78 @@ function hardenPageWorld(bridgeToken, worldId) {
   for (const key of ['setNamedItem', 'setNamedItemNS']) {
     deny(window.NamedNodeMap?.prototype, key, 'NamedNodeMap');
   }
-  const attrValueDesc = describe(Attr.prototype, 'value');
   if (attrValueDesc?.set) {
     lock(Attr.prototype, 'value', {
       get: attrValueDesc.get,
       set(next) {
         const owner = attrOwnerGet ? apply(attrOwnerGet, this, []) : this.ownerElement;
         const attrName = attrNameGet ? apply(attrNameGet, this, []) : this.name;
-        if (riskyAttr(owner, attrName)) fail('Атрибут');
+        if (riskyAttr(owner, attrName) || riskyAttrValue(attrName, next)) fail('Атрибут');
         return apply(attrValueDesc.set, this, [next]);
       },
     });
   }
+  const guardNodeText = (desc) => {
+    if (!desc?.set || !desc?.get) return null;
+    return {
+      get: desc.get,
+      set(next) {
+        if (this instanceof Attr) {
+          const owner = attrOwnerGet ? apply(attrOwnerGet, this, []) : this.ownerElement;
+          const attrName = attrNameGet ? apply(attrNameGet, this, []) : this.name;
+          if (riskyAttr(owner, attrName) || riskyAttrValue(attrName, next)) fail('Атрибут');
+        } else if (window.HTMLScriptElement && this instanceof window.HTMLScriptElement) {
+          fail('script');
+        }
+        return apply(desc.set, this, [next]);
+      },
+    };
+  };
+  const nodeValLocked = guardNodeText(origNodeValueDesc);
+  if (nodeValLocked) lock(window.Node?.prototype, 'nodeValue', nodeValLocked);
+  const textContentLocked = guardNodeText(origTextContentDesc);
+  if (textContentLocked) lock(window.Node?.prototype, 'textContent', textContentLocked);
+
+  lock(globalThis, '__octoSafeStringify', {
+    writable: false,
+    value: (val) => stringify(val),
+  });
 
   // Двусторонний мост «страница ↔ плагин» с проверкой секретного токена в preload.
   if (typeof bridgeToken === 'string' && bridgeToken && Number.isInteger(worldId)) {
     const CustomEv = window.CustomEvent;
     const dispatch = window.dispatchEvent.bind(window);
     const listeners = new Map();
+    const rpcHandlers = new Map();
+    const pendingRpc = new Map();
+    const cleanupHandlers = [];
+    let rpcSeq = 0;
+    const MAX_BRIDGE_BYTES = 8 * 1024 * 1024;
+    const emitRaw = (channel, data) => {
+      const ch = String(channel || '').slice(0, 64);
+      if (!ch) return false;
+      let json = 'null';
+      try {
+        json = stringify(data === undefined ? null : data);
+      } catch {
+        throw new Error('octoBridge: данные не сериализуются в JSON');
+      }
+      if (json && json.length > MAX_BRIDGE_BYTES) {
+        throw new Error('octoBridge: сообщение больше 8 МБ');
+      }
+      dispatch(
+        new CustomEv('__octo_pb', {
+          detail: { octoPb: true, worldId, token: bridgeToken, channel: ch, json },
+        }),
+      );
+      return true;
+    };
     const bridge = Object.freeze({
       emit(channel, data) {
-        const ch = String(channel || '').slice(0, 64);
-        if (!ch) return false;
-        let json = 'null';
-        try {
-          json = stringify(data === undefined ? null : data);
-        } catch {
-          throw new Error('octoBridge: данные не сериализуются в JSON');
-        }
-        if (json && json.length > 262144) {
-          throw new Error('octoBridge: сообщение больше 256 КБ');
-        }
-        dispatch(
-          new CustomEv('__octo_pb', {
-            detail: { octoPb: true, worldId, token: bridgeToken, channel: ch, json },
-          }),
-        );
-        return true;
+        return emitRaw(channel, data);
       },
       postMessage(channel, data) {
-        return bridge.emit(channel, data);
+        return emitRaw(channel, data);
       },
       on(channel, handler) {
         const ch = String(channel || '').slice(0, 64);
@@ -240,12 +409,126 @@ function hardenPageWorld(bridgeToken, worldId) {
         set.add(handler);
         return () => set.delete(handler);
       },
+      handle(method, handler) {
+        const name = String(method || '').slice(0, 80);
+        if (!name || typeof handler !== 'function') return () => {};
+        rpcHandlers.set(name, handler);
+        return () => {
+          if (rpcHandlers.get(name) === handler) rpcHandlers.delete(name);
+        };
+      },
+      invoke(method, data, options) {
+        const name = String(method || '').slice(0, 80);
+        if (!name) return Promise.reject(new Error('octoBridge.invoke: нужен method'));
+        const timeoutMs = Math.min(
+          60_000,
+          Math.max(500, Number(options && options.timeoutMs) || 15_000),
+        );
+        const rpcId = `pb-${++rpcSeq}-${Date.now().toString(36)}`;
+        return new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            pendingRpc.delete(rpcId);
+            reject(new Error(`octoBridge.invoke(${name}): таймаут`));
+          }, timeoutMs);
+          pendingRpc.set(rpcId, { resolve, reject, timer });
+          try {
+            emitRaw('__octo_rpc_req', { rpcId, method: name, data });
+          } catch (err) {
+            clearTimeout(timer);
+            pendingRpc.delete(rpcId);
+            reject(err);
+          }
+        });
+      },
+      onCleanup(fn) {
+        if (typeof fn !== 'function') return () => {};
+        cleanupHandlers.push(fn);
+        return () => {
+          const idx = cleanupHandlers.indexOf(fn);
+          if (idx >= 0) cleanupHandlers.splice(idx, 1);
+        };
+      },
     });
     lock(globalThis, 'octoBridge', { value: bridge, writable: false });
+    lock(globalThis, '__octoRunCleanup', {
+      writable: false,
+      value() {
+        const list = cleanupHandlers.splice(0);
+        for (const fn of list) {
+          try {
+            fn();
+          } catch {
+            /* ошибка cleanup */
+          }
+        }
+        listeners.clear();
+        rpcHandlers.clear();
+        for (const waiter of pendingRpc.values()) {
+          clearTimeout(waiter.timer);
+          try {
+            waiter.reject(new Error('Плагин выгружен'));
+          } catch {
+            /* ignore */
+          }
+        }
+        pendingRpc.clear();
+      },
+    });
     lock(globalThis, '__octoDeliverBridge', {
       writable: false,
       value(channel, data) {
-        const set = listeners.get(String(channel || ''));
+        const ch = String(channel || '');
+        if (ch === '__octo_rpc_res' && data && typeof data === 'object' && data.rpcId) {
+          const waiter = pendingRpc.get(data.rpcId);
+          if (waiter) {
+            pendingRpc.delete(data.rpcId);
+            clearTimeout(waiter.timer);
+            if (data.ok) waiter.resolve(data.result);
+            else waiter.reject(new Error(String(data.error || 'RPC error')));
+          }
+          return;
+        }
+        if (ch === '__octo_rpc_req' && data && typeof data === 'object' && data.rpcId) {
+          const fn = rpcHandlers.get(String(data.method || ''));
+          if (!fn) {
+            try {
+              emitRaw('__octo_rpc_res', {
+                rpcId: data.rpcId,
+                ok: false,
+                error: `Метод не зарегистрирован на странице: ${String(data.method || '')}`,
+              });
+            } catch {}
+            return;
+          }
+          Promise.resolve()
+            .then(() => fn(data.data))
+            .then(
+              (result) => {
+                try {
+                  emitRaw('__octo_rpc_res', { rpcId: data.rpcId, ok: true, result });
+                } catch (err) {
+                  try {
+                    emitRaw('__octo_rpc_res', {
+                      rpcId: data.rpcId,
+                      ok: false,
+                      error: String((err && err.message) || err),
+                    });
+                  } catch {}
+                }
+              },
+              (err) => {
+                try {
+                  emitRaw('__octo_rpc_res', {
+                    rpcId: data.rpcId,
+                    ok: false,
+                    error: String((err && err.message) || err),
+                  });
+                } catch {}
+              },
+            );
+          return;
+        }
+        const set = listeners.get(ch);
         if (!set) return;
         for (const fn of [...set]) {
           try {
@@ -300,6 +583,12 @@ function ensureScript(worldId) {
  * подделать ответ. Без готового мира код плагина не выполняется вовсе.
  */
 function wrapPageRun(code, args) {
+  const srcCode = typeof code === 'string' ? code : '';
+  try {
+    acorn.parse(`async (args) => {\n${srcCode}\n}`, { ecmaVersion: 2024 });
+  } catch (err) {
+    throw new Error(`Синтаксическая ошибка page.run: ${err?.message || 'некорректный код'}`);
+  }
   let argsJson = 'undefined';
   if (args !== undefined) {
     try {
@@ -307,15 +596,18 @@ function wrapPageRun(code, args) {
     } catch {
       throw new Error('Аргументы page.run не сериализуются в JSON');
     }
-    if (argsJson && argsJson.length > PAGE_RUN_RESULT_BYTES) {
-      throw new Error('Аргументы page.run больше 256 КБ');
+    if (argsJson && Buffer.byteLength(argsJson, 'utf8') > PAGE_RUN_RESULT_BYTES) {
+      throw new Error('Аргументы page.run больше 8 МБ');
     }
   }
   const token = crypto.randomUUID();
   const key = JSON.stringify(token);
   const source = `(async () => {
     const assign = Object.assign;
-    const stringify = JSON.stringify;
+    const stringify =
+      typeof globalThis.__octoSafeStringify === 'function'
+        ? globalThis.__octoSafeStringify
+        : JSON.stringify;
     const toStr = String;
     const reply = (fields) => assign({ octoPageRun: ${key} }, fields);
     if (globalThis[${JSON.stringify(READY_FLAG)}] !== true) return reply({ notReady: true });
@@ -323,7 +615,7 @@ function wrapPageRun(code, args) {
     let result;
     try {
       result = await (async (args) => {
-        ${code}
+        ${srcCode}
       })(__octoArgs);
     } catch (error) {
       return reply({ error: toStr((error && error.message) || error) });
@@ -336,7 +628,7 @@ function wrapPageRun(code, args) {
       return reply({ error: 'Результат page.run не сериализуется в JSON' });
     }
     if (json && json.length > ${PAGE_RUN_RESULT_BYTES}) {
-      return reply({ error: 'Результат page.run больше 256 КБ' });
+      return reply({ error: 'Результат page.run больше 8 МБ' });
     }
     return reply({ result });
   })()`;
@@ -350,7 +642,18 @@ function unwrapPageRun(value, token) {
   }
   if (value.notReady === true) return { notReady: true };
   if (typeof value.error === 'string') return { error: value.error.slice(0, 500) };
-  return { result: value.result === undefined ? null : value.result };
+  const result = value.result === undefined ? null : value.result;
+  if (result !== null) {
+    try {
+      const serialized = JSON.stringify(result);
+      if (serialized && Buffer.byteLength(serialized, 'utf8') > PAGE_RUN_RESULT_BYTES) {
+        return { error: 'Результат page.run больше 8 МБ' };
+      }
+    } catch {
+      return { error: 'Результат page.run не сериализуется в JSON' };
+    }
+  }
+  return { result };
 }
 
 function worldOrigin(pluginId) {
@@ -379,11 +682,40 @@ function worldInfo(worldId) {
   };
 }
 
-function markConfigured(processId, worldIds) {
+function isTrustedPageSender(sender) {
+  if (!sender || sender.isDestroyed?.()) return false;
+  try {
+    const url = String(sender.getURL?.() || '');
+    if (url.startsWith(`${PROTOCOL}://`) || url.startsWith('file:')) return false;
+  } catch {
+    return false;
+  }
+  return true;
+}
+
+const watchedSenders = new WeakSet();
+
+function trackSenderCleanup(sender, processId) {
+  if (!sender || watchedSenders.has(sender) || !Number.isInteger(processId)) return;
+  watchedSenders.add(sender);
+  const drop = () => {
+    configured.delete(processId);
+  };
+  sender.once?.('destroyed', drop);
+  sender.once?.('render-process-gone', drop);
+}
+
+function markConfigured(processId, worldIds, sender = null) {
   if (!Number.isInteger(processId)) return;
   const set = configured.get(processId) || new Set();
   for (const id of worldIds) set.add(id);
   configured.set(processId, set);
+  while (configured.size > 64) {
+    const oldest = configured.keys().next().value;
+    if (oldest === undefined) break;
+    configured.delete(oldest);
+  }
+  if (sender) trackSenderCleanup(sender, processId);
 }
 
 function listen() {
@@ -392,11 +724,16 @@ function listen() {
   // preload страницы при каждой загрузке документа сразу выдаёт CSP всем
   // известным мирам — до того, как в них что-то выполнится.
   ipcMain.on('octo:plugin-worlds', (event) => {
+    if (!isTrustedPageSender(event.sender)) {
+      event.returnValue = [];
+      return;
+    }
     const list = [...worlds.keys()].map(worldInfo);
     event.returnValue = list;
     markConfigured(
       event.processId,
       list.map((item) => item.worldId),
+      event.sender,
     );
   });
   ipcMain.on('octo:plugin-world-ready', (event, token, ok) => {
@@ -404,14 +741,14 @@ function listen() {
     if (!waiter || waiter.sender !== event.sender) return;
     pending.delete(token);
     waiter.cleanup();
-    if (ok === true) markConfigured(event.processId, [waiter.worldId]);
+    if (ok === true) markConfigured(event.processId, [waiter.worldId], event.sender);
     waiter.resolve(ok === true);
   });
   ipcMain.on('octo:plugin-worlds-ready', (event, worldIds) => {
-    if (!Array.isArray(worldIds)) return;
+    if (!isTrustedPageSender(event.sender) || !Array.isArray(worldIds)) return;
     const ready = new Set(worldIds.filter((id) => Number.isInteger(id)));
     if (!ready.size) return;
-    markConfigured(event.processId, [...ready]);
+    markConfigured(event.processId, [...ready], event.sender);
     for (const [token, waiter] of pending.entries()) {
       if (waiter.sender === event.sender && ready.has(waiter.worldId)) {
         pending.delete(token);
@@ -434,6 +771,15 @@ function registerWorld(worldId, pluginId) {
   worlds.set(worldId, pluginId);
   if (!worldTokens.has(worldId)) {
     worldTokens.set(worldId, crypto.randomUUID());
+  }
+}
+
+function unregisterWorld(worldId) {
+  const id = Number(worldId);
+  worlds.delete(id);
+  worldTokens.delete(id);
+  for (const set of configured.values()) {
+    set.delete(id);
   }
 }
 
@@ -536,6 +882,7 @@ module.exports = {
   PAGE_WORLD_CSP,
   READY_FLAG,
   registerWorld,
+  unregisterWorld,
   verifyBridgeToken,
   pluginIdForWorld,
   prepareWorld,

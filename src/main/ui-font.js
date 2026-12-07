@@ -4,10 +4,17 @@ const { app } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const PRESETS = new Set(['google-sans-medium', 'inter', 'system', 'custom-name', 'custom-file']);
+const PRESETS = new Set([
+  'onest',
+  'google-sans-medium',
+  'inter',
+  'system',
+  'custom-name',
+  'custom-file',
+]);
 const ALLOWED_EXTS = new Set(['.ttf', '.otf', '.woff', '.woff2']);
 const MAX_FONT_BYTES = 10 * 1024 * 1024;
-const DEFAULT_PRESET = 'google-sans-medium';
+const DEFAULT_PRESET = 'onest';
 
 let cachedFileKey = '';
 let cachedFileBase64 = '';
@@ -118,6 +125,11 @@ function installFontFile(sourcePath) {
   fs.copyFileSync(resolved, dest);
   cachedFileKey = '';
   cachedFileBase64 = '';
+  try {
+    require('./app-context').bumpUiAssetsRevision?.();
+  } catch {
+    /* тестовая среда */
+  }
   return {
     ok: true,
     uiFont: {

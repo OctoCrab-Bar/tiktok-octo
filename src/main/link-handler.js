@@ -1,6 +1,6 @@
 'use strict';
 
-const { execFileSync, spawn, spawnSync } = require('node:child_process');
+const { execFile, execFileSync, spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -107,6 +107,26 @@ function runQuery(command, args) {
   }
 }
 
+function runQueryAsync(command, args) {
+  return new Promise((resolve) => {
+    try {
+      execFile(
+        command,
+        args,
+        {
+          encoding: 'utf8',
+          timeout: 1500,
+        },
+        (err, stdout) => {
+          resolve(err ? '' : String(stdout || '').trim());
+        },
+      );
+    } catch {
+      resolve('');
+    }
+  });
+}
+
 function queryDefaultDesktop(scheme = 'x-scheme-handler/https') {
   return runQuery('xdg-mime', ['query', 'default', scheme]);
 }
@@ -115,6 +135,15 @@ function isEnabled() {
   if (!isAvailable()) return false;
   if (!fs.existsSync(handlerDesktopPath())) return false;
   return queryDefaultDesktop('x-scheme-handler/https') === HANDLER_DESKTOP;
+}
+
+async function isEnabledAsync() {
+  if (!isAvailable()) return false;
+  if (!fs.existsSync(handlerDesktopPath())) return false;
+  return (
+    (await runQueryAsync('xdg-mime', ['query', 'default', 'x-scheme-handler/https'])) ===
+    HANDLER_DESKTOP
+  );
 }
 
 function detectFallbackBrowser() {
@@ -366,6 +395,7 @@ module.exports = {
   OWN_DESKTOPS,
   isAvailable,
   isEnabled,
+  isEnabledAsync,
   enable,
   disable,
   detectFallbackBrowser,

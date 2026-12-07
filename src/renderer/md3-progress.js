@@ -12,8 +12,32 @@
   const reducedMotionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)') || null;
   const liveProgressBars = new Set();
   let themeObserver = null;
+  let visibilityBound = false;
+  let cachedRootColors = null;
+
+  function isLowSpec() {
+    return document.documentElement?.dataset.lowSpec === 'true';
+  }
+
+  function invalidateThemeCache() {
+    cachedRootColors = null;
+    for (const entry of liveProgressBars) {
+      entry.invalidate?.();
+    }
+  }
 
   function ensureThemeObserver() {
+    if (!visibilityBound && typeof document.addEventListener === 'function') {
+      visibilityBound = true;
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'hidden') return;
+        for (const entry of liveProgressBars) {
+          if (entry.wantsResume?.() && isElementVisible(entry.host, entry.allowZeroOpacity())) {
+            entry.schedule();
+          }
+        }
+      });
+    }
     if (
       themeObserver ||
       typeof window.MutationObserver !== 'function' ||
@@ -22,6 +46,7 @@
       return;
     }
     themeObserver = new window.MutationObserver(() => {
+      invalidateThemeCache();
       for (const entry of liveProgressBars) {
         if (isElementVisible(entry.host, entry.allowZeroOpacity())) {
           entry.schedule();
@@ -35,6 +60,7 @@
         'data-palette',
         'data-amoled',
         'data-rainbow',
+        'data-low-spec',
         'style',
         'dir',
       ],
@@ -55,19 +81,23 @@
   };
 
   function readThemeColors(host) {
-    const rootStyle = getComputedStyle(document.documentElement);
-    const hostStyle = getComputedStyle(host);
-    const active =
-      rootStyle.getPropertyValue('--md-primary').trim() || hostStyle.color || '#8c84a9';
-    const track =
-      rootStyle.getPropertyValue('--md-surface-container-highest').trim() ||
-      rootStyle.getPropertyValue('--md-secondary-container').trim() ||
-      '#4c4566';
-    return { active, track };
+    if (!cachedRootColors) {
+      const rootStyle = getComputedStyle(document.documentElement);
+      cachedRootColors = {
+        active: rootStyle.getPropertyValue('--md-primary').trim(),
+        track:
+          rootStyle.getPropertyValue('--md-surface-container-highest').trim() ||
+          rootStyle.getPropertyValue('--md-secondary-container').trim() ||
+          '#4c4566',
+      };
+    }
+    const active = cachedRootColors.active || getComputedStyle(host).color || '#8c84a9';
+    return { active, track: cachedRootColors.track };
   }
 
   function isElementVisible(host, allowZeroOpacity = false) {
     if (!host || !host.isConnected || host.hidden) return false;
+    if (document.visibilityState === 'hidden') return false;
     if (host.closest('[hidden]')) return false;
     const style = getComputedStyle(host);
     if (style.display === 'none' || style.visibility === 'hidden') return false;
@@ -75,12 +105,20 @@
     return host.getClientRects().length > 0;
   }
 
-  function syncCanvasSize(canvas, host) {
-    const rect = host.getBoundingClientRect();
-    const width = Math.max(0, Math.round(rect.width));
-    const height = Math.max(0, Math.round(rect.height));
+  function syncCanvasSize(canvas, host, sizeCache) {
+    let width = sizeCache ? sizeCache.width : 0;
+    let height = sizeCache ? sizeCache.height : 0;
+    if (!width || !height) {
+      const rect = host.getBoundingClientRect();
+      width = Math.max(0, Math.round(rect.width));
+      height = Math.max(0, Math.round(rect.height));
+      if (sizeCache) {
+        sizeCache.width = width;
+        sizeCache.height = height;
+      }
+    }
     if (!width || !height) return null;
-    const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
     const targetW = Math.round(width * dpr);
     const targetH = Math.round(height * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -174,11 +212,13 @@
       lastTime: window.performance.now(),
       rafId: 0,
       destroyed: false,
+      sizeCache: { width: 0, height: 0 },
+      cachedRtl: null,
     };
 
     const draw = (now) => {
       state.rafId = 0;
-      if (state.destroyed) return;
+      if (state.destroyed || document.visibilityState === 'hidden') return;
 
       const dt = Math.min(0.05, Math.max(0, (now - state.lastTime) / 1000));
       state.lastTime = now;
@@ -186,13 +226,16 @@
       const visible = isElementVisible(host, state.active);
       if (!visible) return;
 
-      const frame = syncCanvasSize(canvas, host);
+      const frame = syncCanvasSize(canvas, host, state.sizeCache);
       if (!frame) return;
 
       const { ctx, width, height } = frame;
-      const isRtl = getComputedStyle(host).direction === 'rtl';
+      if (state.cachedRtl === null) {
+        state.cachedRtl = getComputedStyle(host).direction === 'rtl';
+      }
+      const isRtl = state.cachedRtl;
       const { active: activeColor, track: trackColor } = readThemeColors(host);
-      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches) || isLowSpec();
 
       const strokeW = Math.min(state.strokeWidth, Math.max(2, height * 0.45));
       const maxAmp = Math.min(state.amplitude, Math.max(0, (height - strokeW - 1.5) / 2));
@@ -317,14 +360,32 @@
       state.rafId = window.requestAnimationFrame(draw);
     };
 
-    const observer = new ResizeObserver(() => schedule());
+    const observer = new ResizeObserver((entries) => {
+      const box = entries?.[0]?.contentRect;
+      if (box) {
+        state.sizeCache.width = Math.max(0, Math.round(box.width));
+        state.sizeCache.height = Math.max(0, Math.round(box.height));
+      } else {
+        state.sizeCache.width = 0;
+        state.sizeCache.height = 0;
+      }
+      schedule();
+    });
     observer.observe(host);
 
     const onMediaChange = () => schedule();
     reducedMotionQuery?.addEventListener?.('change', onMediaChange);
 
     ensureThemeObserver();
-    const themeEntry = { host, schedule, allowZeroOpacity: () => state.active };
+    const themeEntry = {
+      host,
+      schedule,
+      allowZeroOpacity: () => state.active,
+      wantsResume: () => state.active,
+      invalidate: () => {
+        state.cachedRtl = null;
+      },
+    };
     liveProgressBars.add(themeEntry);
 
     const api = {
@@ -381,22 +442,25 @@
       startTime: window.performance.now(),
       rafId: 0,
       destroyed: false,
+      sizeCache: { width: 0, height: 0 },
     };
 
     const draw = (now) => {
       state.rafId = 0;
-      if (state.destroyed) return;
+      if (state.destroyed || document.visibilityState === 'hidden') return;
       if (!isElementVisible(host, true)) return;
 
-      const frame = syncCanvasSize(canvas, host);
+      const frame = syncCanvasSize(canvas, host, state.sizeCache);
       if (!frame) return;
 
       const { ctx, width, height } = frame;
       const { active: activeColor, track: trackColor } = readThemeColors(host);
-      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches) || isLowSpec();
 
       const strokeW = Math.min(state.strokeWidth, Math.max(2, Math.min(width, height) * 0.1));
-      const radius = Math.max(4, Math.min(width, height) / 2 - strokeW / 2 - 2);
+      const baseRadius = Math.max(4, Math.min(width, height) / 2 - strokeW / 2 - 2);
+      const amp = Math.min(2.2, baseRadius * 0.055);
+      const radius = Math.max(4, baseRadius - amp);
       const cx = width / 2;
       const cy = height / 2;
 
@@ -408,6 +472,8 @@
       const baseRot = reduced
         ? -Math.PI / 2
         : -Math.PI / 2 + elapsed * 3.1 + Math.sin(breathPhase * Math.PI * 2) * 0.45;
+      const wavePhase = reduced ? 0 : elapsed * 3.8;
+      const waves = 10;
 
       const gapAngle = Math.min(0.42, (strokeW * 2.15) / radius);
 
@@ -424,10 +490,20 @@
         ctx.stroke();
       }
 
-      // Активная дуга с округлыми концами.
+      // Активная волновая дуга MD3 Expressive с плавным затуханием амплитуды у концов.
+      const steps = Math.max(24, Math.ceil((sweep * radius) / 2.2));
       ctx.strokeStyle = activeColor;
       ctx.beginPath();
-      ctx.arc(cx, cy, radius, baseRot, baseRot + sweep);
+      for (let i = 0; i <= steps; i += 1) {
+        const u = i / steps;
+        const angle = baseRot + sweep * u;
+        const edgeFade = smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u);
+        const r = radius + amp * edgeFade * Math.sin(angle * waves - wavePhase);
+        const x = cx + r * Math.cos(angle);
+        const y = cy + r * Math.sin(angle);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
       ctx.stroke();
 
       if (!reduced) {
@@ -440,14 +516,24 @@
       state.rafId = window.requestAnimationFrame(draw);
     };
 
-    const observer = new ResizeObserver(() => schedule());
+    const observer = new ResizeObserver((entries) => {
+      const box = entries?.[0]?.contentRect;
+      if (box) {
+        state.sizeCache.width = Math.max(0, Math.round(box.width));
+        state.sizeCache.height = Math.max(0, Math.round(box.height));
+      } else {
+        state.sizeCache.width = 0;
+        state.sizeCache.height = 0;
+      }
+      schedule();
+    });
     observer.observe(host);
 
     const onMediaChange = () => schedule();
     reducedMotionQuery?.addEventListener?.('change', onMediaChange);
 
     ensureThemeObserver();
-    const themeEntry = { host, schedule, allowZeroOpacity: () => true };
+    const themeEntry = { host, schedule, allowZeroOpacity: () => true, wantsResume: () => true };
     liveProgressBars.add(themeEntry);
 
     const api = {

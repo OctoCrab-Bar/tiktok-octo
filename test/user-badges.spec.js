@@ -14,8 +14,13 @@ const { test, expect, _electron: electron } = require('@playwright/test');
  * выключении правила в косметике.
  */
 
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
 const MOCK_BADGES = {
-  version: 2,
+  version: 3,
   roles: {
     supporter: {
       icon: '09_heart_pulse',
@@ -25,10 +30,23 @@ const MOCK_BADGES = {
     },
   },
   users: {
-    supporter_test: {
-      role: 'supporter',
-      description: 'Поддержал развитие клиента на старте. Огромное спасибо!',
-      since: 'с 2025',
+    supporter_test: [
+      {
+        role: 'supporter',
+        description: 'Поддержал развитие клиента на старте. Огромное спасибо!',
+        since: 'с 2025',
+      },
+      {
+        image: 'assets/badges/custom_test.png',
+        title: 'Свой значок',
+        description: 'Кастомная картинка',
+      },
+    ],
+    broken_img_user: {
+      image: 'assets/badges/broken_test.png',
+      icon: '11_star_shine',
+      title: 'Резервная иконка',
+      description: 'Должен показать SVG при битой картинке',
     },
   },
 };
@@ -54,6 +72,9 @@ const SITE_PAGE = `<!doctype html>
       <div data-e2e="comment-username-2">
         <a href="/@ordinary_user" id="ordinaryLink"><span>ordinary_user</span></a>
       </div>
+      <div data-e2e="comment-username-3">
+        <a href="/@broken_img_user" id="brokenImgLink"><span>broken_img_user</span></a>
+      </div>
     </section>
   </body>
 </html>`;
@@ -72,9 +93,26 @@ test('бейджи сообщества отображаются у ников �
     if (request.url === '/badges.json') {
       response.writeHead(200, {
         'content-type': 'application/json; charset=utf-8',
-        etag: '"badges-v2"',
+        etag: '"badges-v3"',
       });
       response.end(JSON.stringify(MOCK_BADGES));
+      return;
+    }
+    if (request.url === '/assets/badges/custom_test.png') {
+      response.writeHead(200, {
+        'content-type': 'image/png',
+        'content-length': String(TINY_PNG.length),
+      });
+      response.end(TINY_PNG);
+      return;
+    }
+    if (request.url === '/assets/badges/broken_test.png') {
+      const bad = Buffer.from('<svg></svg>', 'utf8');
+      response.writeHead(200, {
+        'content-type': 'image/svg+xml',
+        'content-length': String(bad.length),
+      });
+      response.end(bad);
       return;
     }
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -125,12 +163,28 @@ test('бейджи сообщества отображаются у ников �
     await expect(site.locator('[data-e2e="nav-profile"] .octo-user-badge')).toHaveCount(0);
     await expect(site.locator('#ordinaryLink .octo-user-badge')).toHaveCount(0);
 
-    // Удалённо загруженный бейдж сторонника появляется в комментариях.
-    const supporterBadge = site.locator(
+    // Удалённо загруженные бейджи (ролевой + кастомная картинка) появляются рядом у одного ника.
+    const supporterBadges = site.locator(
       '#supporterLink .octo-user-badge[data-octo-badge-user="supporter_test"]',
     );
-    await expect(supporterBadge).toHaveCount(1);
+    await expect(supporterBadges).toHaveCount(2);
+    const supporterBadge = supporterBadges.nth(0);
     await expect(supporterBadge).toHaveAttribute('data-octo-badge-icon', '09_heart_pulse');
+
+    const customImageBadge = supporterBadges.nth(1);
+    await expect(customImageBadge).toHaveAttribute('data-octo-badge-image', '1');
+    const customImg = customImageBadge.locator('img.octo-user-badge-img');
+    await expect(customImg).toHaveCount(1);
+    await expect(customImg).toHaveAttribute('src', /^data:image\/png;base64,/);
+
+    // При невалидном формате картинки показывается резервная SVG-иконка без <img>.
+    const brokenBadge = site.locator(
+      '#brokenImgLink .octo-user-badge[data-octo-badge-user="broken_img_user"]',
+    );
+    await expect(brokenBadge).toHaveCount(1);
+    await expect(brokenBadge).toHaveAttribute('data-octo-badge-icon', '11_star_shine');
+    await expect(brokenBadge.locator('img')).toHaveCount(0);
+    await expect(brokenBadge.locator('svg')).toHaveCount(1);
 
     // Клик по бейджу создателя открывает компактный MD3-поповер сверху с ролью и описанием.
     await creatorBadge.click();
@@ -163,6 +217,17 @@ test('бейджи сообщества отображаются у ников �
     expect(supporterAccent).toContain('--octo-md-tertiary');
     expect(site.url()).toBe(urlBefore);
     await modal.locator('#octo-badge-modal-close').click();
+    await expect(modal).toHaveCount(0);
+
+    // Клик по кастомному бейджу с картинкой открывает модалку с <img> внутри эмблемы.
+    await customImageBadge.click();
+    await expect(modal).toBeVisible();
+    await expect(modal.locator('#octo-badge-modal-title')).toHaveText('Свой значок');
+    await expect(modal.locator('#octo-badge-modal-desc')).toHaveText('Кастомная картинка');
+    await expect(
+      modal.locator('#octo-badge-modal-emblem-icon img.octo-badge-modal-img'),
+    ).toHaveAttribute('src', /^data:image\/png;base64,/);
+    await site.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
 
     // Клик вне карточки также закрывает окно.
@@ -208,7 +273,7 @@ test('бейджи сообщества отображаются у ников �
     await expect(site.locator('.octo-user-badge')).toHaveCount(0);
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
     await expect(creatorBadge).toHaveCount(1);
-    await expect(supporterBadge).toHaveCount(1);
+    await expect(supporterBadges).toHaveCount(2);
 
     // Прототипные ключи вроде constructor не получают бейдж, а на переиспользованных SPA-ссылках старый бейдж убирается.
     await site.evaluate(() => {

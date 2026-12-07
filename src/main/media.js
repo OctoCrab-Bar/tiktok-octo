@@ -20,24 +20,30 @@ const { evalInPage } = require('./page-eval');
  */
 
 const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
-  const list = [...videos].filter((video) => {
-    if (!video || !video.isConnected) return false;
+  const vw = window.innerWidth || 0;
+  const vh = window.innerHeight || 0;
+  const entries = [];
+  for (const video of videos) {
+    if (!video || !video.isConnected) continue;
     const rect = video.getBoundingClientRect();
-    if (rect.width <= 40 || rect.height <= 40) return false;
+    if (rect.width <= 40 || rect.height <= 40) continue;
     const style = getComputedStyle(video);
-    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
-  });
-  const area = (video) => {
-    const r = video.getBoundingClientRect();
-    const w = Math.max(0, Math.min(r.right, window.innerWidth) - Math.max(r.left, 0));
-    const h = Math.max(0, Math.min(r.bottom, window.innerHeight) - Math.max(r.top, 0));
-    return w * h;
-  };
-  const onScreen = list.filter((video) => area(video) > 0).sort((a, b) => area(b) - area(a));
+    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+      continue;
+    }
+    const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
+    const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
+    entries.push({ video, area: w * h });
+  }
+  const onScreen = entries
+    .filter((item) => item.area > 0)
+    .sort((a, b) => b.area - a.area)
+    .map((item) => item.video);
   if (onScreen.length) {
     return onScreen.find((video) => !video.paused && !video.ended) || onScreen[0];
   }
   if (!allowFallback) return null;
+  const list = entries.map((item) => item.video);
   return list.find((video) => !video.paused && !video.ended) || list[0] || [...videos][0] || null;
 }`;
 
@@ -74,6 +80,148 @@ const PAGE_SCRIPT = `(() => {
     frameAttempts: 0,
     lastFrameAttemptAt: 0,
     frameCooldownUntil: 0,
+    pendingResume: false,
+    resumeRetryTimer: null,
+    pendingUiPause: null,
+    lastUiToggleAt: 0,
+    lastUserClickAt: 0,
+    lastPointerDown: null,
+    desyncTimer: null,
+  };
+
+  const clearResumeRetry = () => {
+    if (!state.resumeRetryTimer) return;
+    clearTimeout(state.resumeRetryTimer);
+    state.resumeRetryTimer = null;
+  };
+
+  const clearPendingUiPause = () => {
+    if (!state.pendingUiPause) return;
+    clearTimeout(state.pendingUiPause.timer);
+    state.pendingUiPause = null;
+  };
+
+  const clearDesyncTimer = () => {
+    if (!state.desyncTimer) return;
+    clearTimeout(state.desyncTimer);
+    state.desyncTimer = null;
+  };
+
+  const CARD_LINK_GUARD_SEL =
+    'a[href], [data-e2e="user-post-item"], [data-e2e="explore-item"], [data-e2e="search_top-item"], [data-e2e="favorites-item"], [class*="DivVideoCard"], [class*="DivExploreCard"]';
+  const PLAYER_SCOPE_SEL =
+    '[data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [class*="DivItemContainerV2"], [class*="DivBrowserModeContainer"], [class*="DivVideoDetailContainer"], [data-e2e="feed-video"], [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [class*="xgplayer"]';
+  const PLAY_LABEL_RE =
+    /(?:^|\\b)(?:play|resume)(?:\\b|$)|воспроизвес|продолж|играть|reproduc|lecture|abspiel|wiedergab|riproduc|oynat|phát|再生|재생|تشغيل|播放/i;
+  const PAUSE_LABEL_RE =
+    /(?:^|\\b)pause(?:\\b|$)|пауз|приостанов|pausar|mettre en pause|pausier|pausa|duraklat|tạm dừng|一時停止|일시정지|إيقاف|暂停/i;
+  const EXCLUDED_CTRL_RE =
+    /(?:playback|rate|speed|auto[-_]?scroll|auto[-_]?play|pip|picture|mute|unmute|sound|vol|volume|full|caption|subtitle|next|prev|share|like|comment|more|setting|quality|mini|clear|floating|playlist|display|replay|close|back|search|скорост|автопрокрут|громк|звук|субтитр|полноэкран|далее|назад|поделит|лайк|коммент)/i;
+  const CLICK_EXCLUDED_SEL =
+    'a[href], input, textarea, select, [contenteditable], [role="slider"], [role="switch"], [role="menu"], [role="menuitem"], [role="listbox"], [role="option"], [role="tooltip"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], [class*="DivSlider"], [data-e2e*="author"], [data-e2e*="desc"], [data-e2e*="music"], [data-e2e*="like"], [data-e2e*="comment"], [data-e2e*="favorite"], [data-e2e*="collect"], [data-e2e*="bookmark"], [data-e2e*="share"], [data-e2e*="follow"], [data-e2e*="more"], [data-e2e*="arrow"], [data-e2e*="feed-navigation"], [data-e2e*="volume"], [data-e2e*="sound"], [data-e2e*="mute"], [class*="ActionBar"], [class*="DivActionItemContainer"], [class*="ButtonActionItem"], [class*="DivVideoInfo"], [class*="DivDescription"], [class*="AutoScroll"], [class*="PlaybackRate"], [class*="Volume"], [class*="Sound"], [class*="Speed"], [class*="Caption"], [class*="Subtitle"], [class*="Fullscreen"], [class*="MiniPlayer"], [class*="Pip" i]';
+  const LIVE_PLAYER_SEL =
+    '[data-e2e="live-room-content"], [class*="DivLivePlayer"], [class*="LivePlayer"]';
+
+  const playerScopeOf = (video) => {
+    if (!video || !video.isConnected || video.closest(CARD_LINK_GUARD_SEL)) return null;
+    let cur = video.parentElement;
+    let best = null;
+    for (let depth = 0; depth < 6 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+      if (cur.matches(PLAYER_SCOPE_SEL)) {
+        if (cur.querySelectorAll('video').length !== 1) break;
+        best = cur;
+      }
+      cur = cur.parentElement;
+    }
+    return best;
+  };
+
+  const controlLabelText = (el) =>
+    [el.getAttribute('aria-label') || '', el.getAttribute('title') || ''].join(' ').trim();
+
+  const controlMetaText = (el) =>
+    [
+      controlLabelText(el),
+      el.getAttribute('data-e2e') || '',
+      typeof el.className === 'string' ? el.className : '',
+    ]
+      .join(' ')
+      .trim();
+
+  const buttonUiState = (el) => {
+    if (!el) return 'unknown';
+    const label = controlLabelText(el);
+    const isPlay = PLAY_LABEL_RE.test(label);
+    const isPause = PAUSE_LABEL_RE.test(label);
+    if (isPlay && !isPause) return 'paused';
+    if (isPause && !isPlay) return 'playing';
+    const cls = typeof el.className === 'string' ? el.className : '';
+    const hasXgPause = /xgplayer-pause/i.test(cls);
+    const hasXgPlaying = /xgplayer-playing/i.test(cls);
+    if (hasXgPause && !hasXgPlaying) return 'paused';
+    if (hasXgPlaying && !hasXgPause) return 'playing';
+    return 'unknown';
+  };
+
+  const isControlUsable = (el, video) => {
+    if (!(el instanceof Element) || !el.isConnected) return false;
+    if (el.id && el.id.startsWith('octo-')) return false;
+    if (el.matches('a[href], input, textarea, select, [contenteditable], [role="switch"], [role="slider"]')) {
+      return false;
+    }
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+    if (el.closest('[role="menu"], [role="listbox"]')) return false;
+    const dialog = el.closest('[role="dialog"], [aria-modal="true"]');
+    if (dialog && !dialog.contains(video)) return false;
+    const st = getComputedStyle(el);
+    return st.display !== 'none' && st.visibility !== 'hidden';
+  };
+
+  const findPlayPauseButton = (video) => {
+    const scope = playerScopeOf(video);
+    if (!scope) return null;
+
+    const direct = scope.querySelectorAll(
+      '[data-e2e="video-play"], [data-e2e="browse-video-play"], [data-e2e="play-button"], xg-play, .xgplayer-play, [class*="xgplayer-play"]',
+    );
+    for (const candidate of direct) {
+      if (isControlUsable(candidate, video)) return candidate;
+    }
+
+    const bars = scope.querySelectorAll(
+      '[data-octo-md3-surface="player-controls"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], xg-controls',
+    );
+    for (const bar of bars) {
+      for (const candidate of bar.querySelectorAll('button, [role="button"]')) {
+        if (!isControlUsable(candidate, video)) continue;
+        const meta = controlMetaText(candidate);
+        if (!meta || EXCLUDED_CTRL_RE.test(meta)) continue;
+        if (PLAY_LABEL_RE.test(meta) || PAUSE_LABEL_RE.test(meta)) return candidate;
+      }
+    }
+    return null;
+  };
+
+  const findPlayOverlayTarget = (video) => {
+    if (!onScreen(video) || video.closest(LIVE_PLAYER_SEL)) return null;
+    const scope = playerScopeOf(video);
+    if (!scope) return null;
+
+    const candidates = scope.querySelectorAll(
+      '[class*="PlayOverlay"], [class*="VideoMask"], [class*="ClickArea"], xg-video-container',
+    );
+    for (const candidate of candidates) {
+      if (!(candidate instanceof Element) || !candidate.isConnected) continue;
+      if (candidate.id && candidate.id.startsWith('octo-')) continue;
+      if (candidate.matches('a[href]')) continue;
+      const st = getComputedStyle(candidate);
+      if (st.display === 'none' || st.visibility === 'hidden') continue;
+      return candidate;
+    }
+
+    const wrapper = video.closest('[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"]');
+    if (wrapper && scope.contains(wrapper) && isControlUsable(wrapper, video)) return wrapper;
+    return null;
   };
 
   const videos = () => [...document.querySelectorAll('video')];
@@ -111,8 +259,8 @@ const PAGE_SCRIPT = `(() => {
    * Если на экране нет активного ролика или играет только один, не
    * вмешиваемся — иначе можно поставить на паузу новый ролик во время скролла.
    */
-  const solePlayer = () => {
-    const playing = videos().filter((video) => !video.paused && !video.ended);
+  const solePlayer = (allVideos = videos()) => {
+    const playing = allVideos.filter((video) => !video.paused && !video.ended);
     if (playing.length < 2) return null;
     const screen = playing.find(onScreen) || null;
     if (!screen) return null;
@@ -131,7 +279,7 @@ const PAGE_SCRIPT = `(() => {
     return paused ? screen : null;
   };
 
-  const activeVideo = () => ACTIVE_VIDEO_FN(videos(), true);
+  const activeVideo = (allVideos = videos()) => ACTIVE_VIDEO_FN(allVideos, true);
 
   const pageHidden = () => document.visibilityState === 'hidden';
 
@@ -332,11 +480,12 @@ const PAGE_SCRIPT = `(() => {
   function tick() {
     if (pageHidden()) return;
 
+    const allVideos = videos();
     // Сайт иногда оставляет играть прошлый ролик — звук от него, картинка от
     // нового. Здесь же ловим это и без сворачивания окна.
-    solePlayer();
+    solePlayer(allVideos);
 
-    const video = activeVideo();
+    const video = activeVideo(allVideos);
     if (!video) {
       forget();
       return;
@@ -409,6 +558,270 @@ const PAGE_SCRIPT = `(() => {
     // оставался, а на экране уже другой. Гасим лишние и начинаем заново.
     solePlayer();
     forget();
+    if (state.pendingResume) {
+      state.pendingResume = false;
+      window.__octoMedia?.resume();
+    }
+  };
+
+  const pauseVideo = (video, { syncUi = true, allowSurfaceClick = false } = {}) => {
+    state.pendingResume = false;
+    clearResumeRetry();
+    clearDesyncTimer();
+    if (!video || !video.isConnected || video.paused || video.ended) return false;
+
+    if (syncUi) {
+      if (state.pendingUiPause && state.pendingUiPause.video === video) return true;
+      const btn = findPlayPauseButton(video);
+      if (btn && buttonUiState(btn) !== 'paused' && Date.now() - state.lastUiToggleAt > 120) {
+        state.lastUiToggleAt = Date.now();
+        try {
+          btn.click();
+        } catch {
+          /* кнопка ушла из DOM */
+        }
+        if (video.paused) return true;
+      } else if (
+        !btn &&
+        allowSurfaceClick &&
+        Date.now() - state.lastUiToggleAt > 500 &&
+        Date.now() - state.lastUserClickAt > 450
+      ) {
+        const surface = findPlayOverlayTarget(video);
+        if (surface) {
+          state.lastUiToggleAt = Date.now();
+          try {
+            surface.click();
+          } catch {
+            /* оверлей ушёл из DOM */
+          }
+          if (video.paused) return true;
+          clearPendingUiPause();
+          state.pendingUiPause = {
+            video,
+            timer: setTimeout(() => {
+              state.pendingUiPause = null;
+              if (video.isConnected && !video.paused && !video.ended) {
+                try {
+                  video.pause();
+                } catch {
+                  /* элемент уже выгружен */
+                }
+              }
+            }, 340),
+          };
+          return true;
+        }
+      }
+    }
+
+    try {
+      video.pause();
+    } catch {
+      /* элемент уже выгружен */
+    }
+    return true;
+  };
+
+  const playVideo = (video, { syncUi = true, onlyIfUiPaused = false } = {}) => {
+    clearPendingUiPause();
+    clearDesyncTimer();
+    if (!video || !video.isConnected || video.ended) return false;
+    if (!video.paused) return true;
+
+    if (syncUi) {
+      const btn = findPlayPauseButton(video);
+      const uiState = btn ? buttonUiState(btn) : 'unknown';
+      const shouldClick =
+        btn &&
+        (onlyIfUiPaused ? uiState === 'paused' : uiState !== 'playing') &&
+        Date.now() - state.lastUiToggleAt > 120;
+      if (shouldClick) {
+        state.lastUiToggleAt = Date.now();
+        try {
+          btn.click();
+        } catch {
+          /* кнопка ушла из DOM */
+        }
+        if (!onlyIfUiPaused && video.paused && buttonUiState(btn) === 'paused') {
+          try {
+            btn.click();
+          } catch {
+            /* кнопка ушла из DOM */
+          }
+        }
+      }
+    }
+
+    if (video.paused && !video.ended) {
+      video.play().catch(() => {});
+    }
+    return true;
+  };
+
+  const classifyClickTarget = (raw, video) => {
+    if (!(raw instanceof Element) || !video || !video.isConnected) return null;
+    const scope = playerScopeOf(video);
+    if (!scope || !scope.contains(raw)) return null;
+    if (raw.id && raw.id.startsWith('octo-')) return null;
+    if (raw.closest(CLICK_EXCLUDED_SEL)) return null;
+    const dialog = raw.closest('[role="dialog"], [aria-modal="true"]');
+    if (dialog && !dialog.contains(video)) return null;
+
+    const btn = findPlayPauseButton(video);
+    if (btn && (raw === btn || btn.contains(raw))) {
+      return { kind: 'button', el: btn };
+    }
+
+    const buttonHost = raw.closest('button, [role="button"]');
+    if (buttonHost) {
+      if (
+        !buttonHost.matches(
+          '[class*="PlayOverlay"], [class*="VideoMask"], [class*="ClickArea"], [class*="DivPlayIcon"], [class*="PlayIcon"]',
+        )
+      ) {
+        return null;
+      }
+    }
+
+    if (video.closest(LIVE_PLAYER_SEL)) return null;
+    if (
+      raw === video ||
+      raw.closest(
+        '[class*="PlayOverlay"], [class*="VideoMask"], [class*="ClickArea"], xg-video-container, [class*="DivPlayIcon"], [class*="PlayIcon"], [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"]',
+      )
+    ) {
+      return { kind: 'surface', el: raw };
+    }
+    return null;
+  };
+
+  const onPointerDown = (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    clearResumeRetry();
+    clearDesyncTimer();
+    const active = activeVideo();
+    const scope = active ? playerScopeOf(active) : null;
+    if (scope && event.target instanceof Element && scope.contains(event.target)) {
+      state.lastUserClickAt = Date.now();
+      if (state.pendingUiPause && state.pendingUiPause.video === active) {
+        clearPendingUiPause();
+      }
+    }
+    const hit = classifyClickTarget(event.target, active);
+    state.lastPointerDown = hit
+      ? {
+          kind: hit.kind,
+          el: hit.el,
+          video: active,
+          wasPaused: Boolean(active && active.paused && !active.ended),
+          x: Number(event.clientX) || 0,
+          y: Number(event.clientY) || 0,
+          at: Date.now(),
+        }
+      : null;
+  };
+
+  const onClick = (event) => {
+    if (!event.isTrusted || event.button !== 0) return;
+    if (event.detail >= 2) {
+      clearDesyncTimer();
+      state.lastPointerDown = null;
+      return;
+    }
+    if (event.defaultPrevented) return;
+    const snap = state.lastPointerDown;
+    state.lastPointerDown = null;
+
+    if (window.__octoPlayer && window.__octoPlayer.isSleepingAtStop && window.__octoPlayer.isSleepingAtStop()) {
+      return;
+    }
+
+    const active = activeVideo();
+    if (!active || !active.isConnected || active.ended) return;
+
+    let hit = null;
+    if (
+      snap &&
+      snap.video === active &&
+      Date.now() - snap.at < 800 &&
+      Math.hypot((Number(event.clientX) || 0) - snap.x, (Number(event.clientY) || 0) - snap.y) <= 10
+    ) {
+      hit = { kind: snap.kind, el: snap.el };
+    } else {
+      hit = classifyClickTarget(event.target, active);
+    }
+    if (!hit) return;
+
+    const wasPaused = snap ? snap.wasPaused : active.paused;
+    if (!wasPaused || !active.paused || active.ended) return;
+
+    clearDesyncTimer();
+    const delayMs = hit.kind === 'button' ? 120 : 360;
+    state.desyncTimer = setTimeout(() => {
+      state.desyncTimer = null;
+      if (
+        !active.isConnected ||
+        active !== activeVideo() ||
+        !active.paused ||
+        active.ended ||
+        pageHidden() ||
+        (window.__octoPlayer && window.__octoPlayer.isSleepingAtStop && window.__octoPlayer.isSleepingAtStop())
+      ) {
+        return;
+      }
+
+      const btn = findPlayPauseButton(active);
+      if (btn && buttonUiState(btn) !== 'playing') {
+        state.lastUiToggleAt = Date.now();
+        try {
+          btn.click();
+        } catch {
+          /* кнопка ушла из DOM */
+        }
+        if (active.paused && !active.ended) {
+          state.desyncTimer = setTimeout(() => {
+            state.desyncTimer = null;
+            if (active.isConnected && active === activeVideo() && active.paused && !active.ended) {
+              active.play().catch(() => {});
+            }
+          }, 80);
+        }
+        return;
+      }
+
+      if (hit.kind === 'surface' && hit.el && hit.el.isConnected) {
+        state.lastUiToggleAt = Date.now();
+        try {
+          hit.el.click();
+        } catch {
+          /* элемент ушёл из DOM */
+        }
+        if (active.paused && !active.ended) {
+          state.desyncTimer = setTimeout(() => {
+            state.desyncTimer = null;
+            if (active.isConnected && active === activeVideo() && active.paused && !active.ended) {
+              active.play().catch(() => {});
+            }
+          }, 340);
+        }
+        return;
+      }
+
+      active.play().catch(() => {});
+    }, delayMs);
+  };
+
+  const onPlay = (event) => {
+    if (!(event.target instanceof HTMLVideoElement)) return;
+    clearDesyncTimer();
+    clearResumeRetry();
+  };
+
+  const onPause = (event) => {
+    if (state.pendingUiPause && event.target === state.pendingUiPause.video) {
+      clearPendingUiPause();
+    }
   };
 
   // Первый кадр нового ролика иногда не доезжает до экрана: просим
@@ -435,7 +848,11 @@ const PAGE_SCRIPT = `(() => {
   function start() {
     if (state.timer) return;
     document.addEventListener('error', onError, true);
+    document.addEventListener('play', onPlay, true);
+    document.addEventListener('pause', onPause, true);
     document.addEventListener('playing', onPlaying, true);
+    document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick, true);
     document.addEventListener('visibilitychange', onVisibility);
     state.timer = setInterval(tick, TICK_MS);
     tick();
@@ -444,8 +861,17 @@ const PAGE_SCRIPT = `(() => {
   function stop() {
     if (state.timer) clearInterval(state.timer);
     state.timer = null;
+    clearResumeRetry();
+    clearPendingUiPause();
+    clearDesyncTimer();
+    state.pendingResume = false;
+    state.lastPointerDown = null;
     document.removeEventListener('error', onError, true);
+    document.removeEventListener('play', onPlay, true);
+    document.removeEventListener('pause', onPause, true);
     document.removeEventListener('playing', onPlaying, true);
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('click', onClick, true);
     document.removeEventListener('visibilitychange', onVisibility);
     forget();
     delete window.__octoMedia;
@@ -455,8 +881,73 @@ const PAGE_SCRIPT = `(() => {
     start,
     stop,
     tick,
+    /** Поставить медиа на паузу с синхронизацией кнопки Play в плеере сайта. */
+    pause(options = {}) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const syncUi = opts.syncUi !== false;
+      const allowSurfaceClick = opts.allowSurfaceClick === true;
+      const includeAudio = opts.includeAudio !== false;
+      state.pendingResume = false;
+      clearResumeRetry();
+      clearDesyncTimer();
+
+      const active = activeVideo();
+      let handledActive = false;
+      if (active && !active.paused && !active.ended) {
+        pauseVideo(active, { syncUi, allowSurfaceClick });
+        handledActive = Boolean(
+          active.paused || (state.pendingUiPause && state.pendingUiPause.video === active),
+        );
+      }
+
+      const selector = includeAudio ? 'video, audio' : 'video';
+      for (const node of document.querySelectorAll(selector)) {
+        if (node === active && handledActive) continue;
+        try {
+          node.pause();
+        } catch {
+          /* элемент уже выгружен */
+        }
+      }
+      return 'paused';
+    },
+    /** Переключить воспроизведение с синхронизацией кнопки Play в плеере сайта. */
+    toggle(options = {}) {
+      const opts = options && typeof options === 'object' ? options : {};
+      const syncUi = opts.syncUi !== false;
+      if (state.pendingUiPause) {
+        const pendingVideo = state.pendingUiPause.video;
+        clearPendingUiPause();
+        if (pendingVideo && pendingVideo.isConnected && pendingVideo.paused && !pendingVideo.ended) {
+          playVideo(pendingVideo, { syncUi, onlyIfUiPaused: false });
+        }
+        return 'playing';
+      }
+      const playing = videos().find((video) => !video.paused && !video.ended);
+      if (playing) {
+        window.__octoMedia.pause({ syncUi, allowSurfaceClick: false, includeAudio: false });
+        return 'paused';
+      }
+      const video = activeVideo();
+      if (!video) return 'none';
+      playVideo(video, { syncUi, onlyIfUiPaused: false });
+      return 'playing';
+    },
     /** Возобновить видимое видео после возврата окна. Паузу пользователя не трогает. */
     resume() {
+      clearPendingUiPause();
+      if (window.__octoPlayer && window.__octoPlayer.isSleepingAtStop && window.__octoPlayer.isSleepingAtStop()) {
+        state.pendingResume = false;
+        clearResumeRetry();
+        return;
+      }
+      if (pageHidden()) {
+        state.pendingResume = true;
+        return;
+      }
+      state.pendingResume = false;
+      clearResumeRetry();
+
       const video = activeVideo();
       if (!video) return;
       // Старый ролик мог остаться играть, пока окно было в трее: его звук
@@ -471,7 +962,16 @@ const PAGE_SCRIPT = `(() => {
         }
       }
       kick(video);
-      if (video.paused && !video.ended) video.play().catch(() => {});
+      if (video.paused && !video.ended) {
+        playVideo(video, { syncUi: true, onlyIfUiPaused: true });
+        state.resumeRetryTimer = setTimeout(() => {
+          state.resumeRetryTimer = null;
+          if (!pageHidden() && video.isConnected && video === activeVideo() && video.paused && !video.ended) {
+            kick(video);
+            video.play().catch(() => {});
+          }
+        }, 220);
+      }
     },
     /** Перерисовать видимое видео после сброса GPU или показа view без снятия паузы. */
     repaint() {

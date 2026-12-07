@@ -290,7 +290,15 @@ async function testConnection() {
     });
     if (token !== pingToken) return;
     const ms = Math.max(1, Date.now() - started);
-    const via = ctx.dpi?.active ? 'DPI' : ctx.region.proxy ? 'Прокси' : 'Прямо';
+    const via = ctx.dpi?.active
+      ? hasActiveDns()
+        ? ctx.dpi.enabled
+          ? `DPI + ${activeDnsName()}`
+          : activeDnsName()
+        : 'DPI'
+      : ctx.region.proxy
+        ? 'Прокси'
+        : 'Прямо';
     const text = `${via} · ${ms} мс (HTTP ${response.status})`;
     logger.info('region', 'testConnection ok', { via, ms, status: response.status });
     ctx.proxyTest = { state: 'done', ms, text };
@@ -376,6 +384,7 @@ async function resetSiteData() {
       origins: ['https://www.tiktok.com', 'https://tiktok.com'],
     });
     await ses.clearHostResolverCache();
+    await require('./web-cache').clear();
     require('./profile-route').clearKnownProfilePath(
       require('./profiles').activePartition() || PARTITION,
     );
@@ -511,10 +520,26 @@ function parseProxy(raw) {
   };
 }
 
+function hasActiveDns(presetId = ctx.dpi.dnsPreset, customUrl = ctx.dpi.dnsCustomUrl) {
+  const id = dpiBypass.findDnsPreset(presetId).id;
+  return id !== 'off' && (id !== 'custom' || Boolean(customUrl));
+}
+
+function activeDnsName(presetId = ctx.dpi.dnsPreset) {
+  const found = dpiBypass.findDnsPreset(presetId);
+  if (found.id === 'off') return '';
+  if (found.id === 'custom') return 'Свой DoH';
+  return found.label;
+}
+
+function tunnelWanted() {
+  return Boolean(ctx.dpi.enabled || hasActiveDns());
+}
+
 function proxyConfig(raw) {
-  // Обход DPI важнее сохранённого адреса: включённый режим означает, что
-  // пользователь отказался от прокси в его пользу.
-  const dpiRules = ctx.dpi.enabled && ctx.dpi.active ? dpiBypass.activeRules() : '';
+  // Локальный туннель (обход DPI / DoH) важнее сохранённого адреса:
+  // включённый режим означает, что пользователь отказался от прокси в его пользу.
+  const dpiRules = tunnelWanted() && ctx.dpi.active ? dpiBypass.activeRules() : '';
   if (dpiRules) return { proxyRules: dpiRules, proxyBypassRules: '<local>' };
 
   const parsed = parseProxy(raw);
@@ -524,6 +549,9 @@ function proxyConfig(raw) {
 
 /** Подпись для меню — без логина и пароля, которые могут быть в адресе. */
 function proxyLabel() {
+  const dnsActive = hasActiveDns();
+  if (ctx.dpi.enabled && dnsActive) return 'Обход DPI + DoH';
+  if (dnsActive) return 'DoH для обхода включён';
   if (ctx.dpi.enabled) return 'Обход DPI включён';
   const parsed = parseProxy(ctx.region.proxy);
   if (!parsed.rules) return 'Прокси не задан';
@@ -570,10 +598,9 @@ function refreshProxy(ignoreCache = false) {
 
 /** После импорта настроек: применить сохранённый адрес без перезапуска. */
 function applySavedProxy(ignoreCache = false) {
-  if (ctx.region.proxy && ctx.dpi.enabled) {
-    dpiBypass.stop();
-    ctx.dpi = { enabled: false, active: false, port: 0 };
-    writeState({ dpiBypass: false });
+  if (ctx.region.proxy && tunnelWanted()) {
+    stopDpi();
+    writeState({ dpiBypass: false, malwDns: false, dnsPreset: 'off' });
   }
   refreshProxy(ignoreCache);
 }
@@ -685,11 +712,10 @@ function setProxy(raw) {
   }
   logger.info('region', 'setProxy', logger.describeProxy(text));
 
-  // Свой прокси и обход DPI — взаимоисключающие способы: адрес важнее.
-  if (text && ctx.dpi.enabled) {
-    dpiBypass.stop();
-    ctx.dpi = { enabled: false, active: false, port: 0 };
-    writeState({ dpiBypass: false });
+  // Свой прокси и локальный туннель — взаимоисключающие способы: адрес важнее.
+  if (text && tunnelWanted()) {
+    stopDpi();
+    writeState({ dpiBypass: false, malwDns: false, dnsPreset: 'off' });
   }
 
   ctx.region.proxy = text;
@@ -707,30 +733,48 @@ function setProxy(raw) {
 let dpiTask = Promise.resolve();
 
 /**
- * Обход DPI фрагментацией TLS. Сервер слушает 127.0.0.1, наружу не открыт;
- * прокси и VPN не используются. Успех не гарантирован: если сайт блокируют
- * по IP, фрагментация не поможет.
+ * Единое управление локальным туннелем (обход DPI и/или выбранный DoH-резолвер).
+ * Сервер слушает 127.0.0.1, наружу не открыт; прокси и VPN не используются.
  */
-async function applyDpi(enabled) {
-  const next = Boolean(enabled);
-  if (next === ctx.dpi.enabled) return next;
+async function applyTunnelState({
+  dpiEnabled = ctx.dpi.enabled,
+  dnsPreset = ctx.dpi.dnsPreset,
+  dnsCustomUrl = ctx.dpi.dnsCustomUrl,
+  toastText = '',
+  failToast = 'Не удалось включить обход DPI',
+}) {
+  const nextDpi = Boolean(dpiEnabled);
+  const nextPreset = dpiBypass.findDnsPreset(dnsPreset).id;
+  const parsedCustom = dpiBypass.parseDohUrl(dnsCustomUrl);
+  const nextCustomUrl = parsedCustom.ok ? parsedCustom.url : '';
+  const nextDnsActive = hasActiveDns(nextPreset, nextCustomUrl);
+  const wantTunnel = nextDpi || nextDnsActive;
+  let targetPort = ctx.dpi.port;
 
-  if (next) {
-    let targetPort = 0;
+  if (wantTunnel) {
+    dpiBypass.setDnsConfig({
+      preset: nextDnsActive ? nextPreset : 'off',
+      customUrl: nextCustomUrl,
+    });
     try {
       targetPort = await dpiBypass.start();
-      logger.info('region', 'dpi bypass started', { port: targetPort });
+      logger.info('region', 'tunnel active', {
+        port: targetPort,
+        dpi: nextDpi,
+        dnsPreset: nextPreset,
+      });
     } catch (err) {
-      ctx.dpi = { enabled: false, active: false, port: 0 };
-      logger.error('region', 'dpi bypass failed', err?.message);
+      dpiBypass.setDnsConfig({
+        preset: hasActiveDns() ? ctx.dpi.dnsPreset : 'off',
+        customUrl: ctx.dpi.dnsCustomUrl,
+      });
+      if (!tunnelWanted()) dpiBypass.stop();
+      logger.error('region', 'tunnel start failed', err?.message);
       if (process.env.OCTO_DEBUG) console.warn('[octo] dpi bypass failed:', err.message);
-      toast('Не удалось включить обход DPI');
+      toast(failToast);
       pushState();
       return false;
     }
-
-    ctx.dpi = { enabled: true, active: true, port: targetPort };
-    writeState({ dpiBypass: true });
 
     // Адрес прокси уступает: одновременно два способа не нужны.
     if (ctx.region.proxy) {
@@ -738,42 +782,218 @@ async function applyDpi(enabled) {
       persistProxy('');
     }
   } else {
-    logger.info('region', 'dpi bypass stopped');
+    logger.info('region', 'tunnel stopped');
+    dpiBypass.setDnsConfig({ preset: 'off', customUrl: nextCustomUrl });
     dpiBypass.stop();
-    ctx.dpi = { enabled: false, active: false, port: 0 };
-    writeState({ dpiBypass: false });
+    targetPort = 0;
   }
+
+  ctx.dpi = {
+    enabled: nextDpi,
+    active: wantTunnel,
+    port: targetPort,
+    malwDns: nextPreset === 'malw',
+    dnsPreset: nextPreset,
+    dnsCustomUrl: nextCustomUrl,
+  };
+  writeState({
+    dpiBypass: nextDpi,
+    malwDns: nextPreset === 'malw',
+    dnsPreset: nextPreset,
+    dnsCustomUrl: nextCustomUrl,
+  });
 
   checkToken += 1;
   ctx.regionCheck = { state: 'idle', text: 'Проверить' };
   refreshProxy();
-  toast(next ? 'Обход DPI включён' : 'Обход DPI выключен');
+  if (toastText) toast(toastText);
   pushState();
   onChange?.();
-  return next;
+  return true;
 }
 
 /** Переключения подряд выполняются по очереди: старт/стоп не гоняются. */
 function setDpiBypass(enabled) {
-  dpiTask = dpiTask.then(() => applyDpi(enabled)).catch(() => false);
+  const next = Boolean(enabled);
+  dpiTask = dpiTask
+    .then(async () => {
+      if (next === ctx.dpi.enabled) return next;
+      const ok = await applyTunnelState({
+        dpiEnabled: next,
+        dnsPreset: ctx.dpi.dnsPreset,
+        dnsCustomUrl: ctx.dpi.dnsCustomUrl,
+        toastText: next ? 'Обход DPI включён' : 'Обход DPI выключен',
+      });
+      return ok ? next : false;
+    })
+    .catch(() => false);
+  return dpiTask;
+}
+
+/** Выбор экспериментального DoH-резолвера для обхода ограничений. */
+function setDnsPreset(presetId) {
+  const preset = dpiBypass.findDnsPreset(presetId);
+  dpiTask = dpiTask
+    .then(async () => {
+      if (preset.id === ctx.dpi.dnsPreset) return preset.id;
+      if (preset.id === 'custom' && !ctx.dpi.dnsCustomUrl) {
+        const ok = await applyTunnelState({
+          dpiEnabled: ctx.dpi.enabled,
+          dnsPreset: 'custom',
+          dnsCustomUrl: '',
+          toastText: '',
+        });
+        return ok ? 'custom' : ctx.dpi.dnsPreset;
+      }
+      const ok = await applyTunnelState({
+        dpiEnabled: ctx.dpi.enabled,
+        dnsPreset: preset.id,
+        dnsCustomUrl: ctx.dpi.dnsCustomUrl,
+        toastText: preset.id === 'off' ? 'DNS для обхода выключен' : 'DNS для обхода включён',
+        failToast: 'Не удалось включить DNS для обхода',
+      });
+      return ok ? preset.id : ctx.dpi.dnsPreset;
+    })
+    .catch(() => ctx.dpi.dnsPreset);
+  return dpiTask;
+}
+
+/** Применить или сбросить свой DoH-адрес (HTTPS). */
+function setDnsCustomUrl(raw) {
+  const parsed = dpiBypass.parseDohUrl(raw);
+  if (!parsed.ok) {
+    logger.warn('region', 'invalid custom DoH URL rejected');
+    toast('DoH: нужен адрес вида https://dns.example.com/dns-query');
+    pushState();
+    return Promise.resolve(false);
+  }
+  dpiTask = dpiTask
+    .then(async () => {
+      if (!parsed.url) {
+        const ok = await applyTunnelState({
+          dpiEnabled: ctx.dpi.enabled,
+          dnsPreset: ctx.dpi.dnsPreset === 'custom' ? 'off' : ctx.dpi.dnsPreset,
+          dnsCustomUrl: '',
+          toastText: 'Свой DoH сброшен',
+        });
+        return ok;
+      }
+      return applyTunnelState({
+        dpiEnabled: ctx.dpi.enabled,
+        dnsPreset: 'custom',
+        dnsCustomUrl: parsed.url,
+        toastText: 'Свой DoH включён',
+        failToast: 'Не удалось включить свой DoH',
+      });
+    })
+    .catch(() => false);
+  return dpiTask;
+}
+
+/** Совместимость со старым переключателем dns.malw.link. */
+function setMalwDns(enabled) {
+  return setDnsPreset(enabled ? 'malw' : 'off');
+}
+
+/**
+ * Единое применение настроек локального туннеля (обход DPI и выбранный DoH)
+ * для мастера первого запуска — без двойной перезагрузки ленты и лишних тостов.
+ */
+function setTunnelConfig({ dpiEnabled, dnsPreset, dnsCustomUrl } = {}) {
+  dpiTask = dpiTask
+    .then(async () => {
+      const nextDpi = dpiEnabled === undefined ? ctx.dpi.enabled : Boolean(dpiEnabled);
+      const nextPreset =
+        dnsPreset === undefined ? ctx.dpi.dnsPreset : dpiBypass.findDnsPreset(dnsPreset).id;
+      let nextCustom = ctx.dpi.dnsCustomUrl;
+      if (dnsCustomUrl !== undefined) {
+        const parsed = dpiBypass.parseDohUrl(dnsCustomUrl);
+        if (!parsed.ok) {
+          logger.warn('region', 'invalid custom DoH URL rejected');
+          toast('DoH: нужен адрес вида https://dns.example.com/dns-query');
+          pushState();
+          return false;
+        }
+        nextCustom = parsed.url;
+      }
+      const wantNext = nextDpi || hasActiveDns(nextPreset, nextCustom);
+      if (
+        nextDpi === ctx.dpi.enabled &&
+        nextPreset === ctx.dpi.dnsPreset &&
+        nextCustom === ctx.dpi.dnsCustomUrl &&
+        !(wantNext && ctx.region.proxy)
+      ) {
+        return true;
+      }
+      return applyTunnelState({
+        dpiEnabled: nextDpi,
+        dnsPreset: nextPreset,
+        dnsCustomUrl: nextCustom,
+        toastText: '',
+        failToast: nextDpi ? 'Не удалось включить обход DPI' : 'Не удалось включить DNS для обхода',
+      });
+    })
+    .catch(() => false);
   return dpiTask;
 }
 
 /** Остановить локальный обход DPI при выходе из приложения. */
 function stopDpi() {
+  dpiBypass.setDnsConfig({ preset: 'off', customUrl: ctx.dpi.dnsCustomUrl });
   dpiBypass.stop();
-  ctx.dpi = { enabled: false, active: false, port: 0 };
+  ctx.dpi = {
+    enabled: false,
+    active: false,
+    port: 0,
+    malwDns: false,
+    dnsPreset: 'off',
+    dnsCustomUrl: ctx.dpi.dnsCustomUrl || '',
+  };
 }
 
-/** Восстановить включённый обход при старте — до первой загрузки страницы. */
+/** Восстановить включённый обход или выбранный DoH при старте — до первой загрузки страницы. */
 async function prepareDpi() {
-  if (readState().dpiBypass !== true) return;
+  const saved = readState();
+  const dpiOn = saved.dpiBypass === true;
+  const parsedCustom = dpiBypass.parseDohUrl(saved.dnsCustomUrl);
+  const customUrl = parsedCustom.ok ? parsedCustom.url : '';
+  const rawPreset = saved.dnsPreset || (saved.malwDns === true ? 'malw' : 'off');
+  const preset = dpiBypass.findDnsPreset(rawPreset).id;
+  const dnsActive = hasActiveDns(preset, customUrl);
+
+  ctx.dpi.dnsPreset = preset;
+  ctx.dpi.dnsCustomUrl = customUrl;
+  ctx.dpi.malwDns = preset === 'malw';
+
+  if (!dpiOn && !dnsActive) return;
+  if (ctx.region.proxy) return;
+
+  dpiBypass.setDnsConfig({ preset: dnsActive ? preset : 'off', customUrl });
   try {
     const targetPort = await dpiBypass.start();
-    ctx.dpi = { enabled: true, active: true, port: targetPort };
-    logger.info('region', 'dpi bypass restored on startup', { port: targetPort });
+    ctx.dpi = {
+      enabled: dpiOn,
+      active: true,
+      port: targetPort,
+      malwDns: preset === 'malw',
+      dnsPreset: preset,
+      dnsCustomUrl: customUrl,
+    };
+    logger.info('region', 'tunnel restored on startup', {
+      port: targetPort,
+      dpi: dpiOn,
+      dnsPreset: preset,
+    });
   } catch (err) {
-    ctx.dpi = { enabled: false, active: false, port: 0 };
+    dpiBypass.setDnsConfig({ preset: 'off', customUrl });
+    ctx.dpi = {
+      enabled: false,
+      active: false,
+      port: 0,
+      malwDns: false,
+      dnsPreset: 'off',
+      dnsCustomUrl: customUrl,
+    };
     logger.error('region', 'dpi bypass startup restore failed', err?.message);
     if (process.env.OCTO_DEBUG) console.warn('[octo] dpi bypass failed:', err.message);
   }
@@ -893,6 +1113,10 @@ module.exports = {
   setProxy,
   parseProxy,
   setDpiBypass,
+  setDnsPreset,
+  setDnsCustomUrl,
+  setMalwDns,
+  setTunnelConfig,
   stopDpi,
   prepareDpi,
   applySavedProxy,

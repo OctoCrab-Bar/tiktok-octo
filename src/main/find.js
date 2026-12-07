@@ -1,6 +1,6 @@
 'use strict';
 
-const { ctx, pushState } = require('./app-context');
+const { ctx, pushState, activeContents } = require('./app-context');
 
 /**
  * Поиск по странице.
@@ -10,7 +10,7 @@ const { ctx, pushState } = require('./app-context');
  */
 
 function contents() {
-  return ctx.view?.webContents ?? null;
+  return activeContents();
 }
 
 function open() {
@@ -32,7 +32,7 @@ function close({ focusView = true } = {}) {
   };
   if (wc && !wc.isDestroyed()) wc.stopFindInPage('clearSelection');
   pushState();
-  if (focusView) ctx.view?.webContents.focus();
+  if (focusView) contents()?.focus();
 }
 
 function search(text, { forward = true, findNext = false } = {}) {

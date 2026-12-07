@@ -59,7 +59,14 @@ function detectSniffedMime(chunk) {
     return 'application/xml';
   }
 
-  if (buf.length >= 12 && buf.toString('ascii', 4, 8) === 'ftyp') return 'video/mp4';
+  if (buf.length >= 12 && buf.toString('ascii', 4, 8) === 'ftyp') {
+    const brand = buf.toString('ascii', 8, 12);
+    if (brand === 'M4A ' || brand === 'M4B ') return 'audio/mp4';
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (brand === 'heic' || brand === 'heix' || brand === 'mif1') return 'image/heic';
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
   if (buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3) {
     return 'video/webm';
   }
@@ -79,7 +86,13 @@ function detectSniffedMime(chunk) {
   if (buf.length >= 4 && buf.toString('ascii', 0, 4) === 'GIF8') return 'image/gif';
   if (
     (buf.length >= 3 && buf.toString('ascii', 0, 3) === 'ID3') ||
-    (buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0)
+    (buf.length >= 2 &&
+      buf[0] === 0xff &&
+      buf[1] !== 0xfe &&
+      buf[1] !== 0xff &&
+      (buf[1] & 0xe0) === 0xe0 &&
+      (buf[1] & 0x18) !== 0x08 &&
+      (buf[1] & 0x06) !== 0x00)
   ) {
     return 'audio/mpeg';
   }

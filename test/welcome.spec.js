@@ -81,6 +81,11 @@ test('мастер: язык, поиск прокси и сохранение н
     await page.selectOption('#welcomeLanguage', 'en');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.locator('#welcomeTitle')).toHaveText('Welcome to TikTok Octo');
+    await expect(page.locator('label[for="welcomeDnsPreset"]')).toHaveText('DNS (DoH) for bypass');
+    await expect(page.locator('#welcomeDnsPreset option[value="off"]')).toHaveText('Off');
+    await expect(
+      page.locator('.octo-select-trigger[data-for="welcomeDnsPreset"] .octo-select-value'),
+    ).toHaveText('Off');
 
     // Тумблер открывает поле адреса и поиск локального клиента.
     await expect(page.locator('#welcomeProxyFields')).toBeHidden();
@@ -192,5 +197,75 @@ test('мастер: неверный адрес не закрывает экра
       .toMatchObject({ welcomeDone: true, region: { proxy: 'socks5://127.0.0.1:1080' } });
   } finally {
     await app?.close();
+  }
+});
+
+test('мастер: выбор DNS (DoH) и свой DoH-адрес работают без прокси и восстанавливаются', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-welcome-dns-'));
+  let app;
+
+  try {
+    app = await launch(userData);
+    await app.firstWindow();
+    const page = await waitForFileWindow(app);
+    expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
+
+    await expect(page.locator('#welcome')).toBeVisible();
+    await expect(page.locator('#welcomeDnsPreset')).toHaveValue('off');
+    await expect(page.locator('#welcomeDnsCustomBox')).toBeHidden();
+    await expect(page.locator('#welcomeDnsNote')).toBeVisible();
+
+    // Выбор DNS (DoH) выключает свой прокси, а включение прокси сбрасывает DNS на «Выключен».
+    await page.click('#welcomeProxyToggle');
+    await expect(page.locator('#welcomeProxyToggle')).toHaveAttribute('aria-checked', 'true');
+    await page.selectOption('#welcomeDnsPreset', 'malw');
+    await expect(page.locator('#welcomeProxyToggle')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#welcomeProxyFields')).toBeHidden();
+
+    await page.click('#welcomeProxyToggle');
+    await expect(page.locator('#welcomeDnsPreset')).toHaveValue('off');
+
+    // Свой DoH открывает поле адреса и не пропускает некорректный URL.
+    await page.selectOption('#welcomeDnsPreset', 'custom');
+    await expect(page.locator('#welcomeProxyToggle')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#welcomeDnsCustomBox')).toBeVisible();
+
+    await page.fill('#welcomeDnsCustomInput', 'ftp://invalid.example');
+    await page.click('#welcomeContinue');
+    await expect(page.locator('#welcome')).toBeVisible();
+    expect(readState(userData).welcomeDone).not.toBe(true);
+
+    // Валидный HTTPS-адрес сохраняется, поднимает локальный туннель и подставляется при повторном открытии.
+    await page.fill('#welcomeDnsCustomInput', 'https://dns.example.test/dns-query');
+    await page.click('#welcomeContinue');
+    await expect(page.locator('#welcome')).toBeHidden();
+
+    await expect
+      .poll(() => readState(userData))
+      .toMatchObject({
+        welcomeDone: true,
+        dnsPreset: 'custom',
+        dnsCustomUrl: 'https://dns.example.test/dns-query',
+      });
+    await expect
+      .poll(() =>
+        app.evaluate(({ session }) =>
+          session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+        ),
+      )
+      .toMatch(/PROXY 127\.0\.0\.1:\d+/);
+
+    await page.evaluate(() => window.octo.cmd('welcomeOpen'));
+    await expect(page.locator('#welcome')).toBeVisible();
+    await expect(page.locator('#welcomeDnsPreset')).toHaveValue('custom');
+    await expect(page.locator('#welcomeDnsCustomBox')).toBeVisible();
+    await expect(page.locator('#welcomeDnsCustomInput')).toHaveValue(
+      'https://dns.example.test/dns-query',
+    );
+    await page.click('#welcomeSkip');
+    await expect(page.locator('#welcome')).toBeHidden();
+  } finally {
+    await app?.close();
+    fs.rmSync(userData, { recursive: true, force: true });
   }
 });

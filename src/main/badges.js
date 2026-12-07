@@ -12,11 +12,13 @@
  * MD3 Expressive или под индивидуальный цвет роли/бейджа.
  */
 
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { app, session } = require('electron');
 const { resolveIconId, getBadgeSvg } = require('./badge-icons');
 const { t } = require('./i18n');
+const logger = require('./logger');
 
 const BUNDLED_PATH = path.join(__dirname, 'badges.json');
 const DEFAULT_REMOTE_URL =
@@ -24,6 +26,12 @@ const DEFAULT_REMOTE_URL =
 const SYNC_TIMEOUT_MS = 8000;
 const SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
 const MAX_REMOTE_BYTES = 512 * 1024;
+const MAX_IMAGE_BYTES = 256 * 1024;
+const IMAGE_FETCH_CONCURRENCY = 4;
+const SAFE_REL_IMAGE_RE = /^assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
+const SAFE_GH_IMAGE_RE =
+  /^\/octomood\/tiktok-octo\/[^/]+\/assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
+const SAFE_LOCAL_IMAGE_RE = /^\/assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
 const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
 const ACCENTS = new Set(['primary', 'secondary', 'tertiary']);
 
@@ -37,6 +45,8 @@ let netSession = null;
 let cachedConfig = null;
 let syncTimer = null;
 let onUpdate = null;
+const imageDataCache = new Map();
+let imageSyncQueue = Promise.resolve();
 
 function getSession() {
   if (netSession) return netSession;
@@ -51,6 +61,283 @@ function cacheFilePath() {
   } catch {
     return '';
   }
+}
+
+function imagesCacheDir() {
+  try {
+    return path.join(app.getPath('userData'), 'badge-images');
+  } catch {
+    return '';
+  }
+}
+
+function imageCacheFileName(url) {
+  return `${crypto.createHash('sha256').update(url).digest('hex').slice(0, 24)}.json`;
+}
+
+function imageCacheFile(url) {
+  const dir = imagesCacheDir();
+  if (!dir) return '';
+  return path.join(dir, imageCacheFileName(url));
+}
+
+function isLocalHost(hostname) {
+  return hostname === '127.0.0.1' || hostname === 'localhost' || hostname === '[::1]';
+}
+
+function resolveImageUrl(raw, baseBadgesUrl) {
+  if (typeof raw !== 'string') return '';
+  const str = raw.trim();
+  if (!str || str.length > 300 || str.includes('..') || str.includes('\\')) return '';
+
+  const base = baseBadgesUrl || remoteUrl() || DEFAULT_REMOTE_URL;
+
+  if (SAFE_REL_IMAGE_RE.test(str)) {
+    try {
+      const parsedBase = new URL(base);
+      if (parsedBase.hostname === 'raw.githubusercontent.com') {
+        const segs = parsedBase.pathname.split('/').filter(Boolean);
+        if (segs.length >= 3) {
+          return `https://raw.githubusercontent.com/${segs[0]}/${segs[1]}/${segs[2]}/${str}`;
+        }
+      }
+      if (parsedBase.protocol === 'http:' && isLocalHost(parsedBase.hostname)) {
+        return new URL(`/${str}`, parsedBase.origin).toString();
+      }
+    } catch {
+      /* fallback ниже */
+    }
+    return `https://raw.githubusercontent.com/octomood/tiktok-octo/main/${str}`;
+  }
+
+  try {
+    const u = new URL(str);
+    if (
+      u.protocol === 'https:' &&
+      u.hostname === 'raw.githubusercontent.com' &&
+      SAFE_GH_IMAGE_RE.test(u.pathname)
+    ) {
+      return u.toString();
+    }
+
+    let isBaseLocal = Boolean(process.env.OCTO_E2E);
+    try {
+      const parsedBase = new URL(base);
+      if (parsedBase.protocol === 'http:' && isLocalHost(parsedBase.hostname)) {
+        isBaseLocal = true;
+      }
+    } catch {
+      /* игнорируем */
+    }
+
+    if (
+      isBaseLocal &&
+      u.protocol === 'http:' &&
+      isLocalHost(u.hostname) &&
+      SAFE_LOCAL_IMAGE_RE.test(u.pathname)
+    ) {
+      return u.toString();
+    }
+  } catch {
+    return '';
+  }
+
+  return '';
+}
+
+function detectImageMime(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 4) return '';
+  if (
+    buf.length >= 8 &&
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (buf.length >= 6 && buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x38) {
+    return 'image/gif';
+  }
+  if (
+    buf.length >= 12 &&
+    buf.toString('ascii', 0, 4) === 'RIFF' &&
+    buf.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+  return '';
+}
+
+function readImageFromDisk(url) {
+  const file = imageCacheFile(url);
+  if (!file) return '';
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (
+      parsed &&
+      parsed.url === url &&
+      typeof parsed.dataUri === 'string' &&
+      parsed.dataUri.startsWith('data:image/')
+    ) {
+      return parsed.dataUri;
+    }
+  } catch {
+    /* файла может не быть */
+  }
+  return '';
+}
+
+function writeImageToDisk(url, dataUri) {
+  const file = imageCacheFile(url);
+  if (!file) return;
+  const tmp = `${file}.${process.pid}.tmp`;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(tmp, JSON.stringify({ url, dataUri }), 'utf8');
+    fs.renameSync(tmp, file);
+  } catch {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* временный файл мог не создаться */
+    }
+  }
+}
+
+function pruneImageDiskCache(activeUrls) {
+  const dir = imagesCacheDir();
+  if (!dir) return;
+  const keep = new Set([...activeUrls].map((u) => imageCacheFileName(u)));
+  try {
+    const files = fs.readdirSync(dir);
+    for (const name of files) {
+      if (!name.endsWith('.json') || keep.has(name)) continue;
+      fs.rmSync(path.join(dir, name), { force: true });
+    }
+  } catch {
+    /* каталог мог ещё не существовать */
+  }
+}
+
+function collectImageUrls(cfg) {
+  const urls = new Set();
+  for (const list of Object.values(cfg?.users || {})) {
+    for (const item of list) {
+      if (item.image) urls.add(item.image);
+    }
+  }
+  return urls;
+}
+
+function loadDiskImagesForConfig(cfg) {
+  const urls = collectImageUrls(cfg);
+  for (const url of urls) {
+    if (imageDataCache.has(url)) continue;
+    const diskUri = readImageFromDisk(url);
+    if (diskUri) imageDataCache.set(url, diskUri);
+  }
+}
+
+async function fetchBadgeImage(url) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), SYNC_TIMEOUT_MS);
+  try {
+    const response = await getSession().fetch(url, { signal: controller.signal });
+    if (!response.ok) return '';
+
+    const contentLength = Number(response.headers.get('content-length'));
+    if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES) {
+      logger.warn('badges', 'image rejected: size limit', { url: logger.sanitizeUrl(url) });
+      return '';
+    }
+
+    let buf;
+    if (response.body && typeof response.body.getReader === 'function') {
+      const reader = response.body.getReader();
+      const chunks = [];
+      let total = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > MAX_IMAGE_BYTES) {
+          reader.cancel().catch(() => {});
+          logger.warn('badges', 'image rejected: stream limit', { url: logger.sanitizeUrl(url) });
+          return '';
+        }
+        chunks.push(Buffer.from(value));
+      }
+      buf = Buffer.concat(chunks, total);
+    } else {
+      buf = Buffer.from(await response.arrayBuffer());
+      if (buf.length > MAX_IMAGE_BYTES) {
+        logger.warn('badges', 'image rejected: buffer limit', { url: logger.sanitizeUrl(url) });
+        return '';
+      }
+    }
+
+    const mime = detectImageMime(buf);
+    if (!mime) {
+      logger.warn('badges', 'image rejected: invalid magic bytes', {
+        url: logger.sanitizeUrl(url),
+      });
+      return '';
+    }
+
+    const dataUri = `data:${mime};base64,${buf.toString('base64')}`;
+    imageDataCache.set(url, dataUri);
+    writeImageToDisk(url, dataUri);
+    return dataUri;
+  } catch {
+    return '';
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function runImageSync(cfg) {
+  const activeUrls = collectImageUrls(cfg);
+  loadDiskImagesForConfig(cfg);
+
+  const missing = [...activeUrls].filter((url) => !imageDataCache.has(url));
+  let loadedCount = 0;
+
+  if (missing.length > 0) {
+    let idx = 0;
+    const workers = Array.from(
+      { length: Math.min(IMAGE_FETCH_CONCURRENCY, missing.length) },
+      async () => {
+        while (idx < missing.length) {
+          const url = missing[idx];
+          idx += 1;
+          const res = await fetchBadgeImage(url);
+          if (res) loadedCount += 1;
+        }
+      },
+    );
+    await Promise.all(workers);
+  }
+
+  pruneImageDiskCache(activeUrls);
+  if (loadedCount > 0) {
+    logger.info('badges', 'images synced', { count: loadedCount });
+    if (onUpdate) onUpdate();
+    return true;
+  }
+  return false;
+}
+
+function syncBadgeImages(cfg) {
+  imageSyncQueue = imageSyncQueue.then(() => runImageSync(cfg)).catch(() => false);
+  return imageSyncQueue;
 }
 
 function normalizeHandle(raw) {
@@ -72,7 +359,7 @@ function normalizeAccent(raw) {
   return ACCENTS.has(value) ? value : 'primary';
 }
 
-function normalizeBadgeEntry(raw, roles) {
+function normalizeBadgeEntry(raw, roles, baseBadgesUrl) {
   if (!raw) return null;
   const spec = typeof raw === 'string' ? { role: raw } : raw;
   if (typeof spec !== 'object') return null;
@@ -80,7 +367,9 @@ function normalizeBadgeEntry(raw, roles) {
   const roleKey = typeof spec.role === 'string' ? spec.role.trim() : '';
   const role = roleKey && Object.hasOwn(roles, roleKey) ? roles[roleKey] : {};
 
-  const icon = resolveIconId(spec.icon || role.icon || '01_code_brackets');
+  const image = resolveImageUrl(spec.image, baseBadgesUrl);
+  const fallbackIcon = image ? '11_star_shine' : '01_code_brackets';
+  const icon = resolveIconId(spec.icon || role.icon || fallbackIcon);
   const title = String(spec.title || role.title || 'Участник TikTok Octo')
     .trim()
     .slice(0, 80);
@@ -92,10 +381,10 @@ function normalizeBadgeEntry(raw, roles) {
   const since = typeof spec.since === 'string' ? spec.since.trim().slice(0, 32) : '';
 
   if (!title) return null;
-  return { icon, title, description, color, accent, since };
+  return { icon, image, title, description, color, accent, since };
 }
 
-function normalizeConfig(raw) {
+function normalizeConfig(raw, baseBadgesUrl = '') {
   if (!raw || typeof raw !== 'object') return { version: 1, users: {} };
   const rawRoles = raw.roles && typeof raw.roles === 'object' ? raw.roles : {};
   const roles = {};
@@ -120,7 +409,9 @@ function normalizeConfig(raw) {
     const key = normalizeHandle(rawKey);
     if (!key) continue;
     const list = Array.isArray(rawVal) ? rawVal : [rawVal];
-    const badges = list.map((item) => normalizeBadgeEntry(item, roles)).filter(Boolean);
+    const badges = list
+      .map((item) => normalizeBadgeEntry(item, roles, baseBadgesUrl))
+      .filter(Boolean);
     if (badges.length) users[key] = badges;
   }
 
@@ -132,7 +423,10 @@ function normalizeConfig(raw) {
 
 function readBundledConfig() {
   try {
-    return normalizeConfig(JSON.parse(fs.readFileSync(BUNDLED_PATH, 'utf8')));
+    return normalizeConfig(
+      JSON.parse(fs.readFileSync(BUNDLED_PATH, 'utf8')),
+      remoteUrl() || DEFAULT_REMOTE_URL,
+    );
   } catch {
     return { version: 1, users: {} };
   }
@@ -146,7 +440,7 @@ function readDiskCache() {
     if (!parsed || typeof parsed !== 'object' || !parsed.data) return null;
     return {
       etag: typeof parsed.etag === 'string' ? parsed.etag : '',
-      data: normalizeConfig(parsed.data),
+      data: normalizeConfig(parsed.data, remoteUrl() || DEFAULT_REMOTE_URL),
     };
   } catch {
     return null;
@@ -185,6 +479,7 @@ function getConfig() {
   } else {
     cachedConfig = bundled;
   }
+  loadDiskImagesForConfig(cachedConfig);
   return cachedConfig;
 }
 
@@ -202,11 +497,7 @@ async function syncFromRemote() {
   let parsedUrl;
   try {
     parsedUrl = new URL(url);
-    const isLocal =
-      parsedUrl.protocol === 'http:' &&
-      (parsedUrl.hostname === '127.0.0.1' ||
-        parsedUrl.hostname === 'localhost' ||
-        parsedUrl.hostname === '[::1]');
+    const isLocal = parsedUrl.protocol === 'http:' && isLocalHost(parsedUrl.hostname);
     if (parsedUrl.protocol !== 'https:' && !isLocal) return false;
   } catch {
     return false;
@@ -224,7 +515,10 @@ async function syncFromRemote() {
       headers,
       signal: controller.signal,
     });
-    if (response.status === 304) return false;
+    if (response.status === 304) {
+      await syncBadgeImages(getConfig());
+      return false;
+    }
     if (!response.ok) return false;
 
     const contentLength = Number(response.headers.get('content-length'));
@@ -253,7 +547,7 @@ async function syncFromRemote() {
     }
 
     const json = JSON.parse(text);
-    const normalized = normalizeConfig(json);
+    const normalized = normalizeConfig(json, url);
     const etag = response.headers.get('etag') || '';
     writeDiskCache(json, etag);
 
@@ -263,7 +557,9 @@ async function syncFromRemote() {
       users: { ...bundled.users, ...normalized.users },
     };
 
+    logger.info('badges', 'config synced', { users: Object.keys(cachedConfig.users).length });
     if (onUpdate) onUpdate();
+    await syncBadgeImages(cachedConfig);
     return true;
   } catch {
     return false;
@@ -275,7 +571,10 @@ async function syncFromRemote() {
 function init({ onSynced } = {}) {
   onUpdate = typeof onSynced === 'function' ? onSynced : null;
   cachedConfig = null;
-  getConfig();
+  const cfg = getConfig();
+  if (collectImageUrls(cfg).size > 0) {
+    syncBadgeImages(cfg).catch(() => {});
+  }
   syncFromRemote().catch(() => {});
   if (syncTimer) clearInterval(syncTimer);
   if (remoteUrl()) {
@@ -295,6 +594,7 @@ function stopSync() {
 
 function resetCacheForTests() {
   cachedConfig = null;
+  imageDataCache.clear();
 }
 
 const BADGES_CSS = `
@@ -345,6 +645,25 @@ const BADGES_CSS = `
     height: 100% !important;
     display: block !important;
     overflow: visible !important;
+  }
+  .${BADGE_CLASS} img.octo-user-badge-img {
+    width: 100% !important;
+    height: 100% !important;
+    display: block !important;
+    object-fit: cover !important;
+    border-radius: 5px !important;
+    pointer-events: none !important;
+  }
+  button.${BADGE_CLASS}[id^="octo-badge-btn-"][data-octo-badge-size="lg"] img.octo-user-badge-img {
+    border-radius: 6px !important;
+  }
+  #octo-badge-modal-emblem-icon img.octo-badge-modal-img {
+    width: 34px !important;
+    height: 34px !important;
+    border-radius: 9px !important;
+    object-fit: cover !important;
+    display: block !important;
+    pointer-events: none !important;
   }
 
   /* Анимации MD3 Expressive для встроенных SVG-иконок */
@@ -669,15 +988,20 @@ const BADGES_CSS = `
 function badgesScript() {
   const cfg = getConfig();
   const icons = {};
+  const images = {};
   for (const list of Object.values(cfg.users)) {
     for (const item of list) {
       if (!icons[item.icon]) icons[item.icon] = getBadgeSvg(item.icon);
+      if (item.image && imageDataCache.has(item.image) && !images[item.image]) {
+        images[item.image] = imageDataCache.get(item.image);
+      }
     }
   }
 
   const payload = {
     users: cfg.users,
     icons,
+    images,
     labels: {
       close: t('Закрыть'),
     },
@@ -698,6 +1022,26 @@ function badgesScript() {
   let btnSeq = 0;
 
   const normHandle = (raw) => String(raw || '').trim().replace(/^@+/, '').toLowerCase();
+
+  const renderBadgeVisual = (badge, isModal) => {
+    const src = badge.image && currentData.images && currentData.images[badge.image];
+    if (src) {
+      const img = document.createElement('img');
+      img.className = isModal ? 'octo-badge-modal-img' : 'octo-user-badge-img';
+      img.alt = '';
+      img.decoding = 'async';
+      img.draggable = false;
+      img.src = src;
+      return { node: img, isImage: true };
+    }
+    return { html: currentData.icons[badge.icon] || '', isImage: false };
+  };
+
+  const badgeSig = (b) => {
+    const visual =
+      b.image && currentData.images && currentData.images[b.image] ? 'img:' + b.image : b.icon;
+    return visual + ':' + b.title;
+  };
 
   const accentToVar = (badge) => {
     if (badge.color) return badge.color;
@@ -793,7 +1137,9 @@ function badgesScript() {
 
     const emblemIcon = document.createElement('div');
     emblemIcon.id = 'octo-badge-modal-emblem-icon';
-    emblemIcon.innerHTML = currentData.icons[badge.icon] || '';
+    const modalVisual = renderBadgeVisual(badge, true);
+    if (modalVisual.isImage) emblemIcon.appendChild(modalVisual.node);
+    else emblemIcon.innerHTML = modalVisual.html;
 
     emblem.append(emblemShape, emblemIcon);
 
@@ -865,7 +1211,7 @@ function badgesScript() {
     );
 
   const clearHostBadges = (host) => {
-    if (!host) return;
+    if (!host || !host.hasAttribute(MARK)) return;
     host.removeAttribute(MARK);
     host.querySelectorAll('.' + CLS).forEach((el) => el.remove());
   };
@@ -876,7 +1222,7 @@ function badgesScript() {
       clearHostBadges(host);
       return;
     }
-    const sig = handle + ':' + list.map((b) => b.icon + ':' + b.title).join('|');
+    const sig = handle + ':' + list.map(badgeSig).join('|');
     if (host.getAttribute(MARK) === sig && host.querySelector('.' + CLS)) return;
 
     host.querySelectorAll('.' + CLS).forEach((el) => el.remove());
@@ -893,7 +1239,13 @@ function badgesScript() {
       btn.setAttribute('aria-label', badge.title);
       btn.title = badge.title;
       btn.style.setProperty('--octo-badge-color', accentToVar(badge));
-      btn.innerHTML = currentData.icons[badge.icon] || '';
+      const visual = renderBadgeVisual(badge, false);
+      if (visual.isImage) {
+        btn.setAttribute('data-octo-badge-image', '1');
+        btn.appendChild(visual.node);
+      } else {
+        btn.innerHTML = visual.html;
+      }
       btn.addEventListener(
         'click',
         (event) => {
@@ -981,7 +1333,7 @@ function badgesScript() {
       }
 
       const list = lookupBadges(handle);
-      const expectedSig = handle + ':' + list.map((b) => b.icon + ':' + b.title).join('|');
+      const expectedSig = handle + ':' + list.map(badgeSig).join('|');
       if (host.getAttribute(MARK) === expectedSig && host.querySelector('.' + CLS)) return;
       attachBadges(host, handle, 'sm');
     });
@@ -1046,9 +1398,26 @@ function badgesScript() {
   document.addEventListener('keydown', onKeyDown, true);
   document.addEventListener('pointerdown', onPointerDown, true);
 
+  const dataSig = (d) => {
+    try {
+      const imgKeys = Object.keys(d?.images || {}).sort();
+      return JSON.stringify({ users: d?.users || {}, imgKeys });
+    } catch {
+      return '';
+    }
+  };
+
+  let currentDataSig = dataSig(currentData);
+
   window.__octoBadges = {
     scan,
     update(nextData) {
+      const nextSig = dataSig(nextData);
+      if (nextSig && nextSig === currentDataSig) {
+        currentData = nextData;
+        return;
+      }
+      currentDataSig = nextSig;
       currentData = nextData;
       document.querySelectorAll('.' + CLS).forEach((el) => el.remove());
       document.querySelectorAll('[' + MARK + ']').forEach((el) => el.removeAttribute(MARK));

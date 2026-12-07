@@ -1,6 +1,7 @@
 'use strict';
 
 const { ctx } = require('../app-context');
+const { isTikTokAuthUrl } = require('../shared');
 const {
   isTikTokMediaUrl,
   isLoopbackHost,
@@ -8,13 +9,40 @@ const {
   classifyResource,
   moveRefererToMarker,
 } = require('./media-guard');
+const { fetchWithSafeRedirects } = require('./net-guard');
 const { LIMITS } = require('./constants');
 const logger = require('../logger');
 
 const MAX_BUFFER = 300;
+const AUTH_PATH_RE = /^\/(?:passport|oauth|login|logout|auth)(?:\/|$)/i;
 const attachedSessions = new WeakSet();
-const sessionBuffers = new WeakMap();
+let sessionBuffers = new WeakMap();
+const recentRecordIds = new Map();
 const resourceListeners = new Set();
+const activeReasons = new Set();
+let recordingActive = false;
+
+function isSensitiveTikTokPath(urlObj) {
+  if (!urlObj) return false;
+  if (isTikTokAuthUrl(urlObj.href)) return true;
+  return AUTH_PATH_RE.test(urlObj.pathname || '');
+}
+
+function setActiveReason(reason, active) {
+  const key = String(reason || 'default');
+  if (active) activeReasons.add(key);
+  else activeReasons.delete(key);
+  const nextActive = activeReasons.size > 0;
+  if (recordingActive && !nextActive) {
+    sessionBuffers = new WeakMap();
+    recentRecordIds.clear();
+  }
+  recordingActive = nextActive;
+}
+
+function setActive(active) {
+  setActiveReason('default', active);
+}
 
 function headerValue(headers, targetLower) {
   if (!headers || typeof headers !== 'object') return '';
@@ -37,13 +65,13 @@ function parseTotalLength(headers) {
 }
 
 function getBuffer(ses) {
-  if (!ses) return [];
-  let list = sessionBuffers.get(ses);
-  if (!list) {
-    list = [];
-    sessionBuffers.set(ses, list);
+  if (!ses) return new Map();
+  let map = sessionBuffers.get(ses);
+  if (!map) {
+    map = new Map();
+    sessionBuffers.set(ses, map);
   }
-  return list;
+  return map;
 }
 
 function pageUrlForDetails(details) {
@@ -54,16 +82,54 @@ function pageUrlForDetails(details) {
         return wc.getURL() || '';
       }
     }
+    if (details?.webContentsId) {
+      const tabs = require('../tabs');
+      if (typeof tabs.allWebContents === 'function') {
+        for (const tabWc of tabs.allWebContents()) {
+          if (tabWc && !tabWc.isDestroyed() && tabWc.id === details.webContentsId) {
+            return tabWc.getURL() || '';
+          }
+        }
+      }
+    }
   } catch {
     /* страница ещё не готова */
   }
   return '';
 }
 
-function recordDetails(ses, details) {
+function recordDetails(ses, details, { fromCompleted = false } = {}) {
+  if (!recordingActive) return null;
   if (!ses || !details || !details.url) return null;
+  const chatWcId =
+    ctx.chatView?.webContents && !ctx.chatView.webContents.isDestroyed()
+      ? ctx.chatView.webContents.id
+      : 0;
+  if (chatWcId && details.webContentsId === chatWcId) return null;
+
   const rawUrl = String(details.url);
   if (!/^https?:/i.test(rawUrl)) return null;
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const allowLocal = process.env.OCTO_E2E === '1';
+  if (!isTikTokMediaUrl(parsedUrl, allowLocal) || isSensitiveTikTokPath(parsedUrl)) {
+    return null;
+  }
+
+  const reqIdKey = details.id ? `${details.id}` : '';
+  const alreadyRecorded = Boolean(reqIdKey && recentRecordIds.has(reqIdKey));
+  if (reqIdKey && !alreadyRecorded) {
+    recentRecordIds.set(reqIdKey, Date.now());
+    while (recentRecordIds.size > 600) {
+      const oldest = recentRecordIds.keys().next().value;
+      if (oldest === undefined) break;
+      recentRecordIds.delete(oldest);
+    }
+  }
 
   const mimeType = normalizeMime(headerValue(details.responseHeaders, 'content-type'));
   const resourceType = String(details.resourceType || 'other');
@@ -86,17 +152,23 @@ function recordDetails(ses, details) {
   };
 
   const buf = getBuffer(ses);
-  const existingIdx = buf.findIndex((item) => item.url === rawUrl && item.method === entry.method);
-  if (existingIdx >= 0) {
-    const prev = buf[existingIdx];
+  const mapKey = `${entry.method}\0${rawUrl}`;
+  const prev = buf.get(mapKey);
+  if (prev) {
     entry.contentLength = entry.contentLength || prev.contentLength;
     entry.mimeType = entry.mimeType || prev.mimeType;
     entry.kind = entry.kind !== 'other' ? entry.kind : prev.kind;
-    buf.splice(existingIdx, 1);
+    buf.delete(mapKey);
   }
-  buf.push(entry);
-  if (buf.length > MAX_BUFFER) {
-    buf.splice(0, buf.length - MAX_BUFFER);
+  buf.set(mapKey, entry);
+  while (buf.size > MAX_BUFFER) {
+    const oldestKey = buf.keys().next().value;
+    if (oldestKey === undefined) break;
+    buf.delete(oldestKey);
+  }
+
+  if (fromCompleted && alreadyRecorded) {
+    return entry;
   }
 
   for (const listener of [...resourceListeners]) {
@@ -114,13 +186,13 @@ function attachSession(ses) {
   attachedSessions.add(ses);
   const filter = { urls: ['https://*/*', 'http://127.0.0.1/*', 'http://localhost/*'] };
   ses.webRequest.onResponseStarted(filter, (details) => {
-    recordDetails(ses, details);
+    recordDetails(ses, details, { fromCompleted: false });
   });
 }
 
 function recordCompleted(ses, details) {
   if (!ses || !attachedSessions.has(ses)) return;
-  recordDetails(ses, details);
+  recordDetails(ses, details, { fromCompleted: true });
 }
 
 function matchesFilter(item, filter = {}) {
@@ -153,7 +225,7 @@ function matchesFilter(item, filter = {}) {
 }
 
 function getResources(ses, filter = {}, minTimestamp = 0) {
-  const buf = getBuffer(ses);
+  const buf = Array.from(getBuffer(ses).values());
   const effectiveFilter = {
     ...(filter && typeof filter === 'object' ? filter : {}),
     since: Math.max(Number(filter?.since) || 0, Number(minTimestamp) || 0),
@@ -176,47 +248,83 @@ function onResourceEvent(listener) {
 }
 
 function parseRequestBody(rawBody) {
+  const maxMb = Math.round(LIMITS.networkRequestBytes / 1024 / 1024);
   if (rawBody === undefined || rawBody === null) return { ok: true, body: undefined };
   if (Buffer.isBuffer(rawBody)) {
     if (rawBody.length > LIMITS.networkRequestBytes) {
-      return { ok: false, error: 'Тело запроса больше 10 МБ' };
+      return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
     }
     return { ok: true, body: rawBody };
   }
   if (rawBody instanceof Uint8Array || ArrayBuffer.isView(rawBody)) {
     const buf = Buffer.from(rawBody.buffer, rawBody.byteOffset, rawBody.byteLength);
     if (buf.length > LIMITS.networkRequestBytes) {
-      return { ok: false, error: 'Тело запроса больше 10 МБ' };
+      return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
     }
     return { ok: true, body: buf };
   }
   if (rawBody instanceof ArrayBuffer) {
     const buf = Buffer.from(rawBody);
     if (buf.length > LIMITS.networkRequestBytes) {
-      return { ok: false, error: 'Тело запроса больше 10 МБ' };
+      return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
     }
     return { ok: true, body: buf };
   }
   if (typeof rawBody === 'object' && typeof rawBody.base64 === 'string') {
+    const maxB64 = Math.ceil((LIMITS.networkRequestBytes * 4) / 3) + 8;
+    if (rawBody.base64.length > maxB64) {
+      return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
+    }
     const buf = Buffer.from(rawBody.base64, 'base64');
     if (buf.length > LIMITS.networkRequestBytes) {
-      return { ok: false, error: 'Тело запроса больше 10 МБ' };
+      return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
     }
     return { ok: true, body: buf };
   }
-  const text = typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody);
+  let text;
+  if (typeof rawBody === 'string') {
+    text = rawBody;
+  } else {
+    try {
+      text = JSON.stringify(rawBody);
+    } catch {
+      return { ok: false, error: 'Тело запроса не сериализуется в JSON' };
+    }
+    if (typeof text !== 'string') {
+      return { ok: false, error: 'Тело запроса не сериализуется в JSON' };
+    }
+  }
   if (Buffer.byteLength(text, 'utf8') > LIMITS.networkRequestBytes) {
-    return { ok: false, error: 'Тело запроса больше 10 МБ' };
+    return { ok: false, error: `Тело запроса больше ${maxMb} МБ` };
   }
   return { ok: true, body: text };
 }
 
-async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimitedFn }) {
+async function handleSessionFetch(
+  entry,
+  payload,
+  { hasPermissionFn, checkRateLimitFn, rateLimitedFn },
+) {
   if (!hasPermissionFn(entry, 'page:session')) {
-    return { ok: false, error: 'Нет разрешения page:session' };
+    return {
+      ok: false,
+      error: 'Нет разрешения page:session',
+      code: 'PERMISSION_DENIED',
+      permission: 'page:session',
+    };
   }
-  if (rateLimitedFn(entry, 'sessionCalls', 60, 60_000)) {
-    return { ok: false, error: 'Слишком много сессионных запросов' };
+  if (checkRateLimitFn) {
+    const rl = checkRateLimitFn(entry, 'sessionCalls', 240, 60_000);
+    if (rl.limited) {
+      return {
+        ok: false,
+        error: 'Слишком много сессионных запросов',
+        code: 'RATE_LIMITED',
+        retryAfterMs: rl.retryAfterMs,
+      };
+    }
+  } else if (rateLimitedFn && rateLimitedFn(entry, 'sessionCalls', 240, 60_000)) {
+    return { ok: false, error: 'Слишком много сессионных запросов', code: 'RATE_LIMITED' };
   }
 
   const rawUrl = typeof payload?.url === 'string' ? payload.url.trim() : '';
@@ -235,6 +343,13 @@ async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimited
     });
     return { ok: false, error: 'Сессионные запросы разрешены только к tiktok.com и его CDN' };
   }
+  if (isSensitiveTikTokPath(urlObj)) {
+    logger.warn('plugin-session', 'blocked sensitive auth session fetch', {
+      id: entry.id,
+      url: logger.sanitizeUrl(urlObj.href),
+    });
+    return { ok: false, error: 'Сессионные запросы к адресам авторизации запрещены' };
+  }
 
   const method = String(payload?.method || 'GET').toUpperCase();
   if (!['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
@@ -245,7 +360,10 @@ async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimited
   if (payload?.headers && typeof payload.headers === 'object') {
     for (const [key, value] of Object.entries(payload.headers).slice(0, 30)) {
       if (typeof value !== 'string' || value.length > 2000) continue;
-      if (/^(?:cookie|host|content-length|transfer-encoding)$/i.test(key)) continue;
+      if (/^(?:cookie|host|origin|content-length|transfer-encoding|x-octo-referer)$/i.test(key)) {
+        continue;
+      }
+      if (/^referer$/i.test(key) && !/^https:\/\//i.test(value.trim())) continue;
       headers[key] = value;
     }
   }
@@ -271,48 +389,42 @@ async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimited
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (typeof timer.unref === 'function') timer.unref();
 
   try {
-    let currentUrl = urlObj;
-    let response = null;
-    for (let hop = 0; hop <= 5; hop += 1) {
-      response = await wc.session.fetch(currentUrl.toString(), {
-        method: hop === 0 ? method : 'GET',
+    const { response, finalUrl } = await fetchWithSafeRedirects(
+      (nextUrl, init) => wc.session.fetch(nextUrl, init),
+      urlObj.toString(),
+      {
+        method,
         headers,
-        body: hop === 0 && method !== 'GET' && method !== 'HEAD' ? parsedBody.body : undefined,
+        body: method !== 'GET' && method !== 'HEAD' ? parsedBody.body : undefined,
         signal: controller.signal,
         cache: 'no-store',
         credentials: 'include',
-        redirect: 'manual',
-      });
-      if (response.status >= 300 && response.status < 400 && redirectMode === 'follow') {
-        const loc = response.headers.get('location');
-        if (!loc || hop === 5) {
-          return { ok: false, error: 'Слишком много редиректов' };
-        }
-        let nextUrl;
-        try {
-          nextUrl = new URL(loc, currentUrl);
-        } catch {
-          return { ok: false, error: 'Некорректный URL редиректа' };
-        }
-        if (!isTikTokMediaUrl(nextUrl, allowLocal)) {
-          return { ok: false, error: 'Редирект увёл за пределы tiktok.com и его CDN' };
-        }
-        currentUrl = nextUrl;
-        continue;
-      }
-      break;
-    }
+        redirectMode,
+        maxHops: 5,
+        allowLocal,
+        isUrlAllowed: (candidate) => {
+          if (
+            !isTikTokMediaUrl(candidate, allowLocal) &&
+            !(allowLocal && candidate.protocol === 'http:' && isLoopbackHost(candidate.hostname))
+          ) {
+            throw Object.assign(new Error('Редирект увёл за пределы tiktok.com и его CDN'), {
+              code: 'HOST_DENIED',
+            });
+          }
+          if (isSensitiveTikTokPath(candidate)) {
+            throw Object.assign(new Error('Редирект увёл на адрес авторизации'), {
+              code: 'HOST_DENIED',
+            });
+          }
+          return true;
+        },
+      },
+    );
 
-    const finalUrl = new URL(response.url || currentUrl.toString());
-    if (
-      !isTikTokMediaUrl(finalUrl, allowLocal) &&
-      !(allowLocal && finalUrl.protocol === 'http:' && isLoopbackHost(finalUrl.hostname))
-    ) {
-      return { ok: false, error: 'Редирект увёл за пределы tiktok.com и его CDN' };
-    }
-
+    const maxRespMb = Math.round(LIMITS.networkResponseBytes / 1024 / 1024);
     const chunks = [];
     let total = 0;
     if (method !== 'HEAD') {
@@ -328,14 +440,14 @@ async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimited
             } catch {
               /* поток уже закрыт */
             }
-            return { ok: false, error: 'Ответ больше 32 МБ' };
+            return { ok: false, error: `Ответ больше ${maxRespMb} МБ` };
           }
           chunks.push(Buffer.from(value));
         }
       } else {
         const buffer = Buffer.from(await response.arrayBuffer());
         if (buffer.length > LIMITS.networkResponseBytes) {
-          return { ok: false, error: 'Ответ больше 32 МБ' };
+          return { ok: false, error: `Ответ больше ${maxRespMb} МБ` };
         }
         total = buffer.length;
         chunks.push(buffer);
@@ -397,6 +509,8 @@ async function handleSessionFetch(entry, payload, { hasPermissionFn, rateLimited
 
 module.exports = {
   classifyResource,
+  setActive,
+  setActiveReason,
   attachSession,
   recordCompleted,
   getResources,

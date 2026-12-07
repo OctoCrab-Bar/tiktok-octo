@@ -678,6 +678,12 @@ octo.onDeactivate(async () => {
     expect(toggled).toMatchObject({ ok: true });
 
     const pluginsStateFile = path.join(userData, 'plugins-state.json');
+    const pluginStorageFile = path.join(
+      userData,
+      'plugins',
+      '.storage',
+      'app.octo.deactivate.json',
+    );
     await expect
       .poll(() => {
         if (!fs.existsSync(pluginsStateFile)) return null;
@@ -687,7 +693,15 @@ octo.onDeactivate(async () => {
       })
       .toMatchObject({
         enabled: false,
-        storage: { activeSeen: true, deactivated: true },
+      });
+    await expect
+      .poll(() => {
+        if (!fs.existsSync(pluginStorageFile)) return null;
+        return JSON.parse(fs.readFileSync(pluginStorageFile, 'utf8'));
+      })
+      .toMatchObject({
+        activeSeen: true,
+        deactivated: true,
       });
   } finally {
     if (app) await app.close();

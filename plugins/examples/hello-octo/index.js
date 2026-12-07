@@ -14,7 +14,6 @@ let styleInjected = false;
 
 async function injectStyle() {
   if (styleInjected) return;
-  styleInjected = true;
   await octo.page.setCSS(
     'hello-accent',
     `
@@ -23,6 +22,7 @@ async function injectStyle() {
     }
   `,
   );
+  styleInjected = true;
 }
 
 async function syncAccent() {
@@ -69,11 +69,12 @@ octo.onActivate(async () => {
 octo.onSettingsChange(async (values) => {
   greeting = typeof values.greeting === 'string' && values.greeting ? values.greeting : greeting;
   accent = values.accent !== false;
-  await syncAccent();
+  await syncAccent().catch((error) => octo.log('accent:', error.message));
 });
 
 octo.onPageReady(async ({ url }) => {
   try {
+    await injectStyle().catch((error) => octo.log('style:', error.message));
     await octo.page.run(
       `document.documentElement.setAttribute('data-octo-hello', '1'); return true;`,
     );

@@ -14,7 +14,7 @@ const { ipcRenderer, webFrame, webUtils } = require('electron');
  * ссылаться ни на что снаружи — только на переданный config.
  */
 function installRegion(config) {
-  const { locale, timezone, country } = config;
+  const { locale, timezone } = config;
 
   try {
     const languages = [locale, locale.split('-')[0], 'en-US', 'en'].filter(
@@ -82,7 +82,7 @@ function installRegion(config) {
         timeZoneName: 'long',
       });
 
-      const zonedParts = (date) => {
+      const zonedParts = (date, includeTzName = false) => {
         const time = date.getTime();
         if (Number.isNaN(time)) return null;
         const map = {};
@@ -100,10 +100,12 @@ function installRegion(config) {
         const wholeSeconds = Math.floor(time / 1000) * 1000;
         const offsetMin = Math.round((asUTC - wholeSeconds) / 60000);
         let tzName = '';
-        for (const part of tzNameFormatter.formatToParts(date)) {
-          if (part.type === 'timeZoneName') {
-            tzName = part.value;
-            break;
+        if (includeTzName) {
+          for (const part of tzNameFormatter.formatToParts(date)) {
+            if (part.type === 'timeZoneName') {
+              tzName = part.value;
+              break;
+            }
           }
         }
         return { map, offsetMin, tzName };
@@ -118,22 +120,22 @@ function installRegion(config) {
       };
 
       Date.prototype.getTimezoneOffset = function () {
-        const info = zonedParts(this);
+        const info = zonedParts(this, false);
         return info ? -info.offsetMin : NaN;
       };
       Date.prototype.toDateString = function () {
-        const info = zonedParts(this);
+        const info = zonedParts(this, false);
         if (!info) return 'Invalid Date';
         return `${info.map.weekday} ${info.map.month} ${info.map.day} ${info.map.year}`;
       };
       Date.prototype.toTimeString = function () {
-        const info = zonedParts(this);
+        const info = zonedParts(this, true);
         if (!info) return 'Invalid Date';
         const suffix = info.tzName ? ` (${info.tzName})` : '';
         return `${info.map.hour}:${info.map.minute}:${info.map.second} ${formatOffset(info.offsetMin)}${suffix}`;
       };
       Date.prototype.toString = function () {
-        const info = zonedParts(this);
+        const info = zonedParts(this, true);
         if (!info) return 'Invalid Date';
         const suffix = info.tzName ? ` (${info.tzName})` : '';
         return `${info.map.weekday} ${info.map.month} ${info.map.day} ${info.map.year} ${info.map.hour}:${info.map.minute}:${info.map.second} ${formatOffset(info.offsetMin)}${suffix}`;
@@ -176,108 +178,6 @@ function installRegion(config) {
     }
   }
 
-  // TikTok кладёт страну из Geo-IP в __UNIVERSAL_DATA_FOR_REHYDRATION__ и затем
-  // передаёт её в /api/recommend/item_list и /api/explore/item_list до подписи
-  // запроса. Подменяем webapp.app-context до гидрации, чтобы лента и поиск
-  // подстраивались под выбранную страну, не ломая подписи веб-клиента.
-  if (country) {
-    const patchRehydration = (data) => {
-      if (!data || typeof data !== 'object') return data;
-      const scope = data.__DEFAULT_SCOPE__;
-      if (!scope || typeof scope !== 'object') return data;
-      const appCtx = scope['webapp.app-context'];
-      if (appCtx && typeof appCtx === 'object') {
-        appCtx.region = country;
-        if ('priorityRegion' in appCtx) appCtx.priorityRegion = country;
-        if ('priority_region' in appCtx) appCtx.priority_region = country;
-      }
-      return data;
-    };
-
-    const origParse = JSON.parse;
-    try {
-      JSON.parse = function (text, reviver) {
-        const parsed = origParse.call(this, text, reviver);
-        if (
-          typeof text === 'string' &&
-          text.length > 100 &&
-          text.indexOf('"webapp.app-context"') !== -1
-        ) {
-          patchRehydration(parsed);
-        }
-        return parsed;
-      };
-    } catch {
-      /* JSON заморожен */
-    }
-
-    try {
-      let stored = patchRehydration(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
-      Object.defineProperty(window, '__UNIVERSAL_DATA_FOR_REHYDRATION__', {
-        configurable: true,
-        enumerable: true,
-        get: () => stored,
-        set: (next) => {
-          stored = patchRehydration(next);
-        },
-      });
-    } catch {
-      /* свойство уже зафиксировано */
-    }
-
-    try {
-      const patchScriptNode = (node) => {
-        if (!node || node.id !== '__UNIVERSAL_DATA_FOR_REHYDRATION__') return false;
-        const raw = node.textContent;
-        if (!raw || raw.indexOf('"webapp.app-context"') === -1) return false;
-        try {
-          const parsed = origParse(raw);
-          patchRehydration(parsed);
-          node.textContent = JSON.stringify(parsed);
-          return true;
-        } catch {
-          return false;
-        }
-      };
-
-      const existing = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
-      if (!patchScriptNode(existing) && typeof MutationObserver === 'function') {
-        const observer = new MutationObserver((mutations) => {
-          for (const mutation of mutations) {
-            for (const added of mutation.addedNodes) {
-              if (!added || added.nodeType !== 1) continue;
-              if (patchScriptNode(added)) {
-                observer.disconnect();
-                return;
-              }
-              if (typeof added.querySelector === 'function') {
-                const inner = added.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
-                if (patchScriptNode(inner)) {
-                  observer.disconnect();
-                  return;
-                }
-              }
-            }
-          }
-        });
-        observer.observe(document.documentElement || document, {
-          childList: true,
-          subtree: true,
-        });
-        document.addEventListener(
-          'DOMContentLoaded',
-          () => {
-            patchScriptNode(document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__'));
-            observer.disconnect();
-          },
-          { once: true },
-        );
-      }
-    } catch {
-      /* DOM недоступен */
-    }
-  }
-
   try {
     const applyLang = () => {
       document.documentElement.lang = locale;
@@ -286,6 +186,150 @@ function installRegion(config) {
     else document.addEventListener('DOMContentLoaded', applyLang, { once: true });
   } catch {
     /* документ ещё не готов */
+  }
+}
+
+/**
+ * Патчит __UNIVERSAL_DATA_FOR_REHYDRATION__ до гидрации сайта:
+ * - если выбрана страна, подменяет region/priorityRegion/priority_region;
+ * - включает клиентский флаг web_dm_sticker_msg_display = "v2", чтобы
+ *   превью стикеров в DM отображались вместо заглушки «не поддерживается».
+ */
+function installUniversalDataPatch(country) {
+  if (window.__octoUniversalPatched) return;
+  window.__octoUniversalPatched = true;
+
+  const patchRehydration = (data) => {
+    if (!data || typeof data !== 'object') return data;
+    const scope = data.__DEFAULT_SCOPE__;
+    if (!scope || typeof scope !== 'object') return data;
+    const appCtx = scope['webapp.app-context'];
+    if (appCtx && typeof appCtx === 'object') {
+      if (country) {
+        appCtx.region = country;
+        if ('priorityRegion' in appCtx) appCtx.priorityRegion = country;
+        if ('priority_region' in appCtx) appCtx.priority_region = country;
+      }
+      if (appCtx.abTestVersion && typeof appCtx.abTestVersion === 'object') {
+        const ab = appCtx.abTestVersion;
+        const params =
+          ab.parameters && typeof ab.parameters === 'object' ? ab.parameters : (ab.parameters = {});
+        const prev = params.web_dm_sticker_msg_display;
+        params.web_dm_sticker_msg_display = Object.assign(
+          {},
+          prev && typeof prev === 'object' ? prev : {},
+          { vid: 'v2' },
+        );
+      }
+    }
+    return data;
+  };
+
+  const origParse = JSON.parse;
+  let parseRestored = false;
+  const restoreParse = () => {
+    if (parseRestored) return;
+    parseRestored = true;
+    try {
+      if (JSON.parse !== origParse) JSON.parse = origParse;
+    } catch {
+      /* JSON заморожен */
+    }
+  };
+  try {
+    JSON.parse = function (text, reviver) {
+      const parsed = origParse.call(this, text, reviver);
+      if (
+        typeof text === 'string' &&
+        text.length > 100 &&
+        text.indexOf('"webapp.app-context"') !== -1
+      ) {
+        patchRehydration(parsed);
+        restoreParse();
+      }
+      return parsed;
+    };
+  } catch {
+    /* JSON заморожен */
+  }
+  try {
+    const scheduleRestore = () => {
+      const t = setTimeout(restoreParse, 5000);
+      if (typeof t.unref === 'function') t.unref();
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', scheduleRestore, { once: true });
+    } else {
+      scheduleRestore();
+    }
+  } catch {
+    /* документ недоступен */
+  }
+
+  try {
+    let stored = patchRehydration(window.__UNIVERSAL_DATA_FOR_REHYDRATION__);
+    Object.defineProperty(window, '__UNIVERSAL_DATA_FOR_REHYDRATION__', {
+      configurable: true,
+      enumerable: true,
+      get: () => stored,
+      set: (next) => {
+        stored = patchRehydration(next);
+      },
+    });
+  } catch {
+    /* свойство уже зафиксировано */
+  }
+
+  try {
+    const patchScriptNode = (node) => {
+      if (!node || node.id !== '__UNIVERSAL_DATA_FOR_REHYDRATION__') return false;
+      const raw = node.textContent;
+      if (!raw || raw.indexOf('"webapp.app-context"') === -1) return false;
+      try {
+        const parsed = origParse(raw);
+        patchRehydration(parsed);
+        node.textContent = JSON.stringify(parsed);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const existing = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+    if (!patchScriptNode(existing) && typeof MutationObserver === 'function') {
+      const observer = new MutationObserver((mutations) => {
+        for (const mutation of mutations) {
+          for (const added of mutation.addedNodes) {
+            if (!added || added.nodeType !== 1) continue;
+            if (patchScriptNode(added)) {
+              observer.disconnect();
+              return;
+            }
+            if (typeof added.querySelector === 'function') {
+              const inner = added.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
+              if (patchScriptNode(inner)) {
+                observer.disconnect();
+                return;
+              }
+            }
+          }
+        }
+      });
+      observer.observe(document.documentElement || document, {
+        childList: true,
+        subtree: true,
+      });
+      document.addEventListener(
+        'DOMContentLoaded',
+        () => {
+          patchScriptNode(document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__'));
+          observer.disconnect();
+        },
+        { once: true },
+      );
+    }
+  } catch {
+    /* DOM недоступен */
   }
 }
 
@@ -341,7 +385,7 @@ function installChatLinks() {
           const candidate = target.closest('a, button, [role="button"], [role="link"], [data-e2e]');
           if (!candidate || candidate.matches('[data-e2e="message-button"]')) return null;
           if (!candidate.closest(CHAT_LINK_NAV_CONTAINER)) return null;
-          const text = (candidate.innerText || '').trim().toLowerCase();
+          const text = (candidate.textContent || '').trim().toLowerCase();
           const aria = (
             candidate.getAttribute('aria-label') ||
             candidate.getAttribute('title') ||
@@ -359,13 +403,28 @@ function installChatLinks() {
     return href;
   };
 
+  let cachedTarget = null;
+  let cachedHref = null;
+  let cachedAt = 0;
+  const cachedHrefOf = (target) => {
+    const now = Date.now();
+    if (target === cachedTarget && now - cachedAt < 80) {
+      return cachedHref;
+    }
+    const href = hrefOf(target);
+    cachedTarget = target;
+    cachedHref = href;
+    cachedAt = now;
+    return href;
+  };
+
   const onPage = () => isChatPath(window.location.pathname, window.location.hostname);
   let pending = null;
   const onPress = (event) => {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
-    if (onPage() || !hrefOf(event.target)) return;
+    if (onPage() || !cachedHrefOf(event.target)) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
   };
@@ -374,7 +433,7 @@ function installChatLinks() {
       return;
     }
     if (onPage()) return;
-    const href = hrefOf(event.target);
+    const href = cachedHrefOf(event.target);
     if (!href) return;
     event.preventDefault();
     event.stopPropagation();
@@ -580,23 +639,32 @@ function installFullscreenNav() {
   );
 
   let lastWheel = 0;
-  window.addEventListener(
-    'wheel',
-    (event) => {
-      if (!document.fullscreenElement || !event.isTrusted || event.defaultPrevented) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
-      if (Math.abs(event.deltaY) < 15 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
-      if (hasScrollableParent(event.target, document.fullscreenElement)) return;
+  let wheelBound = false;
+  const onFullscreenWheel = (event) => {
+    if (!document.fullscreenElement || !event.isTrusted || event.defaultPrevented) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (Math.abs(event.deltaY) < 15 || Math.abs(event.deltaY) < Math.abs(event.deltaX)) return;
+    if (hasScrollableParent(event.target, document.fullscreenElement)) return;
 
-      event.preventDefault();
-      event.stopPropagation();
-      const now = Date.now();
-      if (now - lastWheel < 450) return;
-      lastWheel = now;
-      ipcRenderer.send('octo:fullscreen-nav', event.deltaY > 0 ? 'next' : 'prev');
-    },
-    { capture: true, passive: false },
-  );
+    event.preventDefault();
+    event.stopPropagation();
+    const now = Date.now();
+    if (now - lastWheel < 450) return;
+    lastWheel = now;
+    ipcRenderer.send('octo:fullscreen-nav', event.deltaY > 0 ? 'next' : 'prev');
+  };
+  const syncWheelListener = () => {
+    const active = Boolean(document.fullscreenElement);
+    if (active && !wheelBound) {
+      wheelBound = true;
+      window.addEventListener('wheel', onFullscreenWheel, { capture: true, passive: false });
+    } else if (!active && wheelBound) {
+      wheelBound = false;
+      window.removeEventListener('wheel', onFullscreenWheel, { capture: true });
+    }
+  };
+  document.addEventListener('fullscreenchange', syncWheelListener, true);
+  syncWheelListener();
 
   window.addEventListener(
     'click',
@@ -738,6 +806,16 @@ const isAuthPage =
     window.location?.pathname || '',
   );
 
+let chatBridgeInfo = { token: '', e2e: false };
+try {
+  const res = ipcRenderer.sendSync('octo:chat-bridge-token');
+  if (res && typeof res === 'object') chatBridgeInfo = res;
+} catch {
+  /* мост чата ещё не готов */
+}
+
+const isE2eLocal = Boolean(chatBridgeInfo.e2e) && (host === '127.0.0.1' || host === 'localhost');
+
 if (isTikTok) {
   webFrame.executeJavaScript(`(${installUserAgentData.toString()})()`).catch(() => {
     /* страница уже ушла — Client Hints не нужны */
@@ -749,6 +827,29 @@ if (config && config.locale && isTikTok && !isAuthPage) {
   webFrame.executeJavaScript(script).catch(() => {
     /* страница уже ушла — патчи не нужны */
   });
+}
+
+if ((isTikTok || isE2eLocal) && !isAuthPage) {
+  const patchScript = `(${installUniversalDataPatch.toString()})(${JSON.stringify(
+    config?.country || '',
+  )})`;
+  webFrame.executeJavaScript(patchScript).catch(() => {
+    /* страница уже ушла — патч гидрации не нужен */
+  });
+
+  // Мост чата в изолированном мире preload: приём read-only обновлений огоньков по токену сессии.
+  window.addEventListener(
+    '__octo_streak',
+    (event) => {
+      const detail = event && event.detail;
+      if (!detail || detail.octoStreak !== true) return;
+      if (!chatBridgeInfo.token || detail.token !== chatBridgeInfo.token) return;
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+      ipcRenderer.send('octo:streak-update', detail.payload);
+    },
+    { capture: true },
+  );
 }
 
 // Изолированные миры скриптов плагинов (octo.page.run) получают свою строгую
@@ -827,3 +928,76 @@ ipcRenderer.on('octo:plugin-world', (_event, info) => {
   }
   ipcRenderer.send('octo:plugin-world-ready', info?.token, ok);
 });
+
+let chatSlashToken = '';
+try {
+  chatSlashToken = String(ipcRenderer.sendSync('octo:slash-token') || '');
+} catch {
+  chatSlashToken = '';
+}
+
+window.addEventListener(
+  '__octo_slash_run',
+  (event) => {
+    const detail = event && event.detail;
+    if (!chatSlashToken || !detail || detail.token !== chatSlashToken) return;
+    event.stopImmediatePropagation();
+    event.stopPropagation();
+    ipcRenderer
+      .invoke('octo:plugin-chat-slash', {
+        token: detail.token,
+        pluginId: detail.pluginId,
+        commandId: detail.commandId,
+        command: detail.command,
+        args: detail.args,
+        text: detail.text,
+      })
+      .then(
+        (res) => {
+          window.dispatchEvent(
+            new window.CustomEvent('__octo_slash_res', {
+              detail: {
+                token: chatSlashToken,
+                callId: detail.callId,
+                ...(res && typeof res === 'object' ? res : { ok: false }),
+              },
+            }),
+          );
+        },
+        () => {
+          window.dispatchEvent(
+            new window.CustomEvent('__octo_slash_res', {
+              detail: {
+                token: chatSlashToken,
+                callId: detail.callId,
+                ok: false,
+              },
+            }),
+          );
+        },
+      );
+  },
+  { capture: true },
+);
+
+let customChatBridgeToken = '';
+try {
+  customChatBridgeToken = String(ipcRenderer.sendSync('octo:custom-chat-bridge-token') || '');
+} catch {
+  customChatBridgeToken = '';
+}
+
+window.addEventListener(
+  '__octo_custom_chat_bridge',
+  (event) => {
+    const detail = event && event.detail;
+    if (!customChatBridgeToken || !detail || detail.token !== customChatBridgeToken) return;
+    event.stopImmediatePropagation();
+    event.stopPropagation();
+    ipcRenderer.send('octo:custom-chat-bridge-snapshot', {
+      token: detail.token,
+      payload: detail.payload,
+    });
+  },
+  { capture: true },
+);

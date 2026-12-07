@@ -1,8 +1,11 @@
 'use strict';
 
 const { app, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
 const {
   ctx,
+  activeContents,
   layoutSoon,
   pushState,
   setUiScale,
@@ -16,11 +19,11 @@ const {
   sendToWindow,
 } = require('./app-context');
 const { writeState } = require('./store');
-const { HOME_URL, PARTITION, isTikTokUrl, isTikTokAuthUrl } = require('./shared');
+const { HOME_URL, PARTITION, TITLEBAR_H, isTikTokUrl, isTikTokAuthUrl } = require('./shared');
 const { openExternal } = require('./links');
 const { refreshTrayMenu } = require('./tray');
 const { showAbout } = require('./about');
-const { checkNow } = require('./updates');
+const { checkNow, setUpdateChannel } = require('./updates');
 const cosmetics = require('./cosmetics');
 const downloads = require('./downloads');
 const sleepTimer = require('./sleep-timer');
@@ -41,9 +44,11 @@ const dialogs = require('./dialogs');
 const uiFont = require('./ui-font');
 const uiCustom = require('./ui-custom');
 const stickers = require('./stickers');
+const streaks = require('./streaks');
 const i18n = require('./i18n');
 const autoTheme = require('./auto-theme');
 const chat = require('./chat');
+const tabs = require('./tabs');
 const keymap = require('./keymap');
 const feedKeys = require('./feed-keys');
 const attention = require('./attention');
@@ -60,6 +65,7 @@ const archive = require('./archive');
 const settingsTransfer = require('./settings-transfer');
 const privacy = require('./privacy');
 const resilience = require('./resilience');
+const webCache = require('./web-cache');
 const filters = require('./filters');
 const gif = require('./gif');
 const customCode = require('./custom-code');
@@ -68,13 +74,14 @@ const profiles = require('./profiles');
 const history = require('./history');
 const creatorNotes = require('./creator-notes');
 const profileRoute = require('./profile-route');
+const aiAgent = require('./ai-agent');
 const { showMessageBox } = require('./dialogs');
 const logger = require('./logger');
 // Ступени масштаба как в браузерах.
 const ZOOM_STEPS = [0.5, 0.67, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 function viewContents() {
-  return ctx.view?.webContents ?? null;
+  return activeContents() || ctx.view?.webContents || null;
 }
 
 function zoomBy(direction) {
@@ -97,14 +104,24 @@ function zoomBy(direction) {
   applyZoom(ZOOM_STEPS[next]);
 }
 
-function applyZoom(factor) {
+function applyZoom(factor, options = {}) {
   const wc = viewContents();
   if (!wc) return;
-  const clamped = Math.min(3, Math.max(0.5, factor));
-  wc.setZoomFactor(clamped);
+  const rounded = Math.round(Number(factor) * 100) / 100;
+  if (!Number.isFinite(rounded)) return;
+  const clamped = Math.min(3, Math.max(0.5, rounded));
+  if (ctx.view?.webContents && !ctx.view.webContents.isDestroyed()) {
+    ctx.view.webContents.setZoomFactor(clamped);
+  }
+  for (const tabWc of tabs.allWebContents()) {
+    tabWc.setZoomFactor(clamped);
+  }
   writeState({ zoomFactor: clamped });
+  logger.debug('view', 'zoom changed', { zoomFactor: clamped });
   pushState();
-  toast(`Масштаб: ${Math.round(clamped * 100)}%`);
+  if (!options.silent) {
+    toast(`Масштаб видео: ${Math.round(clamped * 100)} %`);
+  }
 }
 
 async function togglePlayback() {
@@ -113,6 +130,9 @@ async function togglePlayback() {
   try {
     await wc.executeJavaScript(
       `(() => {
+         if (window.__octoMedia && typeof window.__octoMedia.toggle === 'function') {
+           return window.__octoMedia.toggle({ syncUi: true });
+         }
          const videos = [...document.querySelectorAll('video')];
          const playing = videos.find((video) => !video.paused);
          if (playing) {
@@ -137,7 +157,13 @@ async function pausePlayback() {
   if (!wc) return;
   try {
     await wc.executeJavaScript(
-      `document.querySelectorAll('video').forEach((video) => { try { video.pause(); } catch {} });`,
+      `(() => {
+         if (window.__octoMedia && typeof window.__octoMedia.pause === 'function') {
+           return window.__octoMedia.pause({ syncUi: true, allowSurfaceClick: false, includeAudio: false });
+         }
+         document.querySelectorAll('video').forEach((video) => { try { video.pause(); } catch {} });
+         return 'paused';
+       })()`,
       true,
     );
     pushState();
@@ -521,6 +547,7 @@ function handleCommand(command, payload) {
     logger.info('cmd', String(command || ''), logger.sanitizeCommandPayload(command, payload));
   }
   const wc = ctx.view.webContents;
+  const activeWc = activeContents() || wc;
 
   switch (command) {
     case 'back':
@@ -530,16 +557,17 @@ function handleCommand(command, payload) {
       stepHistory(1);
       break;
     case 'reload':
-      if (wc.isLoading()) wc.stop();
-      else if (profileRoute.isProfilePageUrl(wc.getURL())) reloadFreshProfile(wc);
-      else wc.reload();
+      if (activeWc.isLoading()) activeWc.stop();
+      else if (profileRoute.isProfilePageUrl(activeWc.getURL())) reloadFreshProfile(activeWc);
+      else activeWc.reload();
       break;
     case 'hardReload':
-      wc.reloadIgnoringCache();
+      activeWc.reloadIgnoringCache();
       break;
     case 'home':
       find.close({ focusView: false });
-      wc.loadURL(HOME_URL);
+      if (tabs.isTabActive()) tabs.activate('feed');
+      else wc.loadURL(HOME_URL);
       break;
     case 'minimize':
       ctx.win.minimize();
@@ -595,6 +623,7 @@ function handleCommand(command, payload) {
     case 'mute': {
       const next = !wc.isAudioMuted();
       wc.setAudioMuted(next);
+      for (const tabWc of tabs.allWebContents()) tabWc.setAudioMuted(next);
       require('./document-pip').setMuted(next);
       // Пользователь сам распорядился звуком под мастером — на закрытии не
       // возвращаем прежнее состояние.
@@ -613,7 +642,10 @@ function handleCommand(command, payload) {
       break;
     }
     case 'uiScale': {
-      const scale = setUiScale(payload);
+      const raw = Number(payload);
+      if (!Number.isFinite(raw)) break;
+      const factor = raw > 3 ? raw / 100 : raw;
+      const scale = setUiScale(factor);
       writeState({ uiScale: scale });
       toast(`Масштаб интерфейса: ${Math.round(scale * 100)} %`);
       break;
@@ -630,7 +662,9 @@ function handleCommand(command, payload) {
       } else if (next.preset === 'system') {
         toast('Шрифт интерфейса: системный');
       } else if (next.preset === 'google-sans-medium') {
-        toast('Шрифт интерфейса: Google Sans Medium');
+        toast('Шрифт интерфейса: Google Sans');
+      } else if (next.preset === 'onest') {
+        toast('Шрифт интерфейса: Onest');
       }
       break;
     }
@@ -674,14 +708,39 @@ function handleCommand(command, payload) {
     case 'zoomReset':
       applyZoom(1);
       break;
+    case 'zoomSet': {
+      const raw = Number(payload);
+      if (!Number.isFinite(raw)) break;
+      const factor = raw > 3 ? raw / 100 : raw;
+      applyZoom(factor, { silent: true });
+      break;
+    }
     case 'devtools':
       // DevTools и webContents.debugger не могут работать одновременно.
       // Снимаем auto dark mode; после закрытия окна view.js включит его снова.
-      autoTheme.suspend(wc).finally(() => wc.toggleDevTools());
+      autoTheme.suspend(activeWc).finally(() => activeWc.toggleDevTools());
       break;
     case 'fullscreen':
       if (!ctx.pipActive) ctx.win.setFullScreen(!ctx.win.isFullScreen());
       break;
+    case 'topbarToggle': {
+      if (ctx.pipActive || ctx.barOnly || ctx.ambient || ctx.htmlFullscreen) break;
+      const next = typeof payload === 'boolean' ? payload : !ctx.topbarHidden;
+      if (next === ctx.topbarHidden) break;
+      ctx.topbarHidden = next;
+      logger.info('ui', 'topbar toggle', { hidden: next });
+      writeState({ topbarHidden: next });
+      if (!ctx.find?.open && (!ctx.popover || ctx.popover === 'plugins')) {
+        ctx.chromeHeightCss = next ? 0 : TITLEBAR_H;
+        ctx.chromeHeight = next ? 0 : Math.round(TITLEBAR_H * (ctx.uiScale || 1));
+      }
+      layoutSoon();
+      pushState();
+      require('./menu').buildAppMenu();
+      refreshTrayMenu();
+      toast(next ? 'Верхняя полоса скрыта' : 'Верхняя полоса показана');
+      break;
+    }
     case 'find':
       if (!ctx.pipActive && !ctx.barOnly) find.open();
       break;
@@ -722,6 +781,9 @@ function handleCommand(command, payload) {
       break;
     case 'chatDock':
       chat.toggleDock();
+      break;
+    case 'chatCustomUi':
+      chat.toggleCustomUi();
       break;
     case 'chatFiles':
       if (Array.isArray(payload)) chat.sendFiles(payload);
@@ -818,13 +880,26 @@ function handleCommand(command, payload) {
       player.refreshDevices();
       break;
     case 'openUrl': {
-      if (typeof payload !== 'string') break;
-      const target = payload.trim().startsWith('/')
-        ? `https://www.tiktok.com${payload.trim()}`
-        : payload.trim();
+      const rawUrl =
+        typeof payload === 'string'
+          ? payload
+          : payload && typeof payload.url === 'string'
+            ? payload.url
+            : '';
+      const inTab = Boolean(payload && typeof payload === 'object' && payload.inTab);
+      const trimmed = rawUrl.trim();
+      if (!trimmed) break;
+      const target = trimmed.startsWith('/') ? `https://www.tiktok.com${trimmed}` : trimmed;
       if (isTikTokUrl(target)) {
         find.close({ focusView: false });
-        wc.loadURL(target);
+        if (inTab) {
+          tabs.open(target, {
+            title: typeof payload?.title === 'string' ? payload.title : '',
+            background: Boolean(payload?.background),
+          });
+        } else {
+          activeWc.loadURL(target);
+        }
       } else {
         openExternal(target);
       }
@@ -836,9 +911,16 @@ function handleCommand(command, payload) {
       layoutSoon();
       break;
     case 'sideNav': {
-      const key = typeof payload === 'string' ? payload : '';
+      const key =
+        typeof payload === 'string'
+          ? payload
+          : payload && typeof payload.key === 'string'
+            ? payload.key
+            : '';
+      const inTab = Boolean(payload && typeof payload === 'object' && payload.inTab);
       if (key === 'messages') {
         find.close({ focusView: false });
+        if (tabs.isTabActive()) tabs.activate('feed', { focus: false });
         if (ctx.panelOpen) {
           setPanelOpen(false);
           player.watchPanel(false);
@@ -858,11 +940,43 @@ function handleCommand(command, payload) {
         refreshTrayMenu();
         break;
       }
+      if (inTab) {
+        find.close({ focusView: false });
+        if (ctx.panelOpen) {
+          setPanelOpen(false);
+          player.watchPanel(false);
+        }
+        if (ctx.pluginsOpen) setPluginsOpen(false);
+        if (key === 'profile') {
+          const known = profileRoute.getKnownProfilePath(profiles.activePartition() || PARTITION);
+          if (known) {
+            tabs.open(`https://www.tiktok.com${known}`, { title: known.slice(1) });
+            break;
+          }
+        } else if (SIDE_NAV_FALLBACKS[key]) {
+          tabs.open(SIDE_NAV_FALLBACKS[key]);
+          break;
+        }
+      }
+      if (tabs.isTabActive()) {
+        if (key === 'foryou' && tabs.isFeedUrl(wc.getURL())) {
+          tabs.activate('feed');
+          break;
+        }
+        tabs.activate('feed', { focus: false });
+      }
       openSideNavRoute(wc, key);
       break;
     }
     case 'sideNavSearch': {
-      const query = typeof payload === 'string' ? payload.trim() : '';
+      const rawQuery =
+        typeof payload === 'string'
+          ? payload
+          : payload && typeof payload.query === 'string'
+            ? payload.query
+            : '';
+      const inTab = Boolean(payload && typeof payload === 'object' && payload.inTab);
+      const query = rawQuery.trim();
       if (!query) break;
       find.close({ focusView: false });
       if (ctx.panelOpen) {
@@ -870,12 +984,18 @@ function handleCommand(command, payload) {
         player.watchPanel(false);
       }
       if (ctx.pluginsOpen) setPluginsOpen(false);
-      wc.loadURL(`https://www.tiktok.com/search?q=${encodeURIComponent(query)}`).catch(() => {});
+      const searchUrl = `https://www.tiktok.com/search?q=${encodeURIComponent(query)}`;
+      if (inTab) {
+        tabs.open(searchUrl, { title: `Поиск: ${query.slice(0, 40)}` });
+        break;
+      }
+      if (tabs.isTabActive()) tabs.activate('feed', { focus: false });
+      wc.loadURL(searchUrl).catch(() => {});
       wc.focus();
       break;
     }
     case 'openInBrowser': {
-      const url = wc.getURL();
+      const url = activeWc.getURL();
       if (isTikTokUrl(url)) {
         openExternal(url);
         toast('Открываю в браузере');
@@ -950,6 +1070,14 @@ function handleCommand(command, payload) {
         library.setNote(payload.id, typeof payload.note === 'string' ? payload.note : '');
       }
       break;
+    case 'libraryTags':
+      if (payload && typeof payload.id === 'string') {
+        library.setTags(payload.id, payload.tags);
+      }
+      break;
+    case 'libraryOpenOffline':
+      if (typeof payload === 'string') require('./offline-player').openBookmark(payload);
+      break;
     case 'libraryQueue':
       if (typeof payload === 'string') library.toggleQueue(payload);
       break;
@@ -958,6 +1086,9 @@ function handleCommand(command, payload) {
       break;
     case 'libraryOpen':
       if (typeof payload === 'string') library.openItem(payload);
+      else if (payload && typeof payload.id === 'string') {
+        library.openItem(payload.id, { inTab: payload.inTab === true });
+      }
       break;
     case 'libraryNext':
       library.openNext();
@@ -991,6 +1122,9 @@ function handleCommand(command, payload) {
       break;
     case 'archiveExport':
       archive.exportArchive();
+      break;
+    case 'archiveImport':
+      archive.importArchive(payload || {});
       break;
     case 'settingsExport':
       settingsTransfer.exportSettings();
@@ -1039,6 +1173,15 @@ function handleCommand(command, payload) {
       break;
     case 'ecoOnBattery':
       resilience.setEcoOnBattery(ctx.ecoOnBattery === false);
+      break;
+    case 'lowSpecMode':
+      resilience.setLowSpecMode(!ctx.lowSpecMode);
+      break;
+    case 'webCache':
+      webCache.setEnabled(ctx.webCache === false);
+      break;
+    case 'webCacheClear':
+      privacy.remove('webcache');
       break;
     case 'safeModeExit':
       resilience.exitSafeMode(payload || {});
@@ -1214,6 +1357,18 @@ function handleCommand(command, payload) {
       break;
     case 'dpiToggle':
       region.setDpiBypass(!ctx.dpi.enabled);
+      break;
+    case 'malwDnsToggle':
+      region.setMalwDns(!ctx.dpi.malwDns);
+      break;
+    case 'dnsPreset':
+      if (typeof payload === 'string') region.setDnsPreset(payload);
+      break;
+    case 'dnsCustomApply':
+      region.setDnsCustomUrl(typeof payload === 'string' ? payload : '');
+      break;
+    case 'dnsCustomClear':
+      region.setDnsCustomUrl('');
       break;
     case 'regionCheckIp':
       region.checkIp();
@@ -1519,6 +1674,186 @@ function handleCommand(command, payload) {
         });
       break;
     }
+    case 'uiCustomReplace': {
+      const rawMap = payload && typeof payload === 'object' ? payload : {};
+      const next = uiCustom.normalizeUiCustom(rawMap);
+      logger.info('ui-custom', 'replace', { count: Object.keys(next).length });
+      ctx.uiCustom = next;
+      writeState({ uiCustom: next });
+      uiCustom.broadcastUiCustom(next);
+      if (ctx.win && !ctx.win.isDestroyed()) {
+        ctx.win.setTitle(next.brand?.label || 'TikTok Octo');
+      }
+      break;
+    }
+    case 'topbarButtonsReorder': {
+      const ids = payload && Array.isArray(payload.ids) ? payload.ids : [];
+      if (!ids.length) break;
+      const nextList = uiCustom.reorderTopbarButtons(ctx.topbarButtons, ids);
+      logger.info('ui-custom', 'topbar-reorder', { count: nextList.length });
+      ctx.topbarButtons = nextList;
+      writeState({ topbarButtons: nextList });
+      break;
+    }
+    case 'topbarButtonsReplace': {
+      const rawButtons = payload && Array.isArray(payload.buttons) ? payload.buttons : [];
+      const nextList = uiCustom.normalizeTopbarButtons(rawButtons);
+      ctx.topbarButtons = nextList;
+      ctx.pendingTopbarIcon = null;
+      const currentCustom =
+        ctx.uiCustom && typeof ctx.uiCustom === 'object' ? { ...ctx.uiCustom } : {};
+      let customChanged = false;
+      if (payload?.resetBuiltinHidden) {
+        for (const comp of uiCustom.UI_COMPONENTS) {
+          if (comp.group !== 'titlebar' || !currentCustom[comp.id]?.hidden) continue;
+          const copy = { ...currentCustom[comp.id] };
+          delete copy.hidden;
+          const cleaned = uiCustom.normalizeComponentConfig(comp.id, copy);
+          if (cleaned) currentCustom[comp.id] = cleaned;
+          else delete currentCustom[comp.id];
+          customChanged = true;
+        }
+      }
+      if (payload?.uiCustomPatch && typeof payload.uiCustomPatch === 'object') {
+        for (const [compId, patch] of Object.entries(payload.uiCustomPatch)) {
+          if (!patch || typeof patch !== 'object') continue;
+          const merged = { ...(currentCustom[compId] || {}), ...patch };
+          const cleaned = uiCustom.normalizeComponentConfig(compId, merged);
+          if (cleaned) currentCustom[compId] = cleaned;
+          else delete currentCustom[compId];
+          customChanged = true;
+        }
+      }
+      if (customChanged) {
+        ctx.uiCustom = uiCustom.normalizeUiCustom(currentCustom);
+        writeState({ topbarButtons: nextList, uiCustom: ctx.uiCustom });
+        uiCustom.broadcastUiCustom(ctx.uiCustom);
+      } else {
+        writeState({ topbarButtons: nextList });
+      }
+      logger.info('ui-custom', 'topbar-replace', {
+        buttons: nextList.length,
+        customChanged,
+      });
+      toast(
+        typeof payload?.toast === 'string' && payload.toast
+          ? payload.toast
+          : 'Макет верхней полосы обновлён',
+      );
+      break;
+    }
+    case 'uiCustomPackExport': {
+      const pack = uiCustom.buildComponentsPack(ctx.uiCustom, ctx.topbarButtons, app.getVersion());
+      const content = `${JSON.stringify(pack, null, 2)}\n`;
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      const fileName = `tiktok-octo-components-${stamp}.json`;
+      const saveTo = (targetPath) => {
+        try {
+          fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+          fs.writeFileSync(targetPath, content, 'utf8');
+          logger.info('ui-custom', 'pack-export', {
+            components: Object.keys(pack.uiCustom).length,
+            buttons: pack.topbarButtons.length,
+          });
+          toast('Пак компонентов экспортирован');
+        } catch (err) {
+          logger.error('ui-custom', 'pack-export-failed', { err: err?.message });
+          toast(`Не удалось сохранить пак: ${err.message}`);
+        }
+      };
+      if (
+        process.env.OCTO_E2E === '1' &&
+        payload &&
+        typeof payload.filePath === 'string' &&
+        payload.filePath.trim()
+      ) {
+        saveTo(path.resolve(payload.filePath));
+        break;
+      }
+      if (process.env.OCTO_EXPORT_DIR) {
+        saveTo(path.join(process.env.OCTO_EXPORT_DIR, fileName));
+        break;
+      }
+      dialogs
+        .showSaveDialog(ctx.win, {
+          title: 'Экспорт пака компонентов',
+          defaultPath: path.join(app.getPath('downloads'), fileName),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        })
+        .then((res) => {
+          if (!res.canceled && res.filePath) saveTo(res.filePath);
+        });
+      break;
+    }
+    case 'uiCustomPackImport': {
+      const mode = payload?.mode === 'merge' ? 'merge' : 'replace';
+      const applyPackFile = (filePath) => {
+        let rawText = '';
+        try {
+          rawText = fs.readFileSync(path.resolve(filePath), 'utf8');
+        } catch (err) {
+          logger.error('ui-custom', 'pack-import-read-failed', { err: err?.message });
+          toast(`Не удалось прочитать файл: ${err.message}`);
+          return;
+        }
+        const parsed = uiCustom.parseComponentsPack(rawText);
+        if (!parsed.ok) {
+          toast(parsed.error);
+          return;
+        }
+        let nextCustom;
+        let nextButtons;
+        if (mode === 'merge') {
+          nextCustom = uiCustom.normalizeUiCustom({
+            ...(ctx.uiCustom || {}),
+            ...parsed.uiCustom,
+          });
+          const existing = Array.isArray(ctx.topbarButtons) ? ctx.topbarButtons : [];
+          const existingIds = new Set(existing.map((b) => b.id));
+          const extra = parsed.topbarButtons.filter((b) => !existingIds.has(b.id));
+          nextButtons = uiCustom.normalizeTopbarButtons([...existing, ...extra]);
+        } else {
+          nextCustom = parsed.uiCustom;
+          nextButtons = parsed.topbarButtons;
+        }
+        ctx.uiCustom = nextCustom;
+        ctx.topbarButtons = nextButtons;
+        ctx.pendingTopbarIcon = null;
+        writeState({ uiCustom: nextCustom, topbarButtons: nextButtons });
+        uiCustom.broadcastUiCustom(nextCustom);
+        if (ctx.win && !ctx.win.isDestroyed()) {
+          ctx.win.setTitle(nextCustom.brand?.label || 'TikTok Octo');
+        }
+        pushState();
+        logger.info('ui-custom', 'pack-import', {
+          mode,
+          components: Object.keys(nextCustom).length,
+          buttons: nextButtons.length,
+        });
+        toast('Пак компонентов импортирован');
+      };
+      if (
+        process.env.OCTO_E2E === '1' &&
+        payload &&
+        typeof payload.filePath === 'string' &&
+        payload.filePath.trim()
+      ) {
+        applyPackFile(payload.filePath);
+        break;
+      }
+      dialogs
+        .showOpenDialog(ctx.win, {
+          title: 'Импорт пака компонентов',
+          properties: ['openFile'],
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        })
+        .then((res) => {
+          if (!res.canceled && res.filePaths && res.filePaths[0]) {
+            applyPackFile(res.filePaths[0]);
+          }
+        });
+      break;
+    }
     case 'profileSwitch':
       if (typeof payload === 'string') profiles.switchTo(payload);
       break;
@@ -1533,6 +1868,9 @@ function handleCommand(command, payload) {
       break;
     case 'historyOpen':
       if (typeof payload === 'string') history.open(payload);
+      else if (payload && typeof payload.id === 'string') {
+        history.open(payload.id, { inTab: payload.inTab === true });
+      }
       break;
     case 'historyRemove':
       if (typeof payload === 'string') history.remove(payload);
@@ -1548,6 +1886,36 @@ function handleCommand(command, payload) {
       break;
     case 'creatorNoteOpen':
       if (typeof payload === 'string') creatorNotes.openAuthor(payload);
+      else if (payload && typeof payload.author === 'string') {
+        creatorNotes.openAuthor(payload.author, { inTab: payload.inTab === true });
+      }
+      break;
+    case 'tabOpen':
+      if (typeof payload === 'string') tabs.open(payload);
+      else if (payload && typeof payload.url === 'string') tabs.open(payload.url, payload);
+      break;
+    case 'tabSwitch':
+      if (typeof payload === 'string') tabs.activate(payload);
+      break;
+    case 'tabClose':
+      if (typeof payload === 'string') tabs.close(payload);
+      else tabs.closeActive();
+      break;
+    case 'tabCloseAll':
+      tabs.closeAll();
+      break;
+    case 'tabNext':
+      tabs.cycle(1);
+      break;
+    case 'tabPrev':
+      tabs.cycle(-1);
+      break;
+    case 'tabReturnFeed':
+      tabs.activate('feed');
+      break;
+    case 'feedTabsToggle':
+      if (typeof payload === 'boolean') tabs.setAuto(payload);
+      else tabs.toggleAuto();
       break;
     case 'regionResetData':
       region.resetSiteData();
@@ -1557,6 +1925,29 @@ function handleCommand(command, payload) {
       break;
     case 'languagePanel':
       openSettingsCategory('language');
+      break;
+    case 'experimentalPanel':
+      openSettingsCategory('experimental');
+      break;
+    case 'aiAgentToggle':
+      aiAgent.setEnabled(!ctx.aiAgent?.enabled);
+      break;
+    case 'aiAgentDrawer':
+      if (!ctx.aiAgent?.enabled) {
+        openSettingsCategory('experimental');
+        toast('Сначала включите ИИ-агента «Окти» в Экспериментальных');
+        break;
+      }
+      if (!ctx.htmlFullscreen && !ctx.pipActive && !ctx.barOnly) setPopover('agent');
+      break;
+    case 'aiAgentPanel':
+      openSettingsCategory('experimental');
+      break;
+    case 'aiAgentConfirmToggle':
+      aiAgent.updateConfig({ confirmActions: !(ctx.aiAgent?.confirmActions !== false) });
+      break;
+    case 'aiAgentProxyToggle':
+      aiAgent.updateConfig({ useAppProxy: !ctx.aiAgent?.useAppProxy });
       break;
     case 'welcomeFinish':
       welcome.finish(payload);
@@ -1581,6 +1972,18 @@ function handleCommand(command, payload) {
       }
       stickers.addFromDialog();
       break;
+    case 'stickerAddPack':
+      if (!ctx.htmlFullscreen && !ctx.pipActive) {
+        setPopover('stickers', { toggle: false });
+      }
+      stickers.addFromFolder();
+      break;
+    case 'stickerFavorite':
+      if (typeof payload === 'string') stickers.toggleFavorite(payload);
+      break;
+    case 'streakDiagnose':
+      streaks.diagnose();
+      break;
     case 'pluginsActive':
       if (!ctx.htmlFullscreen && !ctx.pipActive && !ctx.barOnly) setPopover('plugins');
       break;
@@ -1595,6 +1998,12 @@ function handleCommand(command, payload) {
       break;
     case 'nativeStickers':
       stickers.openNativePanel();
+      break;
+    case 'stickerDiagnose':
+      stickers.diagnoseNative();
+      break;
+    case 'stickerTestSend':
+      stickers.testSendNative();
       break;
     case 'appimageInstall': {
       if (!appimage.isAvailable()) {
@@ -1614,6 +2023,12 @@ function handleCommand(command, payload) {
     }
     case 'checkUpdates':
       checkNow();
+      break;
+    case 'updateChannel':
+      setUpdateChannel(payload);
+      break;
+    case 'updateChannel':
+      setUpdateChannel(payload);
       break;
     case 'plugins':
       if (!ctx.htmlFullscreen && !ctx.pipActive && !ctx.barOnly) {

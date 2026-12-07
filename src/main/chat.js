@@ -16,6 +16,9 @@ const { readState, writeState } = require('./store');
 const { openExternal } = require('./links');
 const cosmetics = require('./cosmetics');
 const autoTheme = require('./auto-theme');
+const chatEnhancements = require('./chat-enhancements');
+const chatBridge = require('./chat-bridge');
+const chatUi = require('./chat-ui');
 const { evalInPage } = require('./page-eval');
 const logger = require('./logger');
 
@@ -39,6 +42,27 @@ const STUDIO_CHAT_PATH =
   /^\/(?:tiktokstudio|creator-center)\/(?:[^/?#]*\/)*(?:messages|inbox|chat)(?:\/|$)/i;
 const BUSINESS_HOST = /^business\.tiktok\.com$/i;
 const BUSINESS_SUB_CHAT_PATH = /^\/(?:$|messages|inbox|chat|i18n|creator)(?:\/|$)/i;
+const IDLE_DISPOSE_MS = 15 * 60 * 1000;
+
+let idleDisposeTimer = null;
+
+function clearIdleDispose() {
+  if (idleDisposeTimer) {
+    clearTimeout(idleDisposeTimer);
+    idleDisposeTimer = null;
+  }
+}
+
+function scheduleIdleDispose() {
+  clearIdleDispose();
+  idleDisposeTimer = setTimeout(() => {
+    idleDisposeTimer = null;
+    if (!ctx.chatOpen) {
+      close({ focus: false, destroy: true });
+    }
+  }, IDLE_DISPOSE_MS);
+  if (typeof idleDisposeTimer.unref === 'function') idleDisposeTimer.unref();
+}
 
 // Метка в console.log, по которой страница просит открыть панель. Токен
 // защищает от случайных сообщений сайта и вложенных фреймов: подделать его
@@ -90,6 +114,10 @@ function syncPrefs() {
     ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)))
     : CHAT_W;
   ctx.chatDock = saved.chatDock !== false;
+  const defaultCustomUi =
+    process.env.OCTO_E2E === '1' ? process.env.OCTO_CUSTOM_CHAT === '1' : true;
+  ctx.chatCustomUi =
+    saved.chatCustomUi === undefined ? defaultCustomUi : saved.chatCustomUi === true;
 }
 
 function setWidth(value) {
@@ -273,7 +301,7 @@ async function measureNeed(wc) {
  */
 function scheduleFit(view, { immediate = true } = {}) {
   cancelFit();
-  if (manualWidth) return;
+  if (manualWidth || ctx.chatCustomUi !== false) return;
   if (!view || view.webContents.isDestroyed()) return;
   const wc = view.webContents;
   const generation = fitGeneration;
@@ -320,8 +348,47 @@ function toggleDock() {
   writeState({ chatDock: ctx.chatDock });
   layoutSoon();
   pushState();
-  if (ctx.chatOpen) scheduleFit(ctx.chatView);
+  chatBridge.notifyAuxChanged();
+  if (ctx.chatOpen && ctx.chatCustomUi === false) scheduleFit(ctx.chatView);
   toast(ctx.chatDock ? 'Чат поджимает ленту' : 'Чат поверх ленты');
+}
+
+function setCustomUi(enabled) {
+  const next = Boolean(enabled);
+  if (ctx.chatCustomUi === next) return;
+  ctx.chatCustomUi = next;
+  writeState({ chatCustomUi: next });
+  logger.info('chat', 'setCustomUi', { customUi: next });
+  if (ctx.chatOpen) {
+    if (next) {
+      cancelFit();
+      chatUi.ensureView();
+      if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
+        chatBridge.apply(ctx.chatView.webContents);
+        chatBridge.startPolling();
+      }
+      chatUi.pushSnapshot(chatBridge.getSnapshot());
+    } else {
+      chatBridge.stopPolling();
+      scheduleFit(ctx.chatView);
+    }
+  }
+  layoutSoon();
+  pushState();
+  chatBridge.notifyAuxChanged();
+  if (ctx.chatOpen) {
+    try {
+      const focusWc = next ? ctx.customChatView?.webContents : ctx.chatView?.webContents;
+      if (focusWc && !focusWc.isDestroyed()) focusWc.focus();
+    } catch {
+      /* view ещё не готов */
+    }
+  }
+  toast(next ? 'Кастомный интерфейс чата включён' : 'Включён стандартный веб-чат TikTok');
+}
+
+function toggleCustomUi() {
+  setCustomUi(ctx.chatCustomUi === false);
 }
 
 /** Файлы, брошенные на панель чата: отправляем как фото по одному. */
@@ -351,6 +418,177 @@ function isMessagesUrl(rawUrl) {
   } catch {
     return false;
   }
+}
+
+function isLocalE2EUrl(parsed) {
+  if (process.env.OCTO_E2E !== '1' || !parsed) return false;
+  const host = String(parsed.hostname || '').toLowerCase();
+  return (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (host === '127.0.0.1' || host === 'localhost')
+  );
+}
+
+function isBusinessSuiteUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (isLocalE2EUrl(parsed)) {
+      return BUSINESS_CHAT_PATH.test(parsed.pathname);
+    }
+    if (!isTikTokUrl(rawUrl)) return false;
+    return (
+      BUSINESS_CHAT_PATH.test(parsed.pathname) ||
+      (BUSINESS_HOST.test(parsed.hostname) && BUSINESS_SUB_CHAT_PATH.test(parsed.pathname))
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isMessagesSubframeUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (isLocalE2EUrl(parsed)) {
+      return MESSAGES_PATH.test(parsed.pathname);
+    }
+    if (!isTikTokUrl(rawUrl)) return false;
+    return MESSAGES_PATH.test(parsed.pathname);
+  } catch {
+    return false;
+  }
+}
+
+const subframeWatchState = new WeakMap();
+
+const SUBFRAME_HEALTH_SCRIPT = `(() => {
+  const root = document.getElementById('app') || document.getElementById('root') || document.body;
+  const rootChildren = root ? root.children.length : 0;
+  const bodyLen = document.body ? document.body.innerHTML.length : 0;
+  const textLen = document.body ? (document.body.innerText || '').trim().length : 0;
+  const scripts = document.scripts ? document.scripts.length : 0;
+  const hasChatDom = Boolean(
+    document.querySelector(
+      '[data-e2e="dm-new-conversation-list"], [data-e2e="chat-list-item"], [data-e2e="dm-new-message-list"], [class*="ConversationList" i], [class*="SessionList" i], [class*="DivChatMain" i], [class*="IMProvider" i]',
+    ),
+  );
+  const hasLoginOrCaptcha = Boolean(
+    document.querySelector(
+      '#captcha_container, [class*="captcha" i], [data-e2e="login-button"], [data-e2e="top-login-button"]',
+    ) || /^\\/(?:login|signup|passport|auth)/i.test(location.pathname || ''),
+  );
+  return {
+    readyState: document.readyState,
+    scripts,
+    bodyLen,
+    textLen,
+    rootChildren,
+    hasChatDom,
+    hasLoginOrCaptcha,
+  };
+})()`;
+
+const RELOAD_IFRAME_ATTR_SCRIPT = `(() => {
+  const iframes = Array.from(document.querySelectorAll('iframe'));
+  const target = iframes.find((f) => /\\/messages(?:[/?#]|$)/i.test(f.getAttribute('src') || ''));
+  if (!target) return false;
+  const src = target.getAttribute('src') || '';
+  if (!src) return false;
+  target.setAttribute('src', 'about:blank');
+  setTimeout(() => {
+    if (target.isConnected) target.setAttribute('src', src);
+  }, 40);
+  return true;
+})()`;
+
+function resetSubframeWatch(wc) {
+  if (!wc) return;
+  const st = subframeWatchState.get(wc);
+  if (st?.timer) clearTimeout(st.timer);
+  subframeWatchState.delete(wc);
+}
+
+function watchBusinessSubframe(wc, frame, scope = 'chat') {
+  if (!wc || wc.isDestroyed() || !frame || frame.isDestroyed?.() || frame === wc.mainFrame) return;
+  const mainUrl = wc.getURL();
+  const frameUrl = frame.url || '';
+  if (!isBusinessSuiteUrl(mainUrl) || !isMessagesSubframeUrl(frameUrl)) return;
+
+  let st = subframeWatchState.get(wc);
+  if (!st) {
+    st = { timer: null, attempts: 0, fullReloadDone: false };
+    subframeWatchState.set(wc, st);
+  }
+  if (st.timer) {
+    clearTimeout(st.timer);
+    st.timer = null;
+  }
+
+  const delay = process.env.OCTO_E2E === '1' ? 450 : 650;
+  st.timer = setTimeout(async () => {
+    if (!wc || wc.isDestroyed()) {
+      resetSubframeWatch(wc);
+      return;
+    }
+    st.timer = null;
+    if (frame.isDestroyed?.()) return;
+
+    let health = null;
+    try {
+      health = await frame.executeJavaScript(SUBFRAME_HEALTH_SCRIPT, false);
+    } catch {
+      health = null;
+    }
+
+    if (!wc || wc.isDestroyed()) return;
+
+    logger.info(scope, 'business subframe health', {
+      ...(health && typeof health === 'object' ? health : { evalFailed: true }),
+      attempt: st.attempts,
+      frame: logger.sanitizeUrl(frameUrl),
+    });
+
+    const isDead =
+      !health ||
+      (!health.hasChatDom &&
+        !health.hasLoginOrCaptcha &&
+        (health.bodyLen < 400 || (health.rootChildren === 0 && health.textLen === 0)));
+
+    if (!isDead) {
+      st.attempts = 0;
+      if (scope === 'chat') chatBridge.apply(wc);
+      return;
+    }
+
+    if (st.attempts < 1) {
+      st.attempts += 1;
+      logger.warn(scope, 'reloading blank business chat subframe', {
+        attempt: st.attempts,
+        ...(health && typeof health === 'object' ? health : {}),
+      });
+      let reloaded = false;
+      if (!frame.isDestroyed?.()) {
+        try {
+          await frame.executeJavaScript('window.location.reload()', false);
+          reloaded = true;
+        } catch {
+          reloaded = false;
+        }
+      }
+      if (!reloaded && !wc.isDestroyed()) {
+        await wc.mainFrame?.executeJavaScript(RELOAD_IFRAME_ATTR_SCRIPT, false).catch(() => false);
+      }
+      return;
+    }
+
+    if (!st.fullReloadDone && !wc.isDestroyed()) {
+      st.fullReloadDone = true;
+      logger.warn(scope, 'reloading business suite after blank subframe retries');
+      wc.reloadIgnoringCache();
+    }
+  }, delay);
+  if (typeof st.timer.unref === 'function') st.timer.unref();
 }
 
 function isChatPanelUrl(rawUrl) {
@@ -646,7 +884,6 @@ function attach(wc) {
   const inject = () => injectLinks(wc, linkScript());
   wc.on('dom-ready', inject);
   wc.on('did-frame-finish-load', inject);
-  wc.on('did-navigate-in-page', inject);
   inject();
 }
 
@@ -656,6 +893,8 @@ function attach(wc) {
  * к ленте, плюс собственные правила компактной раскладки.
  */
 const panelCssKeys = new WeakMap();
+const appliedChatStyleKeys = new WeakMap();
+const chatStyleTimers = new WeakMap();
 
 const PANEL_FRAME_SCRIPT = `(() => {
   const CSS = ${JSON.stringify(PANEL_CSS)};
@@ -790,30 +1029,62 @@ function scheduleDomDiagnostic(wc, scope = 'chat') {
   domDiagTimers.set(wc, timer);
 }
 
-function applyChatStyles(wc) {
+function applyChatStylesNow(wc) {
   if (!wc || wc.isDestroyed()) return;
+  const styleKey = `${wc.getURL() || ''}\0${cosmetics.cssCacheKey?.() || ''}`;
+  if (appliedChatStyleKeys.get(wc) === styleKey) {
+    injectPanelFrameStyles(wc);
+    cosmetics.injectFrameStyles(wc).catch(() => {});
+    chatEnhancements.apply(wc);
+    return;
+  }
+  appliedChatStyleKeys.set(wc, styleKey);
 
-  const prev = panelCssKeys.get(wc);
-  // Вставляем новый CSS до удаления прежнего, чтобы страница не мигала без стилей.
-  wc.insertCSS(PANEL_CSS, { cssOrigin: 'user' })
-    .then((key) => {
-      if (wc.isDestroyed()) {
-        wc.removeInsertedCSS(key).catch(() => {});
-        return;
-      }
-      panelCssKeys.set(wc, key);
-      if (prev && prev !== key) wc.removeInsertedCSS(prev).catch(() => {});
-    })
-    .catch((err) => {
-      logger.debug('chat', 'insertCSS failed', err?.message);
-    });
+  if (!panelCssKeys.has(wc)) {
+    wc.insertCSS(PANEL_CSS, { cssOrigin: 'user' })
+      .then((key) => {
+        if (wc.isDestroyed()) {
+          wc.removeInsertedCSS(key).catch(() => {});
+          return;
+        }
+        panelCssKeys.set(wc, key);
+      })
+      .catch((err) => {
+        logger.debug('chat', 'insertCSS failed', err?.message);
+      });
+  }
   injectPanelFrameStyles(wc);
   cosmetics.apply(wc);
+  chatEnhancements.apply(wc);
   autoTheme.sync(wc).catch(() => {});
 }
 
+function applyChatStyles(wc) {
+  if (!wc || wc.isDestroyed()) return;
+  const prevTimer = chatStyleTimers.get(wc);
+  if (prevTimer) clearTimeout(prevTimer);
+  const timer = setTimeout(() => {
+    chatStyleTimers.delete(wc);
+    applyChatStylesNow(wc);
+  }, 40);
+  if (typeof timer.unref === 'function') timer.unref();
+  chatStyleTimers.set(wc, timer);
+}
+
 function ensureView() {
-  if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) return ctx.chatView;
+  if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
+    try {
+      if (ctx.win && !ctx.win.isDestroyed()) {
+        const children = ctx.win.contentView.children || [];
+        if (!children.includes(ctx.chatView)) {
+          ctx.win.contentView.addChildView(ctx.chatView);
+        }
+      }
+    } catch {
+      /* окно закрывается */
+    }
+    return ctx.chatView;
+  }
   if (!ctx.win || ctx.win.isDestroyed() || !ctx.view || ctx.view.webContents.isDestroyed()) {
     logger.warn('chat', 'ensureView skipped (missing win or view)');
     return null;
@@ -843,6 +1114,8 @@ function ensureView() {
   // Ленивый require: menu.js тянет commands.js -> chat.js, поэтому на этапе
   // загрузки модуля attachContextMenu ещё не экспортирован.
   require('./menu').attachContextMenu(wc);
+  chatEnhancements.attach(wc);
+  chatBridge.attach(wc);
   // Тёмная тема включается до первой загрузки, иначе страница сообщений
   // успевает мигнуть белым.
   autoTheme.sync(wc).catch(() => {});
@@ -850,12 +1123,22 @@ function ensureView() {
   wc.on('dom-ready', () => {
     logger.debug('chat', 'dom-ready', { url: logger.sanitizeUrl(wc.getURL()) });
     applyChatStyles(wc);
+    chatBridge.apply(wc);
+    require('./plugins').onChatReady(wc);
     require('./player').applyChat();
+    require('./replies')
+      .apply(wc)
+      .catch(() => {});
   });
   wc.on('did-finish-load', () => {
     logger.info('chat', 'did-finish-load', { url: logger.sanitizeUrl(wc.getURL()) });
     applyChatStyles(wc);
+    chatBridge.apply(wc);
+    chatEnhancements.scheduleApply(wc, 1500);
     require('./player').applyChat();
+    require('./replies')
+      .apply(wc)
+      .catch(() => {});
     scheduleFit(view);
     if (isChatPanelUrl(wc.getURL())) scheduleDomDiagnostic(wc, 'chat');
   });
@@ -872,14 +1155,18 @@ function ensureView() {
     setTimeout(() => {
       if (!wc.isDestroyed()) cosmetics.apply(wc);
     }, 1200);
+    chatEnhancements.scheduleApply(wc, 1500);
     scheduleFit(view);
   });
   wc.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
     if (!isMainFrame) {
+      let frame = null;
       let frameUrl = '';
       try {
-        frameUrl = webFrameMain.fromId(frameProcessId, frameRoutingId)?.url || '';
+        frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+        frameUrl = frame?.url || '';
       } catch {
+        frame = null;
         frameUrl = '';
       }
       const cleanFrame = logger.sanitizeUrl(frameUrl) || 'unknown';
@@ -892,10 +1179,29 @@ function ensureView() {
         { url: logger.sanitizeUrl(wc.getURL()), frame: cleanFrame },
       );
       injectPanelFrameStyles(wc);
-      cosmetics.injectFrameStyles(wc).catch(() => {});
+      cosmetics.injectFrameStyles(wc, frame ? { frame } : undefined).catch(() => {});
+      chatEnhancements.apply(wc);
+      chatEnhancements.scheduleApply(wc, 1500);
+      chatBridge.apply(wc);
+      if (frame) watchBusinessSubframe(wc, frame, 'chat');
+      try {
+        if (frame) require('./plugins').onFrameReady(wc, frame);
+      } catch {
+        /* фрейм уже уничтожен */
+      }
       require('./player').applyChat();
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
       if (ctx.chatView === view && ctx.chatOpen) scheduleFit(view, { immediate: false });
     }
+  });
+  wc.on('did-frame-navigate', () => {
+    injectPanelFrameStyles(wc);
+    cosmetics.injectFrameStyles(wc).catch(() => {});
+    chatEnhancements.apply(wc);
+    chatEnhancements.scheduleApply(wc, 1500);
+    chatBridge.apply(wc);
   });
   wc.on('did-start-navigation', (details) => {
     if (details?.isMainFrame && !details.isSameDocument) {
@@ -908,6 +1214,11 @@ function ensureView() {
     }
   });
   wc.on('did-navigate', (_event, url, httpResponseCode, httpStatusText) => {
+    resetSubframeWatch(wc);
+    appliedChatStyleKeys.delete(wc);
+    panelCssKeys.delete(wc);
+    cosmetics.resetFrameState(wc);
+    chatEnhancements.resetFrameState(wc);
     logger.info('chat', 'did-navigate', {
       url: logger.sanitizeUrl(url),
       status: httpResponseCode,
@@ -921,6 +1232,12 @@ function ensureView() {
     if (!isMainFrame) return;
     logger.info('chat', 'did-navigate-in-page', { url: logger.sanitizeUrl(url) });
     cosmetics.injectFrameStyles(wc).catch(() => {});
+    chatEnhancements.apply(wc);
+    chatEnhancements.scheduleApply(wc, 1500);
+    chatBridge.apply(wc);
+    require('./replies')
+      .apply(wc)
+      .catch(() => {});
     if (isChatPanelUrl(url)) scheduleDomDiagnostic(wc, 'chat');
     // Ждём, пока доиграет переход: в момент анимации колонки ещё сдвинуты,
     // и замер поехавших кнопок расширил бы панель зря.
@@ -996,6 +1313,7 @@ function ensureView() {
   });
 
   wc.on('destroyed', () => {
+    resetSubframeWatch(wc);
     logger.info('chat', 'chatView destroyed');
     if (ctx.chatView === view) {
       ctx.chatView = null;
@@ -1021,25 +1339,38 @@ function open(url) {
   }
   if (ctx.panelOpen) setPanelOpen(false);
 
+  clearIdleDispose();
   const view = ensureView();
   if (!view) return false;
 
   const wc = view.webContents;
   const target = addressFor(url);
+  const currentUrl = wc.getURL();
+  const shouldLoadUrl =
+    !currentUrl ||
+    (Boolean(url) && currentUrl !== target) ||
+    (!isMessagesUrl(currentUrl) && currentUrl !== target);
   const wasOpen = ctx.chatOpen;
   ctx.chatOpen = true;
+  if (ctx.chatCustomUi !== false) {
+    chatUi.ensureView();
+    chatBridge.apply(wc);
+    chatBridge.startPolling();
+  }
   logger.info('chat', 'open panel', {
     target: logger.sanitizeUrl(target),
-    current: logger.sanitizeUrl(wc.getURL()),
+    current: logger.sanitizeUrl(currentUrl),
     wasOpen,
+    reused: !shouldLoadUrl,
     width: ctx.chatWidth,
     dock: ctx.chatDock,
+    customUi: ctx.chatCustomUi !== false,
   });
   // Панель открыли заново — снова доверяем автоподбору, даже если ширину
   // в прошлый раз тянули мышью.
   if (!wasOpen) manualWidth = false;
 
-  if (wc.getURL() !== target) {
+  if (shouldLoadUrl) {
     wc.loadURL(target).catch((err) => {
       logger.warn('chat', 'loadURL failed', err?.message);
     });
@@ -1047,10 +1378,26 @@ function open(url) {
 
   layout();
   pushState();
+  if (ctx.chatCustomUi !== false) {
+    chatUi.pushSnapshot(chatBridge.getSnapshot());
+  }
+  if (!wasOpen) {
+    try {
+      require('./plugins').onChatStatusChange?.();
+    } catch {
+      /* ignore */
+    }
+  }
   // Страница могла остаться с прошлого открытия: подгоняем панель под неё же.
   scheduleFit(view);
   try {
-    wc.focus();
+    const focusWc =
+      ctx.chatCustomUi !== false &&
+      ctx.customChatView &&
+      !ctx.customChatView.webContents.isDestroyed()
+        ? ctx.customChatView.webContents
+        : wc;
+    focusWc.focus();
   } catch {
     /* view ещё не готов */
   }
@@ -1059,7 +1406,7 @@ function open(url) {
 
 /** Двойной клик: обычная страница сообщений на всё окно. */
 function openFull(url) {
-  close({ focus: false });
+  close({ focus: false, destroy: true });
   const main = ctx.view && ctx.view.webContents;
   if (!main || main.isDestroyed()) {
     logger.warn('chat', 'openFull ignored (no main view)');
@@ -1074,13 +1421,14 @@ function openFull(url) {
   main.focus();
 }
 
-function close({ focus = true } = {}) {
+function close({ focus = true, destroy = false } = {}) {
   const view = ctx.chatView;
-  const wasOpen = ctx.chatOpen || Boolean(view);
-  if (wasOpen) logger.info('chat', 'close panel', { focus });
+  const wasOpen = ctx.chatOpen || (destroy && (Boolean(view) || Boolean(ctx.customChatView)));
+  if (wasOpen) logger.info('chat', 'close panel', { focus, destroy });
   cancelFit();
-  ctx.chatView = null;
+  clearIdleDispose();
   ctx.chatOpen = false;
+  chatBridge.stopPolling();
 
   if (view) {
     try {
@@ -1088,10 +1436,25 @@ function close({ focus = true } = {}) {
     } catch {
       /* окно уже закрывается */
     }
-    try {
-      if (!view.webContents.isDestroyed()) view.webContents.close();
-    } catch {
-      /* webContents уже уничтожен */
+    if (destroy) {
+      ctx.chatView = null;
+      try {
+        if (!view.webContents.isDestroyed()) view.webContents.close();
+      } catch {
+        /* webContents уже уничтожен */
+      }
+    }
+  } else if (destroy) {
+    ctx.chatView = null;
+  }
+
+  if (destroy) {
+    chatUi.dispose();
+    chatBridge.resetState();
+  } else {
+    chatUi.detach();
+    if (view && !view.webContents.isDestroyed()) {
+      scheduleIdleDispose();
     }
   }
 
@@ -1099,6 +1462,11 @@ function close({ focus = true } = {}) {
 
   layoutSoon();
   pushState();
+  try {
+    require('./plugins').onChatStatusChange?.();
+  } catch {
+    /* ignore */
+  }
   if (focus && ctx.view && !ctx.view.webContents.isDestroyed()) {
     ctx.view.webContents.focus();
   }
@@ -1110,11 +1478,11 @@ function toggle(url) {
 }
 
 function dispose() {
-  close({ focus: false });
+  close({ focus: false, destroy: true });
 }
 
 function resetView() {
-  close({ focus: false });
+  close({ focus: false, destroy: true });
   if (ctx.chatView) {
     try {
       if (ctx.win && !ctx.win.isDestroyed()) ctx.win.contentView.removeChildView(ctx.chatView);
@@ -1168,7 +1536,11 @@ module.exports = {
   isChatPanelUrl,
   setWidth,
   toggleDock,
+  setCustomUi,
+  toggleCustomUi,
   sendFiles,
   syncPrefs,
   scheduleDomDiagnostic,
+  watchBusinessSubframe,
+  resetSubframeWatch,
 };

@@ -10,6 +10,7 @@ const pluginsState = require('./plugins/state');
 const { showMessageBox, showSaveDialog } = require('./dialogs');
 const { PARTITION } = require('./shared');
 const { backupDir } = require('./settings-transfer');
+const webCache = require('./web-cache');
 const logger = require('./logger');
 
 /**
@@ -24,6 +25,7 @@ const MAX_WALK = 20000;
 
 let refreshing = null;
 let initialized = false;
+let startupTimer = null;
 
 function byteSize(value) {
   try {
@@ -73,6 +75,47 @@ function backupCount() {
   }
 }
 
+async function directorySizeAsync(dir) {
+  let total = 0;
+  let seen = 0;
+  const stack = [dir];
+
+  while (stack.length && seen < MAX_WALK) {
+    const current = stack.pop();
+    let entries;
+    try {
+      entries = await fs.promises.readdir(current, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      seen += 1;
+      if (seen > MAX_WALK) break;
+      const full = path.join(current, entry.name);
+      if (entry.isSymbolicLink()) continue;
+      if (entry.isDirectory()) {
+        stack.push(full);
+      } else if (entry.isFile()) {
+        try {
+          total += (await fs.promises.stat(full)).size;
+        } catch {
+          /* файл исчез во время обхода */
+        }
+      }
+    }
+  }
+  return total;
+}
+
+async function backupCountAsync() {
+  try {
+    const names = await fs.promises.readdir(backupDir());
+    return names.filter((name) => name.endsWith('.json')).length;
+  } catch {
+    return 0;
+  }
+}
+
 async function siteInfo() {
   let cache = 0;
   let cookies = 0;
@@ -90,7 +133,13 @@ async function collect() {
   const state = readState();
   const saved = pluginsState.read();
   const plugins = Object.keys(saved.plugins || {}).length;
-  const site = await siteInfo();
+  const [site, webCacheStats, pluginsBytes, backupsBytes, backupsTotal] = await Promise.all([
+    siteInfo(),
+    webCache.statsAsync(),
+    directorySizeAsync(pluginsState.pluginsDir()),
+    directorySizeAsync(backupDir()),
+    backupCountAsync(),
+  ]);
   const library = state.library && typeof state.library === 'object' ? state.library : {};
   const items = Array.isArray(library.items) ? library.items.length : 0;
   const queue = Array.isArray(library.queue) ? library.queue.length : 0;
@@ -129,21 +178,28 @@ async function collect() {
       id: 'site',
       label: 'Cookies и кэш TikTok',
       detail: `Cookies: ${site.cookies}`,
-      bytes: site.cache,
+      bytes: 0,
+      deletable: true,
+    },
+    {
+      id: 'webcache',
+      label: 'Кэш элементов TikTok',
+      detail: ctx.webCache !== false ? 'Включён' : 'Выключен',
+      bytes: webCacheStats.bytes,
       deletable: true,
     },
     {
       id: 'plugins',
       label: 'Плагины',
       detail: `Плагинов: ${plugins}`,
-      bytes: directorySize(pluginsState.pluginsDir()),
+      bytes: pluginsBytes,
       deletable: false,
     },
     {
       id: 'backups',
       label: 'Резервные копии',
-      detail: `Копий: ${backupCount()}`,
-      bytes: directorySize(backupDir()),
+      detail: `Копий: ${backupsTotal}`,
+      bytes: backupsBytes,
       deletable: true,
     },
   ];
@@ -155,7 +211,12 @@ async function collect() {
 }
 
 function refresh() {
+  if (startupTimer) {
+    clearTimeout(startupTimer);
+    startupTimer = null;
+  }
   if (!refreshing) {
+    logger.debug('privacy', 'refresh started');
     refreshing = collect().finally(() => {
       refreshing = null;
     });
@@ -207,6 +268,8 @@ async function remove(id) {
       require('./replies').sync();
     } else if (id === 'ads') {
       require('./ads').resetCounter();
+    } else if (id === 'webcache') {
+      await webCache.clear();
     } else if (id === 'backups') {
       fs.rmSync(backupDir(), { recursive: true, force: true });
       ctx.backups = { latest: '', count: 0 };
@@ -243,12 +306,16 @@ function buildDiagnostics({ fullLogs = false } = {}) {
     `Язык: ${state.language || 'ru'} · TikTok: ${state.siteLanguage || 'auto'}`,
     `Регион: ${state.region?.preset || 'off'} · прокси: ${
       state.region?.proxy ? 'включён' : 'нет'
-    } · DPI: ${ctx.dpi?.active ? 'активен' : ctx.dpi?.enabled ? 'включён' : 'нет'}`,
+    } · DPI: ${ctx.dpi?.active ? 'активен' : ctx.dpi?.enabled ? 'включён' : 'нет'}${
+      ctx.dpi?.dnsPreset && ctx.dpi.dnsPreset !== 'off' ? ` · DNS: ${ctx.dpi.dnsPreset}` : ''
+    }`,
     `Тема: ${
       ctx.themeDark === false ? 'светлая' : state.themeAmoled ? 'тёмная (AMOLED)' : 'тёмная'
     }`,
     `Режим: ${ctx.safeMode ? 'безопасный' : 'обычный'}`,
-    `Питание: ${ctx.onBattery ? 'батарея' : 'сеть'}${ctx.eco ? ' · экономный режим' : ''}`,
+    `Питание: ${ctx.onBattery ? 'батарея' : 'сеть'}${ctx.eco ? ' · экономный режим' : ''}${
+      ctx.lowSpecMode ? ' · режим для слабых ПК' : ''
+    }`,
     `Фильтры: ${state.filters?.enabled === true ? 'включены' : 'выключены'}`,
     `Свой код: ${state.customCode?.enabled === true ? 'включён' : 'выключен'}`,
     `Клавиатурная лента: ${state.feedKeys === false ? 'выключена' : 'включена'}`,
@@ -458,7 +525,14 @@ async function showDisclaimer() {
 function init() {
   if (initialized) return;
   initialized = true;
-  refresh().catch(() => {});
+  if (!process.env.OCTO_E2E) return;
+  const delay = 150;
+  logger.debug('privacy', 'deferred initial refresh scheduled', { delay });
+  startupTimer = setTimeout(() => {
+    startupTimer = null;
+    if (!ctx.privacy.updatedAt) refresh().catch(() => {});
+  }, delay);
+  if (typeof startupTimer.unref === 'function') startupTimer.unref();
 }
 
 module.exports = {

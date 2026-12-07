@@ -19,6 +19,8 @@ const nodeGlobals = {
   structuredClone: 'readonly',
   AbortController: 'readonly',
   Response: 'readonly',
+  TextDecoder: 'readonly',
+  setImmediate: 'readonly',
 };
 
 const browserGlobals = {
@@ -36,6 +38,7 @@ const browserGlobals = {
 
 const rules = {
   'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
+  'no-dupe-keys': 'error',
   'no-undef': 'error',
   'no-redeclare': 'error',
   'no-var': 'error',

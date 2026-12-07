@@ -1069,7 +1069,7 @@ const COMPONENT_CSS = `
     [class*="NavBar"]:not([id^="octo-"]),
     [class*="HeaderBar"]:not([id^="octo-"]),
     [${SURFACE_ATTR}="header"]
-  ) :where(a, span, p, div, h1, h2, h3, h4, label, button, svg):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="TUXButton--primary"]):not([class*="TUXButton--primary"] *):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *):not([role="tooltip"]):not([role="tooltip"] *):not([${ICON_ATTR}="inverse"]):not([${ICON_ATTR}="inverse"] *):not([${FG_ATTR}="inverse"]):not([${FG_ATTR}="inverse"] *):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]) {
+  ) :where(a, span, p, div, h1, h2, h3, h4, label, button, svg):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="TUXButton--primary"]):not([class*="TUXButton--primary"] *):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *):not([role="tooltip"]):not([role="tooltip"] *):not([${ICON_ATTR}="inverse"]):not([${ICON_ATTR}="inverse"] *):not([${FG_ATTR}="inverse"]):not([${FG_ATTR}="inverse"] *):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]) {
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -1294,7 +1294,7 @@ const COMPONENT_CSS = `
   }
 
   /* --- Кнопки: Filled, Tonal, Outlined, Icon и соединённые группы MD3 Expressive --- */
-  button:where(:not([id^="octo-"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([class*="ButtonActionItem"]):not([class*="Player"] button):not([class*="DivVideoWrapper"] button):not([class*="SeekBar"] button):not([class*="Control"] button):not([role="tab"]):not([role="menuitem"]):not([role="option"]):not([role="switch"])),
+  button:where(:not([id^="octo-"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([class*="ButtonActionItem"]):not([class*="Player"] button):not([class*="DivVideoWrapper"] button):not([class*="SeekBar"] button):not([class*="Control"] button):not([role="tab"]):not([role="menuitem"]):not([role="option"]):not([role="switch"]):not([role="slider"]):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-thumb"]):not([${SURFACE_ATTR}="player-volume-thumb"])),
   a[role="button"]:where(:not([id^="octo-"]):not([data-e2e="tiktok-logo"]):not([role="tab"]):not([role="menuitem"])),
   [class*="TUXButton"]:where(:not([id^="octo-"])) {
     border-radius: 14px !important;
@@ -1616,6 +1616,8 @@ const COMPONENT_CSS = `
 
   [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] {
     overflow: visible !important;
+    isolation: isolate !important;
+    z-index: 1 !important;
     touch-action: none !important;
     -webkit-user-drag: none !important;
     cursor: pointer;
@@ -1625,7 +1627,7 @@ const COMPONENT_CSS = `
     position: relative !important;
   }
 
-  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] *:not(.octo-md3-seek-canvas) {
+  [${SURFACE_ATTR}="player-seekbar"][data-octo-md3-seek-wave="1"] *:not(.octo-md3-seek-canvas):not(.octo-md3-seek-markers):not(.octo-md3-seek-marker):not(.octo-md3-seek-segment) {
     opacity: 0 !important;
   }
 
@@ -1663,6 +1665,68 @@ const COMPONENT_CSS = `
     display: block !important;
   }
 
+  .octo-md3-seek-markers {
+    position: absolute !important;
+    left: 0 !important;
+    right: 0 !important;
+    top: 50% !important;
+    width: 100% !important;
+    height: 20px !important;
+    transform: translateY(-50%) !important;
+    pointer-events: none !important;
+    z-index: 4 !important;
+    opacity: 1 !important;
+  }
+
+  .octo-md3-seek-marker {
+    position: absolute !important;
+    top: 50% !important;
+    width: 8px !important;
+    height: 8px !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border-radius: 9999px !important;
+    border: 1.5px solid var(--octo-md-surface, #16121d) !important;
+    background: var(--octo-marker-color, var(--octo-md-tertiary, var(--octo-md-primary, #d0bcff))) !important;
+    transform: translate(-50%, -50%) scale(1) !important;
+    transition: transform 120ms cubic-bezier(0.2, 0, 0, 1), background-color 120ms ease !important;
+    pointer-events: auto !important;
+    cursor: pointer !important;
+    opacity: 1 !important;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45) !important;
+    outline: none !important;
+    z-index: 2 !important;
+  }
+
+  .octo-md3-seek-segment {
+    position: absolute !important;
+    top: 50% !important;
+    height: 5px !important;
+    border-radius: 9999px !important;
+    background: var(--octo-marker-color, var(--octo-md-tertiary, #f2b8b5)) !important;
+    opacity: 0.72 !important;
+    transform: translateY(-50%) !important;
+    pointer-events: auto !important;
+    cursor: pointer !important;
+    z-index: 1 !important;
+  }
+
+  .octo-md3-seek-segment:hover {
+    opacity: 0.96 !important;
+  }
+
+  .octo-md3-seek-marker::after {
+    content: '' !important;
+    position: absolute !important;
+    inset: -5px !important;
+  }
+
+  .octo-md3-seek-marker:hover,
+  .octo-md3-seek-marker:focus-visible {
+    transform: translate(-50%, -50%) scale(1.4) !important;
+    background: var(--octo-md-primary, #d0bcff) !important;
+  }
+
   [${SURFACE_ATTR}="player-seekbar"] [class*="Track"],
   [${SURFACE_ATTR}="player-seekbar"] > div:first-child:not([${ACCENT_ATTR}="progress"]):not([${SURFACE_ATTR}="player-seekbar-thumb"]) {
     background-color: color-mix(in srgb, var(--octo-md-on-surface) 24%, transparent) !important;
@@ -1688,6 +1752,94 @@ const COMPONENT_CSS = `
     opacity: 1 !important;
   }
 
+  [${SURFACE_ATTR}="player-volume-slider"],
+  [data-e2e="cinema-playback-panel-volume"],
+  [data-cinema-playback-panel="volume"],
+  [data-e2e="cinema-playback-control-volume"] [role="group"],
+  [data-cinema-playback-control="volume"] [role="group"],
+  [data-e2e="cinema-playback-control-volume"],
+  [data-cinema-playback-control="volume"],
+  [role="slider"][aria-orientation="vertical"],
+  [role="slider"][aria-label*="volume" i],
+  [role="slider"][aria-label*="sound" i],
+  [role="slider"][aria-label*="громкост" i],
+  [role="slider"][aria-label*="звук" i],
+  [class*="DivVolumeControl"],
+  [class*="DivVoiceControl"],
+  [class*="VolumeSlider" i],
+  [class*="SoundSlider" i] {
+    --ui-shape-text-1-on-primary: var(--octo-md-primary) !important;
+    --tux-v2-color-ui-shape-text-1-on-primary: var(--octo-md-primary) !important;
+    --ui-shape-text-1-on-neutral: var(--octo-md-primary) !important;
+    --tux-v2-color-ui-shape-text-1-on-neutral: var(--octo-md-primary) !important;
+  }
+
+  [${SURFACE_ATTR}="player-volume-slider"],
+  [data-e2e="cinema-playback-panel-volume"],
+  [data-cinema-playback-panel="volume"],
+  [data-e2e="cinema-playback-control-volume"] [role="group"],
+  [data-cinema-playback-control="volume"] [role="group"],
+  [data-e2e="cinema-playback-panel-speed"],
+  [data-cinema-playback-panel="speed"] {
+    z-index: 20 !important;
+  }
+
+  :is(
+    [${SURFACE_ATTR}="player-volume-slider"],
+    [data-e2e="cinema-playback-panel-volume"],
+    [data-cinema-playback-panel="volume"],
+    [data-e2e="cinema-playback-control-volume"] [role="group"],
+    [data-cinema-playback-control="volume"] [role="group"]
+  ) input[type="range"] {
+    accent-color: var(--octo-md-primary) !important;
+    background-color: transparent !important;
+  }
+
+  :is(
+    [${SURFACE_ATTR}="player-volume-slider"],
+    [data-e2e="cinema-playback-panel-volume"],
+    [data-cinema-playback-panel="volume"],
+    [data-e2e="cinema-playback-control-volume"] [role="group"],
+    [data-cinema-playback-control="volume"] [role="group"]
+  ) input[type="range"]::-webkit-slider-thumb {
+    background-color: var(--octo-md-primary) !important;
+    border: 1.5px solid var(--octo-md-surface-container-high) !important;
+    border-radius: 9999px !important;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.45),
+      0 0 0 1.5px var(--octo-md-surface-container-high) !important;
+    opacity: 1 !important;
+  }
+
+  :is(
+    [${SURFACE_ATTR}="player-volume-slider"],
+    [data-e2e="cinema-playback-panel-volume"],
+    [data-cinema-playback-panel="volume"],
+    [data-e2e="cinema-playback-control-volume"] [role="group"],
+    [data-cinema-playback-control="volume"] [role="group"]
+  ) input[type="range"]::-moz-range-thumb {
+    background-color: var(--octo-md-primary) !important;
+    border: 1.5px solid var(--octo-md-surface-container-high) !important;
+    border-radius: 9999px !important;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.45),
+      0 0 0 1.5px var(--octo-md-surface-container-high) !important;
+    opacity: 1 !important;
+  }
+
+  [${SURFACE_ATTR}="player-volume-thumb"],
+  [${SURFACE_ATTR}="player-volume-slider"] :is([class*="Circle" i], [class*="Dot" i], [class*="Thumb" i], [class*="Handle" i], [class*="Knob" i]),
+  [role="slider"][aria-orientation="vertical"] :is([class*="Circle" i], [class*="Dot" i], [class*="Thumb" i], [class*="Handle" i], [class*="Knob" i]),
+  [class*="DivVolumeControl"] :is([class*="Circle" i], [class*="Dot" i], [class*="Thumb" i], [class*="Handle" i], [class*="Knob" i]),
+  [class*="DivVoiceControl"] :is([class*="Circle" i], [class*="Dot" i], [class*="Thumb" i], [class*="Handle" i], [class*="Knob" i]) {
+    background-color: var(--octo-md-primary) !important;
+    border-radius: 9999px !important;
+    box-shadow:
+      0 1px 4px rgba(0, 0, 0, 0.42),
+      0 0 0 2px var(--octo-md-surface-container-high) !important;
+    opacity: 1 !important;
+  }
+
   [class*="DivVideoControlBottom"],
   [class*="DivPlayerControls"],
   [class*="DivBottomControls"],
@@ -1707,7 +1859,7 @@ const COMPONENT_CSS = `
     [class*="DivMediaControl"],
     [class*="DivControlBottom"],
     [${SURFACE_ATTR}="player-controls"]
-  ) :where(div, span, p, label, time, button, [role="button"], svg) {
+  ) :where(div, span, p, label, time, button, [role="button"], svg):not([role="menu"]):not([role="menu"] *):not([role="listbox"]):not([role="listbox"] *):not([role="tooltip"]):not([role="tooltip"] *):not([class*="Popover" i]):not([class*="Popover" i] *):not([class*="Tooltip" i]):not([class*="Tooltip" i] *):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"] *):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"] *) {
     opacity: 1 !important;
   }
 
@@ -1718,11 +1870,11 @@ const COMPONENT_CSS = `
     [class*="DivMediaControl"],
     [class*="DivControlBottom"],
     [${SURFACE_ATTR}="player-controls"]
-  ) :where(div, span, p, label, time, a, strong, button, [role="button"], svg, g, path, circle, rect, line, polyline, polygon, ellipse, use):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-off"] *):not([${ACCENT_ATTR}="progress"]):not([${SURFACE_ATTR}="player-seekbar"]):not([${SURFACE_ATTR}="player-seekbar"] *):not([${SURFACE_ATTR}="player-seekbar-thumb"]):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not([${PROBE_ATTR}] *) {
+  ) :where(div, span, p, label, time, a, strong, button, [role="button"], svg, g, path, circle, rect, line, polyline, polygon, ellipse, use):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-off"] *):not([${ACCENT_ATTR}="switch-thumb"]):not([${ACCENT_ATTR}="switch-track"]):not([${ACCENT_ATTR}="progress"]):not([${SURFACE_ATTR}="player-seekbar"]):not([${SURFACE_ATTR}="player-seekbar"] *):not([${SURFACE_ATTR}="player-seekbar-thumb"]):not([${SURFACE_ATTR}="player-volume-slider"]):not([${SURFACE_ATTR}="player-volume-slider"] *):not([${SURFACE_ATTR}="player-volume-thumb"]):not([data-e2e="cinema-playback-panel-volume"]):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"]):not([data-cinema-playback-panel="volume"] *):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not([${PROBE_ATTR}] *) {
     color: var(--octo-md-on-surface) !important;
   }
 
-  [${SURFACE_ATTR}="player-controls"] :is(button, [role="button"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([role="switch"]) {
+  [${SURFACE_ATTR}="player-controls"] :is(button, [role="button"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([role="switch"]):not([role="slider"]):not([role="option"]):not([role="listbox"] button):not([role="menu"] button):not([data-e2e="cinema-playback-panel-speed"] button):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-thumb"]):not([${SURFACE_ATTR}="player-volume-thumb"]) {
     background-color: transparent !important;
     border-radius: 9999px !important;
     transition:
@@ -1730,7 +1882,7 @@ const COMPONENT_CSS = `
       color ${motion(0.16)} var(--octo-md-ease) !important;
   }
 
-  [${SURFACE_ATTR}="player-controls"] :is(button, [role="button"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([role="switch"]):hover {
+  [${SURFACE_ATTR}="player-controls"] :is(button, [role="button"]):not([class*="PlayOverlay"]):not([class*="VideoMask"]):not([class*="ClickArea"]):not([role="switch"]):not([role="slider"]):not([role="option"]):not([role="listbox"] button):not([role="menu"] button):not([data-e2e="cinema-playback-panel-speed"] button):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-thumb"]):not([${SURFACE_ATTR}="player-volume-thumb"]):hover {
     background-color: var(--octo-md-state-hover) !important;
   }
 
@@ -2133,7 +2285,7 @@ const COMPONENT_CSS = `
     [class*="ConversationList"],
     [class*="ChatList"],
     [${SURFACE_ATTR}="card"]
-  ) :where(span, p, div, strong, label, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *) {
+  ) :where(span, p, div, strong, label, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *) {
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -2157,12 +2309,22 @@ const COMPONENT_CSS = `
   [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"] {
     border-radius: 14px !important;
     background-color: var(--octo-md-secondary-container) !important;
+    background-image: none !important;
     color: var(--octo-md-on-secondary-container) !important;
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
   }
 
-  [${SURFACE_ATTR}="chat-active"] :where(div, section, li):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([data-e2e="inbox-badge"]):not([class*="Avatar" i]) {
+  [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"]::before,
+  [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"]:not([${RIPPLE_ATTR}])::after,
+  [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup])::before,
+  [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]):not([${RIPPLE_ATTR}])::after {
     background-color: transparent !important;
+    background-image: none !important;
+  }
+
+  [${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"][${SURFACE_ATTR}="chat-active"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]) {
+    background-color: transparent !important;
+    background-image: none !important;
   }
 
   :is(
@@ -2172,7 +2334,7 @@ const COMPONENT_CSS = `
     [class*="SessionItem"]:is([aria-selected="true"], [aria-current="true"], [data-selected="true"], [data-active="true"], [class*="-Active"], [class*="--active"], [class*="IsActive"], [class*="Selected"], [class*="selected"], [class*="active"]),
     [class*="ContactItem"]:is([aria-selected="true"], [aria-current="true"], [data-selected="true"], [data-active="true"], [class*="-Active"], [class*="--active"], [class*="IsActive"], [class*="Selected"], [class*="selected"], [class*="active"]),
     [${SURFACE_ATTR}="chat-active"]
-  ) :where(span, p, div, strong, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([data-e2e="inbox-badge"]):not([class*="Avatar" i]) {
+  ) :where(span, p, div, strong, a, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e="inbox-badge"]):not([class*="Avatar" i]) {
     color: var(--octo-md-on-secondary-container) !important;
   }
 
@@ -2186,20 +2348,20 @@ const COMPONENT_CSS = `
     color: var(--octo-md-on-surface) !important;
   }
 
-  [${SURFACE_ATTR}="chat-hover"]::before,
-  [${SURFACE_ATTR}="chat-hover"]:not([${RIPPLE_ATTR}])::after,
-  [${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a):not(button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup])::before,
-  [${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a):not(button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]):not([${RIPPLE_ATTR}])::after {
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"]::before,
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"]:not([${RIPPLE_ATTR}])::after,
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup])::before,
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]):not([${RIPPLE_ATTR}])::after {
     background-color: transparent !important;
     background-image: none !important;
   }
 
-  [${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a):not(button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]) {
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"] :where(div, section, li, a, button):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]):not([data-e2e*="more" i]):not([aria-haspopup]) {
     background-color: transparent !important;
     background-image: none !important;
   }
 
-  [${SURFACE_ATTR}="chat-hover"] :where(span, p, div, strong, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]) {
+  [${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"][${SURFACE_ATTR}="chat-hover"] :where(span, p, div, strong, h1, h2, h3, h4):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ACCENT_ATTR}="badge"] *):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e="inbox-badge"]):not([data-e2e="inbox-badge"] *):not([class*="Avatar" i]) {
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -2356,7 +2518,7 @@ const COMPONENT_CSS = `
     [class*="DivPopupContainer"]:not([id^="octo-"]),
     [class*="DivDropdown"]:not([id^="octo-"]),
     [class*="DivMenuContainer"]:not([id^="octo-"])
-  ) :where(a, span, p, div, label, strong, li, button, svg, [role="menuitem"], [role="option"]):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([data-e2e="inbox-badge"]):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *):not([${ACCENT_ATTR}="primary-text"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not(:disabled):not([aria-disabled="true"]) {
+  ) :where(a, span, p, div, label, strong, li, button, svg, [role="menuitem"], [role="option"]):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e="inbox-badge"]):not([${ACCENT_ATTR}="primary"]):not([${ACCENT_ATTR}="primary"] *):not([${ACCENT_ATTR}="tonal"]):not([${ACCENT_ATTR}="tonal"] *):not([${ACCENT_ATTR}="primary-text"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not(:disabled):not([aria-disabled="true"]) {
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -2663,9 +2825,18 @@ const COMPONENT_CSS = `
     opacity: 1 !important;
   }
 
-  [role="switch"][aria-checked="true"] > *,
-  [${ACCENT_ATTR}="switch"] > * {
+  [${ACCENT_ATTR}="switch-track"] {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+  }
+
+  [role="switch"][aria-checked="true"] [${ACCENT_ATTR}="switch-thumb"],
+  [${ACCENT_ATTR}="switch"] [${ACCENT_ATTR}="switch-thumb"],
+  [role="switch"][aria-checked="true"] :is([class*="Thumb" i], [class*="Knob" i], [class*="Dot" i], [class*="Handle" i]):not([class*="Track" i]),
+  [${ACCENT_ATTR}="switch"] :is([class*="Thumb" i], [class*="Knob" i], [class*="Dot" i], [class*="Handle" i]):not([class*="Track" i]) {
     background-color: var(--octo-md-on-primary) !important;
+    border-radius: 9999px !important;
     opacity: 1 !important;
   }
 
@@ -2675,8 +2846,10 @@ const COMPONENT_CSS = `
     opacity: 1 !important;
   }
 
-  [${ACCENT_ATTR}="switch-off"] > * {
+  [${ACCENT_ATTR}="switch-off"] [${ACCENT_ATTR}="switch-thumb"],
+  [${ACCENT_ATTR}="switch-off"] :is([class*="Thumb" i], [class*="Knob" i], [class*="Dot" i], [class*="Handle" i]):not([class*="Track" i]) {
     background-color: var(--octo-md-outline) !important;
+    border-radius: 9999px !important;
     opacity: 1 !important;
   }
 
@@ -2840,9 +3013,10 @@ function shadowCss(
   `;
 }
 
-function syncScript(dark = true, amoled = false) {
+function syncScript(dark = true, amoled = false, lowSpec = false) {
   const mode = dark ? 'dark' : 'light';
   const useAmoled = Boolean(dark && amoled);
+  const useLowSpec = Boolean(lowSpec);
   return `(() => {
     const ATTR = '${MD3_ATTR}';
     const AMOLED_ATTR = '${AMOLED_ATTR}';
@@ -2858,12 +3032,39 @@ function syncScript(dark = true, amoled = false) {
     const PROBE = '${PROBE_ATTR}';
     let MODE = '${mode}';
     let AMOLED = ${useAmoled ? 'true' : 'false'};
+    let LOW_SPEC = ${useLowSpec ? 'true' : 'false'};
 
     const setAttrIfDiff = (el, name, value) => {
       if (el.getAttribute(name) !== value) el.setAttribute(name, value);
     };
     const delAttrIfSet = (el, name) => {
       if (el.hasAttribute(name)) el.removeAttribute(name);
+    };
+    const isOctoEl = (el) => {
+      if (!el || typeof el.getAttribute !== 'function') return false;
+      if ((el.getAttribute('id') || '').startsWith('octo-')) return true;
+      if (el.hasAttribute('data-octo-streak')) return true;
+      const cls = el.getAttribute('class') || '';
+      return cls.includes('octo-streak-');
+    };
+    const safeUrlPathname = (raw) => {
+      try {
+        return new URL(raw, location.href).pathname || '';
+      } catch {
+        return '';
+      }
+    };
+    const reportedScanErrors = new Set();
+    const runSafe = (label, fn, fallback = undefined) => {
+      try {
+        return fn();
+      } catch (err) {
+        if (!reportedScanErrors.has(label)) {
+          reportedScanErrors.add(label);
+          console.warn('[octo-md3]', label, err && err.message ? err.message : String(err));
+        }
+        return fallback;
+      }
     };
     const isTikTokRedAttr = (el) => {
       const fill = (el.getAttribute('fill') || '').trim();
@@ -3038,7 +3239,7 @@ function syncScript(dark = true, amoled = false) {
       for (const node of root.querySelectorAll(
         'video, [data-e2e="user-post-item"] img, [data-e2e="explore-item"] img, [data-e2e="search_top-item"] img, [data-e2e="favorites-item"] img, [class*="DivVideoCard"] img, [class*="DivExploreCard"] img, [class*="DivLiveCard"] img, [class*="DivBasicPlayerWrapper"] img, [class*="DivVideoWrapper"] img',
       )) {
-        if (node.id?.startsWith('octo-')) continue;
+        if (isOctoEl(node)) continue;
         const r = node.getBoundingClientRect();
         if (r.width >= 60 && r.height >= 60) rects.push({ node, rect: r });
       }
@@ -3120,6 +3321,13 @@ function syncScript(dark = true, amoled = false) {
           base = plannedSurfaceBg(planned);
           break;
         }
+        if (cur !== el && bgCache && bgCache.has(cur)) {
+          const cached = bgCache.get(cur);
+          if (cached && !cached.onMedia) {
+            base = cached.rgb;
+            break;
+          }
+        }
         const cs = getComputedStyle(cur);
         const opRaw = parseFloat(cs.opacity);
         const op = Number.isFinite(opRaw) ? Math.max(0, Math.min(1, opRaw)) : 1;
@@ -3182,13 +3390,25 @@ function syncScript(dark = true, amoled = false) {
       /business\\.tiktok\\.com/i.test(location.hostname || '') ||
       /\\/(?:messages|inbox|business-suite)(?:\\/|$)/i.test(document.referrer || '');
 
-    const isMessagesContext = () =>
-      isMessagesRoute() ||
-      Boolean(
+    let msgCtxCache = { url: '', value: false, at: 0 };
+    const invalidateMsgContextCache = () => {
+      msgCtxCache.at = 0;
+    };
+    const isMessagesContext = () => {
+      if (isMessagesRoute()) return true;
+      const href = location.href || '';
+      const now = Date.now();
+      if (msgCtxCache.url === href && now - msgCtxCache.at < 1500) {
+        return msgCtxCache.value;
+      }
+      const value = Boolean(
         document.querySelector(
           '[data-e2e="chat-list-item"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList"], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivChatMain"], [class*="DivChatBox"], [class*="IMProvider" i], [data-e2e="message-input-area"]',
         ),
       );
+      msgCtxCache = { url: href, value, at: now };
+      return value;
+    };
 
     // Фирменный розово-красный TikTok (#fe2c55, #ff3b5c, #ea284e и приглушённый)
     const isTikTokRed = (value) => {
@@ -3248,17 +3468,12 @@ function syncScript(dark = true, amoled = false) {
       const e2e = item.getAttribute('data-e2e');
       if (e2e && NAV_ROUTES[e2e] && NAV_ROUTES[e2e](current)) return true;
       if (!(item instanceof HTMLAnchorElement)) return false;
-      try {
-        const href = new URL(item.href, location.href).pathname.replace(/\\/+$/, '') || '/';
-        if (href === current) return true;
-        const routeKey = PATH_ROUTE_KEY[href];
-        if (routeKey && NAV_ROUTES[routeKey] && NAV_ROUTES[routeKey](current)) {
-          return true;
-        }
-      } catch {
-        /* некорректный URL */
-      }
-      return false;
+      const rawPath = safeUrlPathname(item.href);
+      if (!rawPath) return false;
+      const href = rawPath.replace(/\\/+$/, '') || '/';
+      if (href === current) return true;
+      const routeKey = PATH_ROUTE_KEY[href];
+      return Boolean(routeKey && NAV_ROUTES[routeKey] && NAV_ROUTES[routeKey](current));
     };
 
     const observedRails = new WeakSet();
@@ -3301,7 +3516,7 @@ function syncScript(dark = true, amoled = false) {
         : '[data-e2e^="nav-"], a[href="/foryou"], a[href="/explore"], a[href="/following"], a[href="/friends"], a[href="/live"], a[href="/messages"], a[href="/upload"]';
       const navAnchors = Array.from(document.querySelectorAll(navSelector)).filter((el) => {
         if (
-          el.id?.startsWith('octo-') ||
+          isOctoEl(el) ||
           el.closest('[' + SURFACE + '="drawer"], [role="dialog"], header, [role="banner"], ' + CHAT_GUARD_SELECTOR)
         ) {
           return false;
@@ -3351,7 +3566,7 @@ function syncScript(dark = true, amoled = false) {
       )) {
         if (result.has(prev)) continue;
         if (
-          prev.id?.startsWith('octo-') ||
+          isOctoEl(prev) ||
           prev.matches(
             'main, [role="main"], .live-room-container, [' +
               SURFACE +
@@ -3379,7 +3594,7 @@ function syncScript(dark = true, amoled = false) {
         if (!prevHidden) continue;
         const hiddenAnchors = Array.from(prev.querySelectorAll(navSelector)).filter(
           (el) =>
-            !el.id?.startsWith('octo-') &&
+            !isOctoEl(el) &&
             !el.closest(
               '[' +
                 SURFACE +
@@ -3441,6 +3656,12 @@ function syncScript(dark = true, amoled = false) {
       const sidebars = findSidebars();
       const nextLogos = new Set();
       for (const sidebar of sidebars) {
+        if (
+          sidebar.getAttribute('data-octo-native-sidenav') === '1' ||
+          getComputedStyle(sidebar).display === 'none'
+        ) {
+          continue;
+        }
         if (!observedRails.has(sidebar) && typeof ResizeObserver !== 'undefined') {
           observedRails.add(sidebar);
           if (!railObserver) {
@@ -3549,7 +3770,7 @@ function syncScript(dark = true, amoled = false) {
             !isNavControl &&
             (Boolean(item.closest('[class*="DivUserContainer"], [class*="DivAccountItem"]')) ||
               hasAvatarImg ||
-              (item instanceof HTMLAnchorElement && /^\\/@[^/]+\\/live/i.test(new URL(item.href, location.href).pathname)));
+              (item instanceof HTMLAnchorElement && /^\\/@[^/]+\\/live/i.test(safeUrlPathname(item.href))));
           if (isCreatorItem) {
             if (itemRect.width > 0 && itemRect.height > 0) {
               nextSideSurfaces.set(item, 'sidenav-creator');
@@ -3795,7 +4016,7 @@ function syncScript(dark = true, amoled = false) {
       const containers = new Set();
       root.querySelectorAll('button, a[role="button"], [class*="TUXButton"]').forEach((btn) => {
         if (
-          btn.id?.startsWith('octo-') ||
+          isOctoEl(btn) ||
           btn.closest(
             '[class*="DivSideNavContainer"], [' +
               SURFACE +
@@ -3813,7 +4034,7 @@ function syncScript(dark = true, amoled = false) {
       const nextBtnGroup = new Map();
       const clearBtnGroup = [];
       for (const parent of containers) {
-        if (parent.id?.startsWith('octo-')) continue;
+        if (isOctoEl(parent)) continue;
         const buttons = Array.from(parent.querySelectorAll(btnSelector)).filter((el) => {
           const r = el.getBoundingClientRect();
           return r.width > 0 && r.height > 0 && r.height <= 64;
@@ -3931,7 +4152,7 @@ function syncScript(dark = true, amoled = false) {
       }
 
       const isEmptyPane = (el) => {
-        if (!el || el.id?.startsWith('octo-')) return false;
+        if (!el || isOctoEl(el)) return false;
         if (el.matches('header, [role="banner"], [' + SURFACE + '="header"]')) return false;
         if (el.querySelector('iframe')) return false;
         if (
@@ -4055,7 +4276,7 @@ function syncScript(dark = true, amoled = false) {
             candidate.clientWidth < 200 ||
             candidate.clientWidth > 520 ||
             candidate.clientHeight < 240 ||
-            candidate.id?.startsWith('octo-') ||
+            isOctoEl(candidate) ||
             candidate.matches(
               'header, [role="banner"], [class*="DivSideNavContainer"], [' +
                 SURFACE +
@@ -4076,7 +4297,7 @@ function syncScript(dark = true, amoled = false) {
           const hasRightPane = Boolean(
             candidate.parentElement &&
               Array.from(candidate.parentElement.children).some((sib) => {
-                if (sib === candidate || sib.id?.startsWith('octo-') || !isElVisible(sib)) return false;
+                if (sib === candidate || isOctoEl(sib) || !isElVisible(sib)) return false;
                 if (sib.clientWidth < 200 || sib.clientHeight < 220) return false;
                 const sr = sib.getBoundingClientRect();
                 return sr.left >= r.right - 20;
@@ -4112,7 +4333,7 @@ function syncScript(dark = true, amoled = false) {
             const sib = Array.from(parent.children).find((el) => {
               if (
                 el === probe ||
-                el.id?.startsWith('octo-') ||
+                isOctoEl(el) ||
                 el.getAttribute(CHAT_LAYOUT) === 'hidden' ||
                 !isElVisible(el)
               ) {
@@ -4182,7 +4403,7 @@ function syncScript(dark = true, amoled = false) {
             const hasHorizSibling = Array.from(parent.children).some((sibling) => {
               if (
                 sibling === cur ||
-                sibling.id?.startsWith('octo-') ||
+                isOctoEl(sibling) ||
                 nextLayout.get(sibling) === 'hidden' ||
                 !isElVisible(sibling)
               ) {
@@ -4200,7 +4421,7 @@ function syncScript(dark = true, amoled = false) {
             // получать display: none, иначе список переписок пропадает полностью.
             if (isFrame) {
               for (const sibling of parent.children) {
-                if (sibling === cur || sibling.id?.startsWith('octo-')) continue;
+                if (sibling === cur || isOctoEl(sibling)) continue;
                 const wasHidden = sibling.getAttribute(CHAT_LAYOUT) === 'hidden';
                 if (!wasHidden) {
                   const sr = sibling.getBoundingClientRect();
@@ -4301,7 +4522,54 @@ function syncScript(dark = true, amoled = false) {
       'chat-hover',
     ]);
 
+    const hasOwnLightPaint = (el) =>
+      isLightColor(getComputedStyle(el).backgroundColor) ||
+      isLightColor(getComputedStyle(el, '::before').backgroundColor) ||
+      isLightColor(getComputedStyle(el, '::after').backgroundColor);
+
+    const hasLightPaint = (el, r) => {
+      if (hasOwnLightPaint(el)) return true;
+      if (el.childElementCount <= 6) {
+        for (const ch of el.children) {
+          if (
+            isOctoEl(ch) ||
+            ch.matches('img, video, canvas, svg, [class*="Avatar" i], [class*="Badge" i]')
+          ) {
+            continue;
+          }
+          if (ch.clientWidth >= r.width * 0.65 && ch.clientHeight >= r.height * 0.65) {
+            if (hasOwnLightPaint(ch)) return true;
+          }
+        }
+      }
+      return false;
+    };
+
+    const isTransparentSingleChildWrapper = (el, r) =>
+      el.children.length === 1 &&
+      !hasOwnLightPaint(el) &&
+      el.firstElementChild.matches('div, section, aside, li, button, [role="button"]') &&
+      el.firstElementChild.clientWidth >= r.width * 0.65 &&
+      el.firstElementChild.clientHeight >= r.height * 0.65;
+
+    const isSmallAvatarNode = (node) => {
+      const av = node.closest('[class*="Avatar" i]');
+      if (!av) return false;
+      const r = av.getBoundingClientRect();
+      const txt = (av.textContent || '').trim();
+      return r.width <= 72 && r.height <= 72 && txt.length <= 4;
+    };
+
+    let zeroViewportPending = false;
+    const INTERACTIVE_CONTROL_SELECTOR =
+      'button, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="slider"], [role="progressbar"]';
+
     const syncSurfacesNow = (root) => {
+      if (window.innerWidth < 1 || window.innerHeight < 1) {
+        zeroViewportPending = true;
+        return;
+      }
+      zeroViewportPending = false;
       if (root === document) findSidebars();
       const nextSurface = new Map();
       const nextFg = new Map();
@@ -4328,7 +4596,7 @@ function syncScript(dark = true, amoled = false) {
       );
       for (const el of drawerCandidates) {
         if (
-          el.id?.startsWith('octo-') ||
+          isOctoEl(el) ||
           el.matches('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [data-e2e="search-transfer-list"], [role="tooltip"]') ||
           el.querySelector('[' + SURFACE + '="sidenav"], [data-e2e="tiktok-logo"], [data-e2e="search-box"], [data-e2e="nav-foryou"], [data-e2e="nav-explore"], a[href="/live"]')
         ) {
@@ -4361,7 +4629,8 @@ function syncScript(dark = true, amoled = false) {
       );
       for (const el of pageContainers) {
         if (
-          el.id?.startsWith('octo-') ||
+          isOctoEl(el) ||
+          el.matches(INTERACTIVE_CONTROL_SELECTOR) ||
           el.matches('[role="dialog"], [role="menu"], [role="tooltip"], [class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [' + SURFACE + '="live-chat"], [' + SURFACE + '="video-stage"], [data-e2e="live-room-content"], [class*="DivHeaderContainer"], [class*="DivMainContainer"], [class*="DivBodyContainer"], [class*="DivLayoutContainer"], video, iframe') ||
           el.closest('[role="dialog"], [role="menu"], [' + SURFACE + '="sidenav"]') ||
           hasPlannedAncestor(el, 'live-chat', true)
@@ -4390,7 +4659,7 @@ function syncScript(dark = true, amoled = false) {
       if (MODE === 'dark' && !AMOLED && authCtx) {
         for (const card of root.querySelectorAll('div, section, form')) {
           if (
-            card.id?.startsWith('octo-') ||
+            isOctoEl(card) ||
             nextSurface.has(card) ||
             card.matches(
               'button, [role="button"], input, textarea, [role="dialog"], [role="menu"], [role="tooltip"], footer, [class*="DivFooter" i], [class*="FooterContainer" i], [class*="DivSideNavContainer"], [' +
@@ -4426,7 +4695,7 @@ function syncScript(dark = true, amoled = false) {
         'input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="hidden"]):not([data-e2e="search-user-input"]):not([class*="Search"]), textarea',
       )) {
         if (
-          field.id?.startsWith('octo-') ||
+          isOctoEl(field) ||
           field.closest('[data-e2e="search-box"], form[action*="/search"], [class*="DivSearchBar"], [data-e2e="comment-input"], [class*="DivCommentInput"], [data-e2e="message-input-area"], [class*="DivMessageInput"], [class*="DivChatInput"]')
         ) {
           continue;
@@ -4437,7 +4706,7 @@ function syncScript(dark = true, amoled = false) {
         let chosen = null;
         for (let depth = 0; depth < 3 && wrap && wrap !== document.body; depth += 1) {
           if (
-            wrap.id?.startsWith('octo-') ||
+            isOctoEl(wrap) ||
             wrap.matches('[role="dialog"], [aria-modal="true"], form') ||
             wrap.querySelector('h1, h2, h3, h4, p')
           ) {
@@ -4460,7 +4729,7 @@ function syncScript(dark = true, amoled = false) {
       // Полосы вкладок («Видео | Репосты | Избранное»): убираем чёрную подложку, ставим MD3-панель.
       for (const tablist of root.querySelectorAll('[role="tablist"], [class*="DivVideoFeedTab"]')) {
         if (
-          tablist.id?.startsWith('octo-') ||
+          isOctoEl(tablist) ||
           hasPlannedAncestor(tablist, 'drawer') ||
           tablist.closest('[role="dialog"], [class*="DivSideNavContainer"]')
         ) {
@@ -4528,7 +4797,7 @@ function syncScript(dark = true, amoled = false) {
       const rowParentCounts = new Map();
       for (const btn of root.querySelectorAll('button, a, [role="tab"], [role="button"]')) {
         if (
-          btn.id?.startsWith('octo-') ||
+          isOctoEl(btn) ||
           !btn.parentElement ||
           btn.closest('[class*="Player"], [class*="DivVideoWrapper"], [class*="DivBottomControls"]')
         ) {
@@ -4612,7 +4881,7 @@ function syncScript(dark = true, amoled = false) {
       if (/^\\/setting/i.test(location.pathname || '')) {
         const settingCandidates = Array.from(root.querySelectorAll('div, aside, nav, section')).filter((el) => {
           if (
-            el.id?.startsWith('octo-') ||
+            isOctoEl(el) ||
             hasPlannedAncestor(el, 'drawer', true) ||
             el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], header, [role="banner"]')
           ) {
@@ -4669,7 +4938,7 @@ function syncScript(dark = true, amoled = false) {
         if (stageHost) {
           const sr = stageHost.getBoundingClientRect();
           for (const box of stageHost.querySelectorAll('div, section, footer')) {
-            if (box.id?.startsWith('octo-') || box.querySelector('video')) continue;
+            if (isOctoEl(box) || box.querySelector('video')) continue;
             const br = box.getBoundingClientRect();
             if (
               br.width >= sr.width * 0.55 &&
@@ -4691,7 +4960,7 @@ function syncScript(dark = true, amoled = false) {
           (liveRoom || document).querySelectorAll('aside, section, div'),
         ).filter((el) => {
           if (
-            el.id?.startsWith('octo-') ||
+            isOctoEl(el) ||
             el.matches('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [role="dialog"], [role="menu"], [data-e2e="live-room-content"]') ||
             hasPlannedAncestor(el, 'drawer') ||
             el.closest('[' + SURFACE + '="sidenav"], [role="dialog"], [role="menu"], [data-e2e="live-room-content"]') ||
@@ -4727,13 +4996,13 @@ function syncScript(dark = true, amoled = false) {
           for (const field of liveChat.querySelectorAll(
             '[contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], textarea, input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"])',
           )) {
-            if (field.id?.startsWith('octo-')) continue;
+            if (isOctoEl(field)) continue;
             const fr = field.getBoundingClientRect();
             if (fr.width < 80 || fr.height < 14) continue;
             const wrap =
               field.closest('[class*="Input" i], [class*="Editor" i], [class*="Composer" i], [class*="bg-BGInput" i], form') ||
               field.parentElement;
-            if (wrap && wrap !== liveChat && !wrap.id?.startsWith('octo-') && wrap.getBoundingClientRect().height <= 120) {
+            if (wrap && wrap !== liveChat && !isOctoEl(wrap) && wrap.getBoundingClientRect().height <= 120) {
               nextSurface.set(wrap, 'live-chat-input');
               chatInputs.push(wrap);
             }
@@ -4741,7 +5010,7 @@ function syncScript(dark = true, amoled = false) {
           const cr = liveChat.getBoundingClientRect();
           for (const pane of liveChat.querySelectorAll('div, section, header, footer')) {
             if (
-              pane.id?.startsWith('octo-') ||
+              isOctoEl(pane) ||
               pane.matches('button, [role="button"], input, textarea, [contenteditable]') ||
               nextSurface.get(pane) === 'live-chat-input' ||
               chatInputs.some((inp) => inp.contains(pane))
@@ -4774,7 +5043,7 @@ function syncScript(dark = true, amoled = false) {
       }
       for (const el of commentCandidates) {
         if (
-          el.id?.startsWith('octo-') ||
+          isOctoEl(el) ||
           el.matches('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [role="dialog"], [role="menu"]') ||
           nextSurface.get(el) === 'live-chat' ||
           hasPlannedAncestor(el, 'comments') ||
@@ -4807,7 +5076,7 @@ function syncScript(dark = true, amoled = false) {
         );
         const topLimit = msgCtx ? 140 : 20;
         for (const el of topBars) {
-          if (el.id?.startsWith('octo-')) continue;
+          if (isOctoEl(el)) continue;
           if (!msgCtx && hasPlannedAncestor(el, 'header')) continue;
           const rect = el.getBoundingClientRect();
           if (
@@ -4827,20 +5096,21 @@ function syncScript(dark = true, amoled = false) {
 
       if (MODE === 'dark' && msgCtx) {
         const chatRows = root.querySelectorAll(
-          '[data-e2e="chat-list-item"], [role="listitem"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i], [class*="ContactItem" i], [class*="ListItem" i], [class*="SessionList" i] > div, [class*="SessionList" i] li, [class*="ConversationList" i] > div, [class*="ConversationList" i] li, [class*="ChatList" i] > div, [class*="ChatList" i] li, [class*="InboxList" i] > div, [class*="InboxList" i] li',
+          '[data-e2e="chat-list-item"], [data-e2e="dm-new-conversation-item"], [role="listitem"], [role="option"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i], [class*="ContactItem" i], [class*="ListItem" i], [class*="SessionList" i] > div, [class*="SessionList" i] li, [class*="ConversationList" i] > div, [class*="ConversationList" i] li, [class*="ChatList" i] > div, [class*="ChatList" i] li, [class*="InboxList" i] > div, [class*="InboxList" i] li',
         );
         const rowProbes = [];
         for (const row of chatRows) {
-          if (row.id?.startsWith('octo-') || row.hasAttribute(PROBE)) continue;
+          if (isOctoEl(row) || row.hasAttribute(PROBE)) continue;
           row.setAttribute(PROBE, '');
           rowProbes.push(row);
         }
         try {
           for (const row of chatRows) {
-            if (row.id?.startsWith('octo-')) continue;
+            if (isOctoEl(row)) continue;
             const r = row.getBoundingClientRect();
             if (r.width < 44 || r.height < 36 || r.height > 150) continue;
-            if (isLightColor(getComputedStyle(row).backgroundColor)) {
+            if (isTransparentSingleChildWrapper(row, r)) continue;
+            if (hasLightPaint(row, r)) {
               nextSurface.set(row, row.matches(':hover') ? 'chat-hover' : 'chat-active');
             }
           }
@@ -4849,13 +5119,13 @@ function syncScript(dark = true, amoled = false) {
         }
 
         const msgPanels = root.querySelectorAll(
-          'div, section, aside, nav, ul, li, [role="button"]',
+          'div, section, aside, nav, ul, li, button, [role="button"]',
         );
         for (const panel of msgPanels) {
           if (
-            panel.id?.startsWith('octo-') ||
+            isOctoEl(panel) ||
             nextSurface.has(panel) ||
-            panel.matches('button, input, textarea, [contenteditable], img, video, svg, [class*="Bubble" i], [class*="MessageContent" i], [class*="Avatar" i], [class*="Badge" i]') ||
+            panel.matches('input, textarea, [contenteditable], img, video, svg, [class*="Bubble" i], [class*="MessageContent" i], [class*="Avatar" i], [class*="Badge" i]') ||
             panel.closest('[role="dialog"], [role="menu"], [role="tooltip"]') ||
             hasPlannedAncestor(panel, 'chat-active') ||
             hasPlannedAncestor(panel, 'chat-hover') ||
@@ -4867,10 +5137,12 @@ function syncScript(dark = true, amoled = false) {
           if (r.width < 44 || r.height < 36) {
             continue;
           }
-          if (isLightColor(getComputedStyle(panel).backgroundColor)) {
+          if (isTransparentSingleChildWrapper(panel, r)) continue;
+          if (hasLightPaint(panel, r)) {
             const listRow = isListRow(panel, r);
-            if (panel.matches('[role="button"]') && !listRow) continue;
-            if (!panel.matches('[role="button"]') && r.height >= window.innerHeight * 0.45 && r.width >= window.innerWidth * 0.45) {
+            const isControl = panel.matches(INTERACTIVE_CONTROL_SELECTOR);
+            if (isControl && !listRow) continue;
+            if (!isControl && r.height >= window.innerHeight * 0.45 && r.width >= window.innerWidth * 0.45) {
               nextSurface.set(panel, 'page');
             } else if (listRow) {
               nextSurface.set(panel, panel.matches(':hover') ? 'chat-hover' : 'chat-active');
@@ -4883,7 +5155,7 @@ function syncScript(dark = true, amoled = false) {
         for (const field of root.querySelectorAll(
           '[contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], textarea',
         )) {
-          if (field.id?.startsWith('octo-') || field.closest('[data-e2e="search-box"], form[action*="/search"]')) {
+          if (isOctoEl(field) || field.closest('[data-e2e="search-box"], form[action*="/search"]')) {
             continue;
           }
           const fr = field.getBoundingClientRect();
@@ -4891,7 +5163,7 @@ function syncScript(dark = true, amoled = false) {
           const wrap = field.closest(
             '[data-e2e="message-input-area"], [class*="Input" i], [class*="Editor" i], [class*="Composer" i], form',
           ) || field.parentElement;
-          if (wrap && !wrap.id?.startsWith('octo-') && wrap.getBoundingClientRect().height <= 180) {
+          if (wrap && !isOctoEl(wrap) && wrap.getBoundingClientRect().height <= 180) {
             if (!nextSurface.has(wrap)) nextSurface.set(wrap, 'chat-input');
           }
         }
@@ -4900,7 +5172,7 @@ function syncScript(dark = true, amoled = false) {
       for (const node of root.querySelectorAll(
         'span, p, div, a, strong, em, b, i, small, label, time, button, h1, h2, h3, h4, h5, h6, li, td, th, input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]',
       )) {
-        if (node.id?.startsWith('octo-')) continue;
+        if (isOctoEl(node)) continue;
         const tag = node.tagName;
         const ce = tag === 'INPUT' || tag === 'TEXTAREA' ? '' : node.getAttribute('contenteditable');
         const isField = tag === 'INPUT' || tag === 'TEXTAREA' || ce === 'true' || ce === 'plaintext-only';
@@ -4917,6 +5189,7 @@ function syncScript(dark = true, amoled = false) {
         if (
           hasPlannedAncestor(node, 'chat-active', true) ||
           hasPlannedAncestor(node, 'chat-hover', true) ||
+          isSmallAvatarNode(node) ||
           node.matches(':disabled, [role="button"][aria-disabled="true"]:not([class*="Player"] *), video, img, svg') ||
           node.closest(
             'button:disabled, [role="button"][aria-disabled="true"]:not([class*="Player"] *), [' +
@@ -4931,7 +5204,7 @@ function syncScript(dark = true, amoled = false) {
               ACCENT +
               '="switch"], [' +
               ACCENT +
-              '="switch-off"], [data-e2e="inbox-badge"], [role="tooltip"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="DivSideNavContainer"], [' +
+              '="switch-off"], [data-e2e="inbox-badge"], [data-octo-streak], [role="tooltip"], [class*="Sticker" i], [class*="DivSideNavContainer"], [' +
               SURFACE +
               '="sidenav"]',
           )
@@ -5011,15 +5284,26 @@ function syncScript(dark = true, amoled = false) {
     // соседи той же высоты. Выбранная строка — капсула, строка под курсором — hover.
     const isListRow = (el, r) => {
       if (r.width < 44 || r.height < 36 || r.height > 150) return false;
+      const checkSiblings = (item, itemRect, container) => {
+        if (!container) return false;
+        let similar = 0;
+        for (const sibling of container.children) {
+          if (sibling === item || sibling.tagName !== item.tagName) continue;
+          const sr = sibling.getBoundingClientRect();
+          if (Math.abs(sr.height - itemRect.height) <= 12 && Math.abs(sr.width - itemRect.width) <= 24) {
+            similar += 1;
+            if (similar >= 2) return true;
+          }
+        }
+        return false;
+      };
       const parent = el.parentElement;
       if (!parent) return false;
-      let similar = 0;
-      for (const sibling of parent.children) {
-        if (sibling === el || sibling.tagName !== el.tagName) continue;
-        const sr = sibling.getBoundingClientRect();
-        if (Math.abs(sr.height - r.height) <= 12 && Math.abs(sr.width - r.width) <= 24) {
-          similar += 1;
-          if (similar >= 2) return true;
+      if (checkSiblings(el, r, parent)) return true;
+      if (parent.children.length === 1 && parent.parentElement) {
+        const pr = parent.getBoundingClientRect();
+        if (Math.abs(pr.height - r.height) <= 16 && Math.abs(pr.width - r.width) <= 24) {
+          return checkSiblings(parent, pr, parent.parentElement);
         }
       }
       return false;
@@ -5031,40 +5315,42 @@ function syncScript(dark = true, amoled = false) {
     let hoverFrame = 0;
     let hoverRetryTimer = null;
     let lastHoverTarget = null;
-    const hasLightHoverPaint = (el, r) => {
-      if (
-        isLightColor(getComputedStyle(el).backgroundColor) ||
-        isLightColor(getComputedStyle(el, '::before').backgroundColor) ||
-        isLightColor(getComputedStyle(el, '::after').backgroundColor)
-      ) {
-        return true;
+    let lastVolHoverScanAt = 0;
+
+    const collectHoverRoots = () => {
+      const roots = [document];
+      if (typeof collectShadowRoots === 'function') {
+        for (const sr of collectShadowRoots(document)) roots.push(sr);
       }
-      if (el.childElementCount <= 6) {
-        for (const ch of el.children) {
-          if (ch.id?.startsWith('octo-') || ch.matches('img, video, canvas, svg, [class*="Avatar" i], [class*="Badge" i]')) {
-            continue;
-          }
-          if (ch.clientWidth >= r.width * 0.65 && ch.clientHeight >= r.height * 0.65) {
-            if (
-              isLightColor(getComputedStyle(ch).backgroundColor) ||
-              isLightColor(getComputedStyle(ch, '::before').backgroundColor) ||
-              isLightColor(getComputedStyle(ch, '::after').backgroundColor)
-            ) {
-              return true;
-            }
-          }
-        }
-      }
-      return false;
+      return roots;
     };
 
     const syncChatHover = () => {
       hoverFrame = 0;
       if (MODE !== 'dark' || !isMessagesContext()) return;
-      for (const el of document.querySelectorAll('[' + SURFACE + '="chat-hover"]')) {
-        if (!el.matches(':hover')) el.removeAttribute(SURFACE);
+      const hoverRoots = collectHoverRoots();
+      for (const scopeRoot of hoverRoots) {
+        for (const el of scopeRoot.querySelectorAll('[' + SURFACE + '="chat-hover"]')) {
+          if (!el.matches(':hover')) {
+            el.removeAttribute(SURFACE);
+            const r = el.getBoundingClientRect();
+            if (hasLightPaint(el, r)) {
+              el.setAttribute(SURFACE, 'chat-active');
+            }
+          }
+        }
       }
-      const chain = Array.from(document.querySelectorAll(':hover')).reverse();
+      let chain = [];
+      for (let i = hoverRoots.length - 1; i >= 1; i -= 1) {
+        const srChain = Array.from(hoverRoots[i].querySelectorAll(':hover')).reverse();
+        if (srChain.length) {
+          chain = srChain;
+          break;
+        }
+      }
+      if (!chain.length) {
+        chain = Array.from(document.querySelectorAll(':hover')).reverse();
+      }
       if (!chain.length) return;
       const candidates = [];
       for (const el of chain) {
@@ -5082,7 +5368,7 @@ function syncScript(dark = true, amoled = false) {
             break;
           }
         }
-        if (!el.id?.startsWith('octo-')) candidates.push(el);
+        if (!isOctoEl(el)) candidates.push(el);
       }
       if (!candidates.length) return;
       const existingHover = candidates.find((el) => el.getAttribute(SURFACE) === 'chat-hover');
@@ -5099,17 +5385,24 @@ function syncScript(dark = true, amoled = false) {
           toProbe.push(el);
         }
       }
-      let row = null;
+      let ownRow = null;
+      let childRow = null;
       for (const el of candidates) {
         if (el.clientHeight < 36 || el.clientHeight > 150 || el.clientWidth < 44) continue;
         const r = el.getBoundingClientRect();
         if (r.width < 44 || r.height < 36 || r.height > 150) continue;
-        if (hasLightHoverPaint(el, r)) {
-          row = el;
+        if (isTransparentSingleChildWrapper(el, r)) continue;
+        if (hasOwnLightPaint(el)) {
+          ownRow = el;
+        } else if (hasLightPaint(el, r)) {
+          childRow = el;
         }
       }
-      for (const el of document.querySelectorAll('[' + SURFACE + '="chat-hover"]')) {
-        if (el !== row) el.removeAttribute(SURFACE);
+      const row = ownRow || childRow;
+      for (const scopeRoot of hoverRoots) {
+        for (const el of scopeRoot.querySelectorAll('[' + SURFACE + '="chat-hover"]')) {
+          if (el !== row) el.removeAttribute(SURFACE);
+        }
       }
       if (row) {
         row.setAttribute(SURFACE, 'chat-hover');
@@ -5120,18 +5413,33 @@ function syncScript(dark = true, amoled = false) {
     };
 
     const onPointerMove = (event) => {
-      if (event?.type === 'pointerover' && event.target instanceof Element) {
-        const player = event.target.closest(
+      const hitTarget =
+        (typeof event?.composedPath === 'function' && event.composedPath()[0]) || event?.target;
+      if (event?.type === 'pointerover' && hitTarget instanceof Element) {
+        const player = hitTarget.closest(
           '[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [data-e2e="feed-video"]',
         );
         if (player && !player.dataset.octoHoverScanned) {
           player.dataset.octoHoverScanned = '1';
           scheduleScan();
+        } else if (
+          hitTarget.closest(
+            '[' +
+              SURFACE +
+              '="player-controls"], [data-e2e="anchoring-playback-chrome"], [data-e2e*="volume" i], [data-cinema-playback-control="volume"], [class*="Volume" i], [class*="VoiceControl" i], [class*="Sound" i]',
+          )
+        ) {
+          const now = Date.now();
+          if (now - lastVolHoverScanAt > 350) {
+            lastVolHoverScanAt = now;
+            scheduleScan();
+          }
         }
       }
-      if (MODE !== 'dark' || !isMessagesContext()) return;
-      if (event?.type === 'pointermove' && event.target === lastHoverTarget) return;
-      if (event?.target instanceof Element) lastHoverTarget = event.target;
+      if (MODE !== 'dark') return;
+      if (event?.type === 'pointermove' && hitTarget === lastHoverTarget) return;
+      if (!isMessagesContext()) return;
+      if (hitTarget instanceof Element) lastHoverTarget = hitTarget;
       if (!hoverFrame) hoverFrame = requestAnimationFrame(syncChatHover);
       if (event?.type === 'pointerover') {
         clearTimeout(hoverRetryTimer);
@@ -5142,8 +5450,57 @@ function syncScript(dark = true, amoled = false) {
       }
     };
 
+    const syncSwitchChildren = (sw, swRect, accentWrites) => {
+      const descendants = [];
+      for (const child of sw.children) {
+        if (isOctoEl(child) || child.matches('input, svg') || child.closest('svg')) continue;
+        descendants.push({ el: child, depth: 1 });
+        for (const grand of child.children) {
+          if (isOctoEl(grand) || grand.matches('input, svg') || grand.closest('svg')) continue;
+          descendants.push({ el: grand, depth: 2 });
+        }
+      }
+      const thumbs = new Set();
+      let firstThumb = null;
+      for (const { el: d } of descendants) {
+        const isSemanticThumb =
+          d.matches(
+            '[class*="Thumb" i], [class*="Knob" i], [class*="Dot" i], [class*="Handle" i], [class*="Circle" i]',
+          ) && !d.matches('[class*="Track" i]');
+        const cr = d.getBoundingClientRect();
+        const isGeomKnob =
+          d.children.length === 0 &&
+          cr.width >= 6 &&
+          cr.height >= 6 &&
+          cr.width < swRect.width * 0.68 &&
+          cr.height <= swRect.height + 4 &&
+          Math.abs(cr.width - cr.height) <= Math.max(6, cr.height * 0.45);
+        if (isSemanticThumb || isGeomKnob) {
+          thumbs.add(d);
+          if (!firstThumb) firstThumb = d;
+          accentWrites.set.set(d, 'switch-thumb');
+        }
+      }
+      for (const { el: d, depth } of descendants) {
+        if (depth !== 1 || thumbs.has(d)) continue;
+        const cr = d.getBoundingClientRect();
+        const fullSpan = cr.width >= swRect.width * 0.72 && cr.height >= swRect.height * 0.72;
+        let wrapsThumb = false;
+        for (const t of thumbs) {
+          if (d.contains(t)) {
+            wrapsThumb = true;
+            break;
+          }
+        }
+        if (fullSpan || wrapsThumb) {
+          accentWrites.set.set(d, 'switch-track');
+        }
+      }
+      return firstThumb;
+    };
+
     const classify = (el, accentWrites) => {
-      if (!(el instanceof Element) || el.id?.startsWith('octo-')) return;
+      if (!(el instanceof Element) || isOctoEl(el)) return;
       const existing = el.getAttribute(ACCENT);
 
       // Собственный текст элемента (без потомков). Трек переключателя текста не
@@ -5162,7 +5519,14 @@ function syncScript(dark = true, amoled = false) {
         return;
       }
 
-      if (existing === 'badge' || existing === 'progress') return;
+      if (
+        existing === 'badge' ||
+        existing === 'progress' ||
+        existing === 'switch-thumb' ||
+        existing === 'switch-track'
+      ) {
+        return;
+      }
       if (existing === 'primary') {
         if (
           el.getAttribute('aria-pressed') === 'true' ||
@@ -5178,6 +5542,16 @@ function syncScript(dark = true, amoled = false) {
         return;
       }
       if (el.parentElement?.closest('[' + ACCENT + '="switch"], [' + ACCENT + '="switch-off"]')) {
+        return;
+      }
+      if (
+        el.closest(
+          '[role="slider"], [' +
+            SURFACE +
+            '="player-volume-slider"], [class*="VolumeControl" i], [class*="VoiceControl" i], [class*="VolumeSlider" i]',
+        )
+      ) {
+        if (existing === 'switch' || existing === 'switch-off') accentWrites.del.add(el);
         return;
       }
 
@@ -5200,6 +5574,7 @@ function syncScript(dark = true, amoled = false) {
         }
 
         if (isSwitchControl || isPillInPlayer) {
+          const thumb = syncSwitchChildren(el, elRect, accentWrites);
           const checkedHost = el.closest('[aria-checked], [data-checked]');
           const checkbox = el.matches('input[type="checkbox"]')
             ? el
@@ -5219,6 +5594,14 @@ function syncScript(dark = true, amoled = false) {
             if (checkedAttr !== null && checkedAttr !== prev) {
               el.dataset.octoMd3Checked = checkedAttr;
               accentWrites.set.set(el, checkedAttr === 'true' ? 'switch' : 'switch-off');
+            } else if (checkedAttr === null && thumb) {
+              const thumbRect = thumb.getBoundingClientRect();
+              const thumbRight =
+                thumbRect.width > 0 &&
+                thumbRect.width < elRect.width * 0.68 &&
+                thumbRect.left + thumbRect.width / 2 > elRect.left + elRect.width / 2 + 2;
+              const nextAccent = thumbRight ? 'switch' : 'switch-off';
+              if (existing !== nextAccent) accentWrites.set.set(el, nextAccent);
             }
             return;
           }
@@ -5226,9 +5609,10 @@ function syncScript(dark = true, amoled = false) {
           const parsed = parseRgb(bg);
           const red = isTikTokRed(bg);
           const cyan = isTikTokCyan(bg);
-          const firstChildW = el.firstElementChild ? el.firstElementChild.getBoundingClientRect().width : 0;
+          const thumbRect = thumb ? thumb.getBoundingClientRect() : null;
           const looksLikeTrack = Boolean(
-            parsed && (el.children.length === 0 || (firstChildW > 0 && firstChildW < elRect.width * 0.65)),
+            parsed &&
+              (el.children.length === 0 || (thumbRect && thumbRect.width > 0 && thumbRect.width < elRect.width * 0.68)),
           );
           if (
             !red &&
@@ -5240,9 +5624,8 @@ function syncScript(dark = true, amoled = false) {
             return;
           }
           let thumbRight = false;
-          if (checkedAttr === null && !red && !cyan && el.children.length === 1) {
-            const thumbRect = el.firstElementChild.getBoundingClientRect();
-            if (thumbRect.width > 0 && thumbRect.width < elRect.width * 0.65) {
+          if (checkedAttr === null && !red && !cyan && thumbRect) {
+            if (thumbRect.width > 0 && thumbRect.width < elRect.width * 0.68) {
               thumbRight = thumbRect.left + thumbRect.width / 2 > elRect.left + elRect.width / 2 + 2;
             }
           }
@@ -5350,14 +5733,18 @@ function syncScript(dark = true, amoled = false) {
     const isTopHeaderSvg = (svg, r = svg.getBoundingClientRect()) =>
       Boolean(svg.closest(HDR_ANCESTOR_SELECTOR)) ||
       (r.top >= -4 &&
-        r.top <= 110 &&
-        r.bottom <= 145 &&
+        r.top <= (isMessagesContext() ? 130 : 110) &&
+        r.bottom <= (isMessagesContext() ? 165 : 145) &&
         r.width <= 320 &&
         r.height <= 64 &&
-        !svg.closest('main, [role="main"], [class*="Video"], [class*="Player"]'));
+        !svg.closest(
+          isMessagesContext()
+            ? '[class*="Video"], [class*="Player"]'
+            : 'main, [role="main"], [class*="Video"], [class*="Player"]',
+        ));
 
     const checkSvgContrast = (svg, iconWrites, bgCache, mediaRects, strictPlayer = false) => {
-      if (!(svg instanceof Element) || svg.id?.startsWith('octo-')) return;
+      if (!(svg instanceof Element) || isOctoEl(svg)) return;
       const inPlayerCtrl =
         strictPlayer ||
         Boolean(
@@ -5381,7 +5768,7 @@ function syncScript(dark = true, amoled = false) {
             ACCENT +
             '="tonal"], [' +
             ACCENT +
-            '="badge"], [role="tooltip"], [data-octo-md3-logo="1"], [data-octo-brand], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="Lottie" i], [class*="DivSideNavContainer"], [' +
+            '="badge"], [data-octo-streak], [role="tooltip"], [data-octo-md3-logo="1"], [data-octo-brand], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="Lottie" i], [class*="DivSideNavContainer"], [' +
             SURFACE +
             '="sidenav"]',
         ) ||
@@ -5489,12 +5876,23 @@ function syncScript(dark = true, amoled = false) {
 
     const isVolumeSlider = (sb) => {
       if (!(sb instanceof Element)) return false;
+      if (
+        sb.closest(
+          '[data-e2e="cinema-playback-panel-volume"], [data-cinema-playback-panel="volume"], [data-e2e="cinema-playback-control-volume"], [data-cinema-playback-control="volume"]',
+        )
+      ) {
+        return true;
+      }
       const info =
         String(sb.className || '') +
         ' ' +
         String(sb.getAttribute('aria-label') || '') +
         ' ' +
-        String(sb.getAttribute('data-e2e') || '');
+        String(sb.getAttribute('data-e2e') || '') +
+        ' ' +
+        String(sb.getAttribute('data-cinema-playback-panel') || '') +
+        ' ' +
+        String(sb.getAttribute('data-cinema-playback-control') || '');
       return /(?:volume|sound|audio|mute|громкост|звук)/i.test(info);
     };
 
@@ -5532,13 +5930,14 @@ function syncScript(dark = true, amoled = false) {
       }
     };
 
-    const pickBestVideo = (videos, sb) => {
+    const pickBestVideo = (videos, sb, measuredRect = null) => {
       if (!videos || !videos.length) return null;
       if (videos.length === 1) return videos[0];
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 900;
       const sbRect =
-        sb && typeof sb.getBoundingClientRect === 'function' ? sb.getBoundingClientRect() : null;
+        measuredRect ||
+        (sb && typeof sb.getBoundingClientRect === 'function' ? sb.getBoundingClientRect() : null);
       const hasSbRect = Boolean(sbRect && sbRect.width > 0);
       const visible = [];
       for (const v of videos) {
@@ -5578,21 +5977,22 @@ function syncScript(dark = true, amoled = false) {
       return videos[0];
     };
 
-    const findSeekVideo = (sb) => {
+    const findSeekVideo = (sb, measuredRect = null) => {
       let cur = sb.parentElement;
       for (let depth = 0; depth < 7 && cur && cur !== document.body; depth += 1) {
         const videos = cur.querySelectorAll('video');
-        if (videos.length) return pickBestVideo(videos, sb);
+        if (videos.length) return pickBestVideo(videos, sb, measuredRect);
         cur = cur.parentElement;
       }
-      return pickBestVideo(document.querySelectorAll('video'), sb);
+      return pickBestVideo(document.querySelectorAll('video'), sb, measuredRect);
     };
 
-    const readSeekProgress = (sb, cachedVideo, meta) => {
+    const readSeekProgress = (sb, cachedVideo, meta, measuredRect = null) => {
       if (activeSeekDrag && activeSeekDrag.sb === sb) {
         return activeSeekDrag.progress;
       }
-      const video = cachedVideo && cachedVideo.isConnected ? cachedVideo : findSeekVideo(sb);
+      const video =
+        cachedVideo && cachedVideo.isConnected ? cachedVideo : findSeekVideo(sb, measuredRect);
       if (meta && meta.settledUntil > performance.now()) {
         if (
           video &&
@@ -5605,7 +6005,7 @@ function syncScript(dark = true, amoled = false) {
           return meta.settledProgress;
         }
       }
-      const sbRect = sb.getBoundingClientRect();
+      const sbRect = measuredRect || sb.getBoundingClientRect();
       if (!sbRect.width) return 0;
       const readThumb = () => {
         const thumb =
@@ -5668,6 +6068,212 @@ function syncScript(dark = true, amoled = false) {
       return 0;
     };
 
+    const formatBookmarkStamp = (seconds) => {
+      const total = Math.max(0, Math.round(Number(seconds) || 0));
+      const hours = Math.floor(total / 3600);
+      const mins = Math.floor((total % 3600) / 60);
+      const secs = String(total % 60).padStart(2, '0');
+      return hours > 0 ? hours + ':' + String(mins).padStart(2, '0') + ':' + secs : mins + ':' + secs;
+    };
+
+    const extractSeekUrlParts = (rawUrl) => {
+      if (typeof rawUrl !== 'string' || !rawUrl.trim()) return { videoId: '', pageKey: '' };
+      const idMatch = rawUrl.match(/\\/(?:video|photo)\\/(\\d+)/i);
+      let pageKey = '';
+      try {
+        const parsed = new URL(rawUrl, location.href);
+        const pathname = parsed.pathname.replace(/\\/+$/, '') || '/';
+        pageKey = parsed.origin + pathname;
+      } catch {
+        pageKey = '';
+      }
+      return { videoId: idMatch ? idMatch[1] : '', pageKey };
+    };
+
+    const resolveSeekbarIdentity = (sb, video) => {
+      const videoIds = new Set();
+      const pageKeys = new Set();
+      const addUrl = (raw) => {
+        const parts = extractSeekUrlParts(raw);
+        if (parts.videoId) videoIds.add(parts.videoId);
+        if (parts.pageKey) pageKeys.add(parts.pageKey);
+      };
+
+      const container =
+        sb.closest(
+          '[data-e2e="feed-video"], [data-e2e="browse-video"], [data-e2e="recommend-list-item-container"], article, [class*="DivItemContainer"], [class*="DivVideoDetailContainer"], [class*="DivBrowserModeContainer"]',
+        ) ||
+        video?.parentElement ||
+        sb.parentElement;
+
+      if (container) {
+        const attrUrl = container.getAttribute?.('data-octo-video-url');
+        if (attrUrl) addUrl(attrUrl);
+        const attrId =
+          container.getAttribute?.('data-video-id') || container.getAttribute?.('data-item-id');
+        if (attrId && /^\\d+$/.test(attrId)) videoIds.add(attrId);
+        const link = container.querySelector?.('a[href*="/video/"], a[href*="/photo/"]');
+        if (link?.href) addUrl(link.href);
+      }
+
+      if (typeof window.__octoSeekPageUrl === 'string') {
+        addUrl(window.__octoSeekPageUrl);
+      }
+      if (!/^about:/i.test(location.href)) {
+        addUrl(location.href);
+      }
+
+      return { videoIds, pageKeys };
+    };
+
+    const matchSeekBookmarks = (sb, video, duration) => {
+      const all = Array.isArray(window.__octoSeekBookmarks) ? window.__octoSeekBookmarks : [];
+      if (!all.length || !Number.isFinite(duration) || duration <= 0) return [];
+      const { videoIds, pageKeys } = resolveSeekbarIdentity(sb, video);
+
+      const matched = [];
+      const seenTimes = new Set();
+      for (const item of all) {
+        const time = Math.round(Number(item?.time) || 0);
+        const endTime = Number(item?.endTime) > time ? Math.round(Number(item.endTime)) : 0;
+        if (!endTime && time <= 0) continue;
+        if (time < 0 || time > duration + 0.5) continue;
+        if (!endTime && seenTimes.has(time)) continue;
+        const wildcard = item?.videoId === '*';
+        const idHit = !wildcard && item?.videoId && videoIds.has(String(item.videoId));
+        const pageHit = item?.pageKey && pageKeys.has(String(item.pageKey));
+        if (!wildcard && !idHit && !pageHit) continue;
+        if (!endTime) seenTimes.add(time);
+        matched.push({ ...item, time, ...(endTime ? { endTime } : {}) });
+        if (matched.length >= 64) break;
+      }
+      return matched;
+    };
+
+    const renderSeekMarkers = (sb, meta, video, width, duration) => {
+      if (meta.isVolume || isVolumeSlider(sb)) {
+        meta.isVolume = true;
+        if (meta.markersEl) {
+          meta.markersEl.remove();
+          meta.markersEl = null;
+        }
+        meta.lastMarkersKey = '';
+        return;
+      }
+
+      const matched = matchSeekBookmarks(sb, video, duration);
+      const key =
+        Math.round(width) +
+        ':' +
+        Math.round(duration * 10) +
+        ':' +
+        matched
+          .map(
+            (m) =>
+              (m.id || '') +
+              '@' +
+              m.time +
+              '-' +
+              (m.endTime || '') +
+              ':' +
+              (m.color || '') +
+              ':' +
+              (m.note || ''),
+          )
+          .join('|');
+      if (meta.lastMarkersKey === key && (!matched.length || meta.markersEl?.isConnected)) {
+        return;
+      }
+      meta.lastMarkersKey = key;
+
+      if (!matched.length) {
+        if (meta.markersEl) {
+          meta.markersEl.remove();
+          meta.markersEl = null;
+        }
+        return;
+      }
+
+      let layer = meta.markersEl;
+      if (!layer || !layer.isConnected || layer.parentElement !== sb) {
+        layer = sb.querySelector(':scope > .octo-md3-seek-markers');
+        if (!layer) {
+          layer = document.createElement('div');
+          layer.className = 'octo-md3-seek-markers';
+          sb.appendChild(layer);
+        }
+        meta.markersEl = layer;
+      }
+
+      const pad = 5;
+      const usable = Math.max(0, width - pad * 2);
+      const frag = document.createDocumentFragment();
+      for (const item of matched) {
+        if (item.endTime && item.endTime > item.time) {
+          const rStart = Math.max(0, Math.min(1, item.time / duration));
+          const rEnd = Math.max(rStart, Math.min(1, item.endTime / duration));
+          const leftPx = pad + usable * rStart;
+          const segWidth = Math.max(4, usable * (rEnd - rStart));
+          const seg = document.createElement('div');
+          seg.className = 'octo-md3-seek-segment';
+          seg.dataset.time = String(item.time);
+          seg.style.left = leftPx.toFixed(1) + 'px';
+          seg.style.width = segWidth.toFixed(1) + 'px';
+          if (item.color) seg.style.setProperty('--octo-marker-color', item.color);
+          const stamp = formatBookmarkStamp(item.time) + '–' + formatBookmarkStamp(item.endTime);
+          const label = item.note ? stamp + ' — ' + item.note : stamp;
+          seg.title = label;
+          seg.setAttribute('aria-label', label);
+          frag.appendChild(seg);
+          continue;
+        }
+        const ratio = Math.max(0, Math.min(1, item.time / duration));
+        const leftPx = pad + usable * ratio;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'octo-md3-seek-marker';
+        btn.dataset.time = String(item.time);
+        if (item.id) btn.dataset.bookmarkId = String(item.id);
+        btn.style.left = leftPx.toFixed(1) + 'px';
+        if (item.color) btn.style.setProperty('--octo-marker-color', item.color);
+        const stamp = formatBookmarkStamp(item.time);
+        const label = item.note
+          ? stamp + ' — ' + item.note
+          : item.title
+            ? stamp + ' — ' + item.title
+            : stamp;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        frag.appendChild(btn);
+      }
+      layer.replaceChildren(frag);
+    };
+
+    const jumpToBookmarkMarker = (sb, seconds) => {
+      if (!sb) return false;
+      const meta = seekbarState.get(sb);
+      const video = meta?.video && meta.video.isConnected ? meta.video : findSeekVideo(sb);
+      const targetTime = Number(seconds);
+      if (!video || !Number.isFinite(targetTime) || targetTime < 0) return false;
+
+      const duration = Number(video.duration);
+      const hasDur = Number.isFinite(duration) && duration > 0;
+      const clamped = hasDur ? Math.max(0, Math.min(duration, targetTime)) : targetTime;
+      try {
+        video.currentTime = clamped;
+      } catch {
+        /* элемент видео ещё не готов */
+      }
+      if (meta && hasDur) {
+        meta.settledProgress = Math.max(0, Math.min(1, clamped / duration));
+        meta.settledUntil = performance.now() + 900;
+        meta.dirty = true;
+      }
+      suppressSeekClick = { sb, until: performance.now() + 450 };
+      scheduleSeekLoop(true);
+      return true;
+    };
+
     const drawSeekbar = (sb, dt, reduced, themeColors, vh) => {
       const meta = seekbarState.get(sb);
       if (!meta || !meta.canvas.isConnected) return { keep: false, animating: false };
@@ -5684,7 +6290,7 @@ function syncScript(dark = true, amoled = false) {
 
       const dragging = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
       if (!meta.video || !meta.video.isConnected || (!dragging && meta.video.paused)) {
-        meta.video = findSeekVideo(sb);
+        meta.video = findSeekVideo(sb, rect);
       }
       const video = meta.video;
       const isPlaying = Boolean(video && !video.paused && !video.ended);
@@ -5693,16 +6299,18 @@ function syncScript(dark = true, amoled = false) {
         sb.matches(':hover') ||
         sb.matches(':active') ||
         Boolean(sb.closest('[' + SURFACE + '="player-controls-wrap"]:hover'));
-      const progress = readSeekProgress(sb, video, meta);
+      const progress = readSeekProgress(sb, video, meta, rect);
       const width = Math.round(rect.width);
       const { primary, onSurface } = themeColors;
+
+      renderSeekMarkers(sb, meta, video, width, Number(video?.duration) || 0);
 
       const sameColors = meta.lastPrimary === primary && meta.lastOnSurface === onSurface;
       const sameProgress = Math.abs(progress - meta.lastProgress) < 0.0004;
       const sameStatic =
         meta.drawnOnce &&
         !meta.dirty &&
-        !isPlaying &&
+        (!isPlaying || reduced) &&
         hovered === meta.lastHovered &&
         width === meta.lastWidth &&
         sameProgress &&
@@ -5712,7 +6320,7 @@ function syncScript(dark = true, amoled = false) {
       }
 
       const height = 20;
-      const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       const targetW = Math.round(width * dpr);
       const targetH = Math.round(height * dpr);
       if (meta.canvas.width !== targetW || meta.canvas.height !== targetH) {
@@ -5810,6 +6418,28 @@ function syncScript(dark = true, amoled = false) {
       return { keep: true, animating: isPlaying && !reduced };
     };
 
+    const seekMotionReduce =
+      typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-reduced-motion: reduce)')
+        : null;
+    let seekThemeCache = null;
+    let seekThemeCacheAt = 0;
+
+    const readSeekThemeColors = (now) => {
+      const rainbow = Boolean(document.documentElement?.hasAttribute('${RAINBOW_ATTR}'));
+      const ttl = rainbow ? 500 : 10000;
+      if (seekThemeCache && now - seekThemeCacheAt < ttl) {
+        return seekThemeCache;
+      }
+      const rootStyle = getComputedStyle(document.documentElement);
+      seekThemeCache = {
+        primary: rootStyle.getPropertyValue('--octo-md-primary').trim() || '#9ac1fc',
+        onSurface: rootStyle.getPropertyValue('--octo-md-on-surface').trim() || '#f2ecf8',
+      };
+      seekThemeCacheAt = now;
+      return seekThemeCache;
+    };
+
     const tickSeekbars = (now) => {
       seekRafId = 0;
       if (document.visibilityState === 'hidden' || !activeSeekbars.size) return;
@@ -5827,15 +6457,9 @@ function syncScript(dark = true, amoled = false) {
       seekLastDrawAt = now;
       const dt = Math.min(0.1, Math.max(0, (now - seekLastTime) / 1000));
       seekLastTime = now;
-      const reduced =
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const reduced = LOW_SPEC || Boolean(seekMotionReduce && seekMotionReduce.matches);
       const vh = window.innerHeight || 900;
-      const rootStyle = getComputedStyle(document.documentElement);
-      const themeColors = {
-        primary: rootStyle.getPropertyValue('--octo-md-primary').trim() || '#9ac1fc',
-        onSurface: rootStyle.getPropertyValue('--octo-md-on-surface').trim() || '#f2ecf8',
-      };
+      const themeColors = readSeekThemeColors(now);
 
       let anyAnimating = false;
       for (const sb of Array.from(activeSeekbars)) {
@@ -5843,7 +6467,11 @@ function syncScript(dark = true, amoled = false) {
           activeSeekbars.delete(sb);
           continue;
         }
-        const res = drawSeekbar(sb, dt, reduced, themeColors, vh);
+        const res = runSafe(
+          'drawSeekbar',
+          () => drawSeekbar(sb, dt, reduced, themeColors, vh),
+          { keep: true, animating: false },
+        );
         if (!res.keep) {
           activeSeekbars.delete(sb);
         } else if (res.animating) {
@@ -5878,7 +6506,9 @@ function syncScript(dark = true, amoled = false) {
           }
         }
       }
-      if (activeSeekbars.size) scheduleSeekLoop(true);
+      if (!activeSeekbars.size) return;
+      if (event?.type === 'timeupdate' && seekRafId) return;
+      scheduleSeekLoop(true);
     };
 
     const detachSeekDragListeners = () => {
@@ -6018,6 +6648,11 @@ function syncScript(dark = true, amoled = false) {
       if (!activeSeekbars.size || event.button !== 0) return;
       const t = event?.target;
       if (!(t instanceof Element)) return;
+      if (t.closest('.octo-md3-seek-marker')) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const sb = t.closest('[' + SURFACE + '="player-seekbar"]');
       if (sb) startSeekDrag(sb, event, 'pointer');
     };
@@ -6026,8 +6661,41 @@ function syncScript(dark = true, amoled = false) {
       if (!activeSeekbars.size || event.button !== 0) return;
       const t = event?.target;
       if (!(t instanceof Element)) return;
+      if (t.closest('.octo-md3-seek-marker')) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       const sb = t.closest('[' + SURFACE + '="player-seekbar"]');
       if (sb) startSeekDrag(sb, event, 'mouse');
+    };
+
+    const onSeekMarkerClick = (event) => {
+      if (!activeSeekbars.size) return;
+      const t = event?.target;
+      if (!(t instanceof Element)) return;
+      const marker = t.closest('.octo-md3-seek-marker');
+      if (!marker) return;
+      const sb = marker.closest('[' + SURFACE + '="player-seekbar"]');
+      if (!sb) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+      jumpToBookmarkMarker(sb, Number(marker.dataset.time));
+    };
+
+    const onSeekMarkerKeyDown = (event) => {
+      if (!activeSeekbars.size) return;
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      const t = event?.target;
+      if (!(t instanceof Element)) return;
+      const marker = t.closest('.octo-md3-seek-marker');
+      if (!marker) return;
+      const sb = marker.closest('[' + SURFACE + '="player-seekbar"]');
+      if (!sb) return;
+      event.preventDefault();
+      event.stopPropagation();
+      jumpToBookmarkMarker(sb, Number(marker.dataset.time));
     };
 
     const onSeekClickGuard = (event) => {
@@ -6080,6 +6748,8 @@ function syncScript(dark = true, amoled = false) {
       document.addEventListener('pointerout', onSeekPointerEvent, true);
       document.addEventListener('pointerdown', onSeekPointerDown, true);
       document.addEventListener('mousedown', onSeekMouseDown, true);
+      document.addEventListener('click', onSeekMarkerClick, true);
+      document.addEventListener('keydown', onSeekMarkerKeyDown, true);
       document.addEventListener('click', onSeekClickGuard, true);
       window.addEventListener('scroll', onSeekScrollOrResize, { passive: true, capture: true });
       window.addEventListener('resize', onSeekScrollOrResize, { passive: true });
@@ -6103,6 +6773,8 @@ function syncScript(dark = true, amoled = false) {
       document.removeEventListener('pointerout', onSeekPointerEvent, true);
       document.removeEventListener('pointerdown', onSeekPointerDown, true);
       document.removeEventListener('mousedown', onSeekMouseDown, true);
+      document.removeEventListener('click', onSeekMarkerClick, true);
+      document.removeEventListener('keydown', onSeekMarkerKeyDown, true);
       document.removeEventListener('click', onSeekClickGuard, true);
       window.removeEventListener('scroll', onSeekScrollOrResize, { capture: true });
       window.removeEventListener('resize', onSeekScrollOrResize);
@@ -6123,6 +6795,8 @@ function syncScript(dark = true, amoled = false) {
         }
         meta = {
           canvas,
+          markersEl: null,
+          isVolume: false,
           phase: 0,
           video: null,
           drawnOnce: false,
@@ -6134,6 +6808,7 @@ function syncScript(dark = true, amoled = false) {
           lastHovered: false,
           lastPrimary: '',
           lastOnSurface: '',
+          lastMarkersKey: '',
         };
         seekbarState.set(sb, meta);
       } else {
@@ -6161,12 +6836,17 @@ function syncScript(dark = true, amoled = false) {
       unbindSeekWakeEvents();
       activeSeekbars.clear();
       document.querySelectorAll('canvas.octo-md3-seek-canvas').forEach((el) => el.remove());
+      document.querySelectorAll('.octo-md3-seek-markers').forEach((el) => el.remove());
       document.querySelectorAll('[' + SEEK_WAVE_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_WAVE_ATTR));
       document.querySelectorAll('[' + SEEK_REL_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_REL_ATTR));
       document.querySelectorAll('[' + SEEK_DRAG_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_DRAG_ATTR));
     };
 
     const syncPlayerControls = (root, bgCache, mediaRects) => {
+      if (window.innerWidth < 1 || window.innerHeight < 1) {
+        zeroViewportPending = true;
+        return new Set();
+      }
       const nextPlayerSurfaces = new Map();
       const nextNavBtns = new Map();
       const nextProgress = new Set();
@@ -6177,7 +6857,7 @@ function syncScript(dark = true, amoled = false) {
       // 1. Связанная вертикальная группа стрелок навигации вверх/вниз в ленте
       const navPrevList = root.querySelectorAll('[data-e2e="feed-navigation-prev"], [data-e2e="arrow-up"]');
       for (const prev of navPrevList) {
-        if (prev.id?.startsWith('octo-')) continue;
+        if (isOctoEl(prev)) continue;
         let container = prev.parentElement;
         for (let depth = 0; depth < 3 && container && container !== document.body; depth += 1) {
           const next = container.querySelector('[data-e2e="feed-navigation-next"], [data-e2e="arrow-down"]');
@@ -6209,12 +6889,12 @@ function syncScript(dark = true, amoled = false) {
       for (const el of root.querySelectorAll(
         '[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [data-e2e="feed-video"]',
       )) {
-        if (el.id?.startsWith('octo-')) continue;
+        if (isOctoEl(el)) continue;
         const r = el.getBoundingClientRect();
         if (r.width >= 180 && r.height >= 160) playerScopes.add(el);
       }
       for (const video of root.querySelectorAll('video')) {
-        if (video.id?.startsWith('octo-') || video.closest('[role="dialog"], [aria-modal="true"]')) continue;
+        if (isOctoEl(video) || video.closest('[role="dialog"], [aria-modal="true"]')) continue;
         const vr = video.getBoundingClientRect();
         if (vr.width < 120 || vr.height < 120) continue;
         const stageHost =
@@ -6225,7 +6905,7 @@ function syncScript(dark = true, amoled = false) {
           stageHost &&
           stageHost !== document.body &&
           stageHost !== document.documentElement &&
-          !stageHost.id?.startsWith('octo-') &&
+          !isOctoEl(stageHost) &&
           !stageHost.matches(
             '[class*="DivBasicPlayerWrapper"], [data-e2e="live-room-content"], main, [role="main"], [id^="main-content-"], [class*="DivFeedContainer"], [class*="DivRecommendList"], [class*="DivItemContainerV2"]',
           )
@@ -6238,22 +6918,84 @@ function syncScript(dark = true, amoled = false) {
           video.parentElement;
         if (innerHost) playerScopes.add(innerHost);
         const outerHost = video.closest(
-          '[class*="DivItemContainerV2"], [class*="DivRecommendList"], [class*="DivBrowserModeContainer"], [class*="DivVideoDetailContainer"], [data-e2e="feed-video"]',
+          '[class*="DivItemContainerV2"], [class*="DivRecommendList"], [class*="DivBrowserModeContainer"], [class*="DivVideoDetailContainer"], [data-e2e="feed-video"], [data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], article, [class*="DivItemContainer"]',
         );
         if (outerHost) playerScopes.add(outerHost);
       }
 
       const globalBars = new Set();
       for (const bar of root.querySelectorAll(
-        '[class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]',
+        '[class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [data-e2e="anchoring-playback-chrome"] [role="toolbar"]',
       )) {
-        if (bar.id?.startsWith('octo-') || bar.querySelector('video')) continue;
+        if (isOctoEl(bar) || bar.querySelector('video')) continue;
         const br = bar.getBoundingClientRect();
         if (br.width >= 120 && br.height >= 16 && br.height <= 140) {
           markPlayerSurface(bar, 'player-controls');
           globalBars.add(bar);
         }
       }
+
+      const scanStructuralBars = (scope, refWidth, refBottom, barSet) => {
+        for (const leaf of scope.querySelectorAll(
+          'time, span, div, [class*="AutoScroll"], [class*="PlaybackRate"], [data-e2e*="video-play"]',
+        )) {
+          if (isOctoEl(leaf)) continue;
+          const isTime =
+            leaf.children.length === 0 &&
+            /^\\s*\\d{1,2}:\\d{2}\\s*\\/\\s*\\d{1,2}:\\d{2}\\s*$/.test(leaf.textContent || '');
+          const isKnownCtrl =
+            !isTime &&
+            leaf.matches('[class*="AutoScroll"], [class*="PlaybackRate"], [data-e2e*="video-play"]');
+          if (!isTime && !isKnownCtrl) continue;
+          let inMarkedBar = false;
+          for (const b of barSet) {
+            if (b.contains(leaf)) {
+              inMarkedBar = true;
+              break;
+            }
+          }
+          if (inMarkedBar) continue;
+          let cur = leaf.parentElement;
+          let picked = null;
+          while (cur && cur !== scope && cur !== document.body && cur !== document.documentElement) {
+            if (
+              cur.querySelector(
+                'video, [data-e2e*="author"], [data-e2e*="desc"], [data-e2e*="follow"]',
+              )
+            ) {
+              break;
+            }
+            const seekCandidates = cur.querySelectorAll(
+              '[class*="SeekBar"], [class*="ProgressBar"], [data-e2e*="seek" i], [role="slider"]',
+            );
+            let hasWideSeekbar = false;
+            for (const cand of seekCandidates) {
+              if (!isVolumeSlider(cand) && cand.getBoundingClientRect().width >= 120) {
+                hasWideSeekbar = true;
+                break;
+              }
+            }
+            if (hasWideSeekbar) {
+              break;
+            }
+            const cr = cur.getBoundingClientRect();
+            if (cr.height > 92) break;
+            if (
+              cr.width >= refWidth * 0.45 &&
+              cr.height >= 22 &&
+              cr.bottom >= refBottom - 140
+            ) {
+              picked = cur;
+            }
+            cur = cur.parentElement;
+          }
+          if (picked) {
+            markPlayerSurface(picked, 'player-controls');
+            barSet.add(picked);
+            globalBars.add(picked);
+          }
+        }
+      };
 
       for (const scope of playerScopes) {
         const sr = scope.getBoundingClientRect();
@@ -6264,48 +7006,7 @@ function syncScript(dark = true, amoled = false) {
 
         // Структурный поиск нижней панели по таймкоду / автопрокрутке / скорости / звуку
         if (localBars.size === 0) {
-          for (const leaf of scope.querySelectorAll(
-            'time, span, div, [class*="AutoScroll"], [class*="PlaybackRate"], [data-e2e*="video-play"]',
-          )) {
-            if (leaf.id?.startsWith('octo-')) continue;
-            const isTime =
-              leaf.children.length === 0 &&
-              /^\\s*\\d{1,2}:\\d{2}\\s*\\/\\s*\\d{1,2}:\\d{2}\\s*$/.test(leaf.textContent || '');
-            const isKnownCtrl =
-              !isTime &&
-              leaf.matches('[class*="AutoScroll"], [class*="PlaybackRate"], [data-e2e*="video-play"]');
-            if (!isTime && !isKnownCtrl) continue;
-            let inMarkedBar = false;
-            for (const b of localBars) {
-              if (b.contains(leaf)) {
-                inMarkedBar = true;
-                break;
-              }
-            }
-            if (inMarkedBar) continue;
-            let cur = leaf.parentElement;
-            let picked = null;
-            while (cur && cur !== scope && cur !== document.body) {
-              if (
-                cur.querySelector(
-                  'video, [data-e2e*="author"], [data-e2e*="desc"], [data-e2e*="follow"], [class*="SeekBar"], [class*="ProgressBar"], [role="slider"]',
-                )
-              ) {
-                break;
-              }
-              const cr = cur.getBoundingClientRect();
-              if (cr.height > 92) break;
-              if (cr.width >= sr.width * 0.45 && cr.height >= 22 && cr.bottom >= sr.bottom - 110) {
-                picked = cur;
-              }
-              cur = cur.parentElement;
-            }
-            if (picked) {
-              markPlayerSurface(picked, 'player-controls');
-              localBars.add(picked);
-              globalBars.add(picked);
-            }
-          }
+          scanStructuralBars(scope, sr.width, sr.bottom, localBars);
         }
 
         for (const bar of localBars) {
@@ -6325,21 +7026,72 @@ function syncScript(dark = true, amoled = false) {
         // Прогресс-бар (seekbar) и ползунок внутри плеера (внутри scope и вне его)
       }
 
+      if (globalBars.size === 0 && playerScopes.size > 0) {
+        scanStructuralBars(
+          root,
+          window.innerWidth || 1280,
+          window.innerHeight || 900,
+          globalBars,
+        );
+      }
+
+      const markVolumeSlider = (vol) => {
+        if (!(vol instanceof Element) || isOctoEl(vol)) return;
+        markPlayerSurface(vol, 'player-volume-slider');
+        for (const child of vol.querySelectorAll('div, span, button')) {
+          if (isOctoEl(child)) continue;
+          const cr = child.getBoundingClientRect();
+          if (cr.width < 4 || cr.height < 4) continue;
+          const isExplicitThumb =
+            child.matches(
+              '[class*="Circle" i], [class*="Dot" i], [class*="Thumb" i], [class*="Handle" i], [class*="Knob" i]',
+            ) && !child.matches('[class*="Track" i]');
+          const isKnobShape =
+            child.children.length === 0 &&
+            !child.querySelector('svg') &&
+            !(child.textContent || '').trim() &&
+            cr.width >= 6 &&
+            cr.width <= 26 &&
+            cr.height >= 6 &&
+            cr.height <= 26 &&
+            Math.abs(cr.width - cr.height) <= 8;
+          if (isExplicitThumb || isKnobShape) {
+            markPlayerSurface(child, 'player-volume-thumb');
+          }
+        }
+      };
+
       const SEEKBAR_CHILD_NOISE =
         '[class*="Track" i], [class*="Background" i], [class*="Played" i], [class*="Fill" i], [class*="Buffer" i], [class*="Thumb" i], [class*="Circle" i], [class*="Dot" i]';
       for (const sb of root.querySelectorAll(
-        '[class*="SeekBar"], [class*="ProgressBar"], [class*="DivSlider"], [role="slider"]',
+        '[class*="SeekBar"], [class*="ProgressBar"], [class*="DivSlider"], [data-e2e*="seek" i], [role="slider"]',
       )) {
         if (
-          sb.id?.startsWith('octo-') ||
+          isOctoEl(sb) ||
           sb.querySelector('video') ||
           sb.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="drawer"], [role="dialog"], nav')
         ) {
           continue;
         }
+        const r = sb.getBoundingClientRect();
+        const isVerticalSlider =
+          sb.matches('[role="slider"], [class*="DivSlider"]') &&
+          (sb.getAttribute('aria-orientation') === 'vertical' ||
+            (r.height > r.width * 1.4 && r.width <= 80 && r.height >= 48));
+        if (isVolumeSlider(sb) || isVerticalSlider) {
+          markVolumeSlider(sb);
+          continue;
+        }
+        const hasFillAndThumb = Boolean(
+          sb.querySelector('[class*="Progress" i], [class*="Played" i], [class*="Fill" i]') &&
+            sb.querySelector('[class*="Circle" i], [class*="Dot" i], [class*="Thumb" i]'),
+        );
         if (
-          sb.matches(SEEKBAR_CHILD_NOISE) ||
-          (sb.matches('[class*="Progress" i]') && !sb.matches('[class*="ProgressBar" i]'))
+          !sb.matches('[role="slider"]') &&
+          ((sb.matches(SEEKBAR_CHILD_NOISE) && !hasFillAndThumb) ||
+            (sb.matches('[class*="Progress" i]') &&
+              !sb.matches('[class*="ProgressBar" i]') &&
+              !hasFillAndThumb))
         ) {
           continue;
         }
@@ -6351,9 +7103,25 @@ function syncScript(dark = true, amoled = false) {
           }
         }
         if (parentHasSeek) continue;
-        const r = sb.getBoundingClientRect();
         const isDraggingThis = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
-        if (r.width < 80 || r.height < 1 || (!isDraggingThis && r.height > 48)) continue;
+        let hasVisibleChildBar = false;
+        if (r.width >= 80 && r.height < 1) {
+          for (const ch of sb.querySelectorAll('*')) {
+            if (isOctoEl(ch)) continue;
+            const cr = ch.getBoundingClientRect();
+            if (cr.width >= 80 && cr.height >= 1 && cr.height <= 56) {
+              hasVisibleChildBar = true;
+              break;
+            }
+          }
+        }
+        if (
+          r.width < 80 ||
+          (r.height < 1 && !hasVisibleChildBar) ||
+          (!isDraggingThis && r.height > 56)
+        ) {
+          continue;
+        }
         markPlayerSurface(sb, 'player-seekbar');
         if (
           sb.parentElement &&
@@ -6367,7 +7135,12 @@ function syncScript(dark = true, amoled = false) {
           }
         }
         for (const child of sb.querySelectorAll('div, span')) {
-          if (child.classList?.contains('octo-md3-seek-canvas')) continue;
+          if (
+            child.classList?.contains('octo-md3-seek-canvas') ||
+            child.classList?.contains('octo-md3-seek-markers')
+          ) {
+            continue;
+          }
           const cr = child.getBoundingClientRect();
           const isThumb =
             child.matches('[class*="Circle"], [class*="Dot"], [class*="Thumb"]') ||
@@ -6392,12 +7165,79 @@ function syncScript(dark = true, amoled = false) {
         }
       }
 
+      for (const vol of root.querySelectorAll(
+        '[data-e2e="cinema-playback-panel-volume"], [data-cinema-playback-panel="volume"], [data-e2e="cinema-playback-control-volume"] [role="group"], [data-cinema-playback-control="volume"] [role="group"], [class*="DivVolumeControl"], [class*="DivVoiceControl"], [class*="VolumeSlider" i], [class*="SoundSlider" i]',
+      )) {
+        if (
+          isOctoEl(vol) ||
+          vol.querySelector('video') ||
+          vol.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="drawer"], [role="dialog"], nav')
+        ) {
+          continue;
+        }
+        const vr = vol.getBoundingClientRect();
+        if (vr.width >= 8 && vr.height >= 24) {
+          markVolumeSlider(vol);
+        }
+      }
+
+      for (const scope of [...playerScopes, ...globalBars]) {
+        for (const cand of scope.querySelectorAll('div')) {
+          if (isOctoEl(cand) || nextPlayerSurfaces.has(cand)) continue;
+          if (
+            cand.matches('button, a, video, [role="button"], [role="switch"]') ||
+            cand.querySelector('video, button, a')
+          ) {
+            continue;
+          }
+          let insideVol = false;
+          for (const [el, val] of nextPlayerSurfaces) {
+            if (val === 'player-volume-slider' && el.contains(cand)) {
+              insideVol = true;
+              break;
+            }
+          }
+          if (insideVol) continue;
+          const cr = cand.getBoundingClientRect();
+          if (
+            cr.width < 10 ||
+            cr.width > 72 ||
+            cr.height < 48 ||
+            cr.height > 240 ||
+            cr.height <= cr.width * 1.4
+          ) {
+            continue;
+          }
+          let hasTrackOrKnob = Boolean(cand.querySelector('input[type="range"]'));
+          if (!hasTrackOrKnob) {
+            for (const ch of cand.querySelectorAll('div, span')) {
+              const chr = ch.getBoundingClientRect();
+              const isNarrowBar = chr.width >= 2 && chr.width <= 8 && chr.height >= 30;
+              const isKnob =
+                ch.children.length === 0 &&
+                chr.width >= 6 &&
+                chr.width <= 26 &&
+                chr.height >= 6 &&
+                chr.height <= 26 &&
+                Math.abs(chr.width - chr.height) <= 8;
+              if (isNarrowBar || isKnob) {
+                hasTrackOrKnob = true;
+                break;
+              }
+            }
+          }
+          if (hasTrackOrKnob) {
+            markVolumeSlider(cand);
+          }
+        }
+      }
+
       // 3. Кнопка «•••» (дополнительные действия у видео)
       for (const btn of root.querySelectorAll(
         '[data-e2e="feed-more-button"], [data-e2e*="more-button"], [class*="DivMoreButton"] button, [class*="MoreButton"], [class*="ActionBar"] button, [class*="DivActionItemContainer"] button',
       )) {
         if (
-          btn.id?.startsWith('octo-') ||
+          isOctoEl(btn) ||
           btn.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="drawer"], [role="dialog"], header') ||
           (() => {
             for (const [el, val] of nextPlayerSurfaces) {
@@ -6444,6 +7284,10 @@ function syncScript(dark = true, amoled = false) {
             SURFACE +
             '="player-seekbar-thumb"], [' +
             SURFACE +
+            '="player-volume-slider"], [' +
+            SURFACE +
+            '="player-volume-thumb"], [' +
+            SURFACE +
             '="player-more"], [' +
             SURFACE +
             '="feed-nav-group"], [' +
@@ -6480,7 +7324,7 @@ function syncScript(dark = true, amoled = false) {
       for (const bar of root.querySelectorAll(
         '[class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]',
       )) {
-        if (bar.id?.startsWith('octo-') || bar.querySelector('video')) continue;
+        if (isOctoEl(bar) || bar.querySelector('video')) continue;
         for (const svg of bar.querySelectorAll('svg')) strictSvgs.add(svg);
       }
       for (const [el, val] of nextPlayerSurfaces) {
@@ -6536,12 +7380,12 @@ function syncScript(dark = true, amoled = false) {
 
       const controls = new Set();
       for (const el of root.querySelectorAll(REACTION_CONTROL_SELECTOR)) {
-        if (el.id?.startsWith('octo-') || el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')) {
+        if (isOctoEl(el) || el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')) {
           continue;
         }
         const ctrl = el.closest('button, [role="button"]') || el;
         if (
-          ctrl.id?.startsWith('octo-') ||
+          isOctoEl(ctrl) ||
           ctrl.matches('[' + SURFACE + '="player-more"]') ||
           ctrl.closest('[' + SURFACE + '="player-more"]')
         ) {
@@ -6670,17 +7514,17 @@ function syncScript(dark = true, amoled = false) {
       try {
         if (strictSvgs) {
           for (const svg of strictSvgs) {
-            if (!svg.isConnected || svg.id?.startsWith('octo-')) continue;
+            if (!svg.isConnected || isOctoEl(svg)) continue;
             if (svg.closest('defs, symbol')) continue;
             checkSvgContrast(svg, nextContrastIcons, bgCache, mediaRects, true);
           }
         }
         const SVG_QUICK_SKIP =
-          '[role="tooltip"], [data-octo-md3-logo="1"], [data-octo-brand], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="Lottie" i], [class*="DivSideNavContainer"], [' +
+          '[data-octo-streak], [role="tooltip"], [data-octo-md3-logo="1"], [data-octo-brand], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="Lottie" i], [class*="DivSideNavContainer"], [' +
           SURFACE +
           '="sidenav"]';
         for (const svg of root.querySelectorAll('svg')) {
-          if (svg.id?.startsWith('octo-') || (strictSvgs && strictSvgs.has(svg))) continue;
+          if (isOctoEl(svg) || (strictSvgs && strictSvgs.has(svg))) continue;
           if (svg.closest(SVG_QUICK_SKIP)) continue;
           const r = svg.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) continue;
@@ -6702,6 +7546,7 @@ function syncScript(dark = true, amoled = false) {
     };
 
     const knownShadowHosts = new Set();
+    const pendingShadowSubtrees = new Set();
     let shadowScanAt = 0;
     let shadowDirty = true;
 
@@ -6726,11 +7571,27 @@ function syncScript(dark = true, amoled = false) {
       if (!root || !root.querySelectorAll) return out;
       if (root === document) {
         const now = Date.now();
-        if (shadowDirty || now - shadowScanAt >= 5000) {
+        if (shadowDirty || shadowScanAt === 0 || now - shadowScanAt >= 30000) {
           shadowDirty = false;
           shadowScanAt = now;
+          pendingShadowSubtrees.clear();
           knownShadowHosts.clear();
           return collectShadowSubtree(document, out);
+        }
+        if (pendingShadowSubtrees.size > 0) {
+          const batch = Array.from(pendingShadowSubtrees).filter((sub) => sub && sub.isConnected);
+          pendingShadowSubtrees.clear();
+          for (let i = 0; i < batch.length; i += 1) {
+            const sub = batch[i];
+            let nested = false;
+            for (let j = 0; j < batch.length; j += 1) {
+              if (i !== j && batch[j].contains(sub)) {
+                nested = true;
+                break;
+              }
+            }
+            if (!nested) collectShadowSubtree(sub, []);
+          }
         }
         for (const host of Array.from(knownShadowHosts)) {
           if (!host.isConnected || !host.shadowRoot) {
@@ -6769,7 +7630,7 @@ function syncScript(dark = true, amoled = false) {
       for (const node of frag.querySelectorAll(
         'span, p, div, a, strong, em, b, i, small, label, time, button, h1, h2, h3, h4, h5, h6, li',
       )) {
-        if (node.id?.startsWith('octo-')) continue;
+        if (isOctoEl(node)) continue;
         let hasDirectText = false;
         for (const child of node.childNodes) {
           if (child.nodeType === 3 && child.textContent.trim()) {
@@ -6779,6 +7640,7 @@ function syncScript(dark = true, amoled = false) {
         }
         if (!hasDirectText) continue;
         if (
+          isSmallAvatarNode(node) ||
           node.closest(
             'button:disabled, [role="button"][aria-disabled="true"], [' +
               ACCENT +
@@ -6792,7 +7654,7 @@ function syncScript(dark = true, amoled = false) {
               ACCENT +
               '="switch"], [' +
               ACCENT +
-              '="switch-off"], [data-e2e="inbox-badge"], [role="tooltip"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i]',
+              '="switch-off"], [data-octo-streak], [data-e2e="inbox-badge"], [role="tooltip"], [class*="Sticker" i]',
           )
         ) {
           continue;
@@ -6837,47 +7699,52 @@ function syncScript(dark = true, amoled = false) {
         ),
       );
       if (redTextScopes.length || extraAuthLinks.length) {
-        const probeNodes = [];
-        for (const dialog of redTextScopes) {
-          if (dialog.id?.startsWith('octo-')) continue;
-          dialog.setAttribute(PROBE, '');
-          probeNodes.push(dialog);
-        }
-        for (const node of extraAuthLinks) {
-          if (node.id?.startsWith('octo-') || node.closest('[role="dialog"], [aria-modal="true"]')) continue;
-          node.setAttribute(PROBE, '');
-          probeNodes.push(node);
-        }
-        try {
-          const checkRedText = (node) => {
-            if (
-              node.id?.startsWith('octo-') ||
-              node.matches('button:disabled, [aria-disabled="true"]') ||
-              node.closest('[data-e2e="inbox-badge"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i]') ||
-              node.getAttribute(ACCENT) === 'primary-text' ||
-              node.getAttribute(ACCENT) === 'primary'
-            ) {
-              return;
-            }
-            const tc = (node.textContent || '').trim();
-            if (!tc || tc.length > 64) return;
-            const st = getComputedStyle(node);
-            if (isTikTokRed(st.color) && !isTikTokRed(st.backgroundColor)) {
-              setAttrIfDiff(node, ACCENT, 'primary-text');
-            }
-          };
+        runSafe('scanRedText', () => {
+          const probeNodes = [];
           for (const dialog of redTextScopes) {
-            if (dialog.id?.startsWith('octo-')) continue;
-            for (const node of dialog.querySelectorAll('button, a, span, p, div')) checkRedText(node);
+            if (isOctoEl(dialog)) continue;
+            dialog.setAttribute(PROBE, '');
+            probeNodes.push(dialog);
           }
-          for (const node of extraAuthLinks) checkRedText(node);
-        } finally {
-          endProbe(probeNodes);
-        }
+          for (const node of extraAuthLinks) {
+            if (isOctoEl(node) || node.closest('[role="dialog"], [aria-modal="true"]')) continue;
+            node.setAttribute(PROBE, '');
+            probeNodes.push(node);
+          }
+          try {
+            const checkRedText = (node) => {
+              if (
+                isOctoEl(node) ||
+                node.matches('button:disabled, [aria-disabled="true"]') ||
+                node.closest('[data-octo-streak], [data-e2e="inbox-badge"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i]') ||
+                node.getAttribute(ACCENT) === 'primary-text' ||
+                node.getAttribute(ACCENT) === 'primary'
+              ) {
+                return;
+              }
+              const tc = (node.textContent || '').trim();
+              if (!tc || tc.length > 64) return;
+              const st = getComputedStyle(node);
+              if (isTikTokRed(st.color) && !isTikTokRed(st.backgroundColor)) {
+                setAttrIfDiff(node, ACCENT, 'primary-text');
+              }
+            };
+            for (const dialog of redTextScopes) {
+              if (isOctoEl(dialog)) continue;
+              for (const node of dialog.querySelectorAll('button, a, span, p, div')) checkRedText(node);
+            }
+            for (const node of extraAuthLinks) checkRedText(node);
+          } finally {
+            endProbe(probeNodes);
+          }
+        });
       }
 
-      if (root === document) syncMessagesLayout();
-      const shadowRoots = root === document ? collectShadowRoots(document) : [];
+      if (root === document) {
+        runSafe('syncMessagesLayout', () => syncMessagesLayout());
+      }
+      const shadowRoots =
+        root === document ? runSafe('collectShadowRoots', () => collectShadowRoots(document), []) : [];
       const curState = window.__octoMd3;
       if (curState && curState.domObserver && observerOpts) {
         for (const sr of shadowRoots) {
@@ -6889,65 +7756,120 @@ function syncScript(dark = true, amoled = false) {
       }
       const allRoots = root === document ? [document, ...shadowRoots] : [root];
       const bgCache = new WeakMap();
-      const mediaRects = collectMediaRects(root);
+      const mediaRects = runSafe('collectMediaRects', () => collectMediaRects(root), []);
       for (const scopeRoot of allRoots) {
-        syncSurfaces(scopeRoot);
+        runSafe('syncSurfaces', () => syncSurfaces(scopeRoot));
       }
-      if (root === document) syncSidebarNav();
+      if (root === document) {
+        runSafe('syncSidebarNav', () => syncSidebarNav());
+      }
       for (const scopeRoot of allRoots) {
-        syncButtonGroups(scopeRoot);
-        const strictSvgs = syncPlayerControls(scopeRoot, bgCache, mediaRects);
-        syncActionIcons(scopeRoot, strictSvgs, bgCache, mediaRects);
-      }
-      const candidates = root.querySelectorAll(CLASSIFY_SELECTOR);
-      const accentWrites = { set: new Map(), del: new Set() };
-      for (const el of candidates) classify(el, accentWrites);
-      if (isMessagesContext()) {
-        const hdrProbes = Array.from(root.querySelectorAll(HDR_ANCESTOR_SELECTOR)).filter(
-          (h) => !h.id?.startsWith('octo-'),
+        runSafe('syncButtonGroups', () => syncButtonGroups(scopeRoot));
+        const strictSvgs = runSafe(
+          'syncPlayerControls',
+          () => syncPlayerControls(scopeRoot, bgCache, mediaRects),
+          null,
         );
-        const hdrCand = [];
-        const listScope =
-          root.querySelector('[' + CHAT_LAYOUT + '="sidebar"], [' + CHAT_LAYOUT + '="list"]') || root;
-        for (const h of hdrProbes) {
-          for (const el of h.querySelectorAll('span, div, b, strong, a')) {
-            if (el.children.length > 2 || el.id?.startsWith('octo-') || el.hasAttribute(ACCENT)) continue;
+        runSafe('syncActionIcons', () => syncActionIcons(scopeRoot, strictSvgs, bgCache, mediaRects));
+      }
+      const accentWrites = { set: new Map(), del: new Set() };
+      for (const scopeRoot of allRoots) {
+        runSafe('classify', () => {
+          for (const el of scopeRoot.querySelectorAll(CLASSIFY_SELECTOR)) classify(el, accentWrites);
+        });
+      }
+      if (isMessagesContext()) {
+        runSafe('scanMessages', () => {
+          if (MODE === 'dark') {
+            for (const el of root.querySelectorAll(
+              'a, div[tabindex], span[tabindex], div[class*="btn" i], div[class*="button" i], span[class*="btn" i], span[class*="button" i], [class*="Header" i] :where(div, span, a), header :where(div, span, a), [class*="ChatDetail" i] :where(div, span, a), [class*="ChatMain" i] :where(div, span, a), [class*="ChatArea" i] :where(div, span, a)',
+            )) {
+              if (
+                isOctoEl(el) ||
+                el.hasAttribute(ACCENT) ||
+                accentWrites.set.has(el) ||
+                el.matches(':disabled, [aria-disabled="true"], [role="listitem"]') ||
+                el.children.length > 4 ||
+                el.closest(
+                  '[class*="DivSideNavContainer"], [' +
+                    SURFACE +
+                    '="sidenav"], [' +
+                    SURFACE +
+                    '="drawer"], [role="dialog"], [role="tooltip"], [class*="Avatar" i], [class*="Badge" i], [class*="Bubble" i], [class*="MessageContent" i], [' +
+                    SURFACE +
+                    '="chat-active"], [' +
+                    SURFACE +
+                    '="chat-hover"], [' +
+                    SURFACE +
+                    '="chat-input"], [contenteditable], input, textarea, [data-e2e="chat-list-item"], [class*="ConversationItem" i], [class*="SessionItem" i], [class*="ChatItem" i], [role="listitem"]',
+                )
+              ) {
+                continue;
+              }
+              const r = el.getBoundingClientRect();
+              if (r.width < 48 || r.width > 360 || r.height < 24 || r.height > 52) continue;
+              const txt = (el.textContent || '').trim();
+              if (!txt || txt.length > 48) continue;
+              const st = getComputedStyle(el);
+              const clickable =
+                el.matches('a, button, [role="button"], [tabindex], [class*="btn" i], [class*="button" i]') ||
+                st.cursor === 'pointer';
+              if (clickable && isLightColor(st.backgroundColor)) {
+                accentWrites.set.set(el, 'tonal');
+              }
+            }
+          }
+          const hdrProbes = Array.from(root.querySelectorAll(HDR_ANCESTOR_SELECTOR)).filter(
+            (h) => !isOctoEl(h),
+          );
+          const hdrCand = [];
+          const listScope =
+            root.querySelector('[' + CHAT_LAYOUT + '="sidebar"], [' + CHAT_LAYOUT + '="list"]') || root;
+          for (const h of hdrProbes) {
+            for (const el of h.querySelectorAll('span, div, b, strong, a')) {
+              if (el.children.length > 2 || isOctoEl(el) || el.hasAttribute(ACCENT)) continue;
+              const tc = (el.textContent || '').trim();
+              if ((tc.length > 0 && tc.length <= 6) || el.querySelector('svg')) hdrCand.push(el);
+            }
+          }
+          if (hdrCand.length) {
+            for (const h of hdrProbes) h.setAttribute(PROBE, '');
+            for (const el of hdrCand) el.setAttribute(PROBE, '');
+            try {
+              for (const el of hdrCand) classify(el, accentWrites);
+            } finally {
+              endProbe(hdrProbes.concat(hdrCand));
+            }
+          }
+          for (const el of listScope.querySelectorAll('span, div, b, strong')) {
+            if (
+              el.children.length > 0 ||
+              isOctoEl(el) ||
+              el.hasAttribute(ACCENT) ||
+              el.matches('[class*="Emoji" i], [class*="Sticker" i], [class*="Avatar" i]')
+            ) {
+              continue;
+            }
             const tc = (el.textContent || '').trim();
-            if ((tc.length > 0 && tc.length <= 6) || el.querySelector('svg')) hdrCand.push(el);
+            if (tc.length >= 1 && tc.length <= 4) classify(el, accentWrites);
           }
-        }
-        if (hdrCand.length) {
-          for (const h of hdrProbes) h.setAttribute(PROBE, '');
-          for (const el of hdrCand) el.setAttribute(PROBE, '');
-          try {
-            for (const el of hdrCand) classify(el, accentWrites);
-          } finally {
-            endProbe(hdrProbes.concat(hdrCand));
-          }
-        }
-        for (const el of listScope.querySelectorAll('span, div, b, strong')) {
-          if (
-            el.children.length > 0 ||
-            el.id?.startsWith('octo-') ||
-            el.hasAttribute(ACCENT) ||
-            el.matches('[class*="Emoji" i], [class*="Sticker" i], [class*="Avatar" i]')
-          ) {
-            continue;
-          }
-          const tc = (el.textContent || '').trim();
-          if (tc.length >= 1 && tc.length <= 4) classify(el, accentWrites);
-        }
+        });
       }
 
       for (const el of accentWrites.del) delAttrIfSet(el, ACCENT);
       for (const [el, val] of accentWrites.set) setAttrIfDiff(el, ACCENT, val);
     };
 
+    let dirtyWhileHidden = false;
+
     const apply = () => {
       if (window.__octoMd3) {
         MODE = window.__octoMd3.mode;
         AMOLED = Boolean(window.__octoMd3.amoled);
+        LOW_SPEC = Boolean(window.__octoMd3.lowSpec);
       }
+      seekThemeCache = null;
+      invalidateMsgContextCache();
       const curMode = MODE;
       const curAmoled = AMOLED;
       const root = document.documentElement;
@@ -6957,21 +7879,27 @@ function syncScript(dark = true, amoled = false) {
       if (root) {
         if (curAmoled) setAttrIfDiff(root, AMOLED_ATTR, 'true');
         else delAttrIfSet(root, AMOLED_ATTR);
+        if (LOW_SPEC) setAttrIfDiff(root, 'data-octo-low-spec', '1');
+        else delAttrIfSet(root, 'data-octo-low-spec');
       }
       lastScanAt = Date.now();
       scan(document);
+      if (document.visibilityState === 'hidden') {
+        dirtyWhileHidden = true;
+      }
+      if (activeSeekbars.size) scheduleSeekLoop(true);
     };
 
     if (window.__octoMd3) {
       window.__octoMd3.mode = MODE;
       window.__octoMd3.amoled = AMOLED;
+      window.__octoMd3.lowSpec = LOW_SPEC;
       if (typeof window.__octoMd3.apply === 'function') window.__octoMd3.apply();
       else apply();
       return 0;
     }
 
     let timer = null;
-    let dirtyWhileHidden = false;
     let scrolling = false;
     let scrollScanTimer = null;
     let fullScanPending = true;
@@ -6996,9 +7924,11 @@ function syncScript(dark = true, amoled = false) {
       const list = Array.from(pendingFragments);
       pendingFragments.clear();
       for (const frag of list) {
-        scanFragment(frag);
+        runSafe('scanFragment', () => scanFragment(frag));
       }
-      if (isMessagesTopPage()) syncMessagesLayout();
+      if (isMessagesTopPage()) {
+        runSafe('syncMessagesLayout', () => syncMessagesLayout());
+      }
     };
     const scheduleScan = (forceImmediate = false) => {
       if (forceImmediate) {
@@ -7012,7 +7942,9 @@ function syncScript(dark = true, amoled = false) {
       }
       if (timer) return;
       const elapsed = Date.now() - lastScanAt;
-      const delay = elapsed < 800 ? Math.max(220, 800 - elapsed) : 220;
+      const minGap = LOW_SPEC ? 1500 : 800;
+      const minDelay = LOW_SPEC ? 600 : 220;
+      const delay = elapsed < minGap ? Math.max(minDelay, minGap - elapsed) : minDelay;
       timer = setTimeout(() => {
         timer = null;
         runScan();
@@ -7029,11 +7961,25 @@ function syncScript(dark = true, amoled = false) {
 
     const onVisibility = () => {
       if (document.visibilityState !== 'hidden') {
-        if (dirtyWhileHidden) scheduleScan();
+        if (dirtyWhileHidden) {
+          dirtyWhileHidden = false;
+          scheduleScan(true);
+        }
         scheduleSeekLoop(true);
       }
     };
-    const onPopState = () => scheduleScan(true);
+    const onPopState = () => {
+      invalidateMsgContextCache();
+      scheduleScan(true);
+    };
+    const onViewportResize = () => {
+      if (window.innerWidth > 0 && window.innerHeight > 0) {
+        scheduleSeekLoop(true);
+      }
+      if (!zeroViewportPending || window.innerWidth < 1 || window.innerHeight < 1) return;
+      zeroViewportPending = false;
+      scheduleScan(true);
+    };
     const RIPPLE = '${RIPPLE_ATTR}';
     const motionReduce =
       typeof window.matchMedia === 'function'
@@ -7051,15 +7997,27 @@ function syncScript(dark = true, amoled = false) {
       '="chip-active"]';
 
     const onPointerDown = (event) => {
-      if (event.button !== 0 || motionReduce?.matches) return;
+      if (event.button !== 0 || LOW_SPEC || motionReduce?.matches) return;
       if (document.documentElement?.hasAttribute('${RAINBOW_ATTR}')) return;
       const raw = event.target;
       if (!(raw instanceof Element)) return;
-      if (raw.closest('#octo-badge-modal, .octo-user-badge, video, input, textarea, select, [contenteditable]')) {
+      if (
+        raw.closest(
+          '#octo-badge-modal, .octo-user-badge, video, input, textarea, select, [contenteditable], [role="switch"], [role="slider"], [' +
+            ACCENT +
+            '="switch"], [' +
+            ACCENT +
+            '="switch-off"], [' +
+            SURFACE +
+            '="player-volume-slider"], [' +
+            SURFACE +
+            '="player-volume-thumb"]',
+        )
+      ) {
         return;
       }
       const target = raw.closest(RIPPLE_TARGET_SELECTOR);
-      if (!target || target.id?.startsWith('octo-') || target.disabled) return;
+      if (!target || isOctoEl(target) || target.disabled) return;
       if (target.getAttribute('aria-disabled') === 'true') return;
       if (target.matches('[data-e2e="tiktok-logo"], [data-octo-md3-logo="1"]')) return;
       const rect = target.getBoundingClientRect();
@@ -7081,22 +8039,39 @@ function syncScript(dark = true, amoled = false) {
       }, 460);
     };
 
+    const onClick = () => {
+      if (MODE === 'dark' && isMessagesContext()) scheduleScan();
+    };
+
     const state = {
       mode: MODE,
       amoled: AMOLED,
+      lowSpec: LOW_SPEC,
       attrObserver: null,
       domObserver: null,
       apply,
+      refreshSeekMarkers() {
+        for (const sb of activeSeekbars) {
+          const meta = seekbarState.get(sb);
+          if (meta) {
+            meta.lastMarkersKey = '';
+            meta.dirty = true;
+          }
+        }
+        if (activeSeekbars.size) scheduleSeekLoop(true);
+      },
       stop() {
         if (timer) clearTimeout(timer);
         if (scrollScanTimer) clearTimeout(scrollScanTimer);
         window.removeEventListener('popstate', onPopState);
+        window.removeEventListener('resize', onViewportResize);
         window.removeEventListener('scroll', onScroll, { capture: true });
         document.removeEventListener('visibilitychange', onVisibility);
         document.removeEventListener('pointerover', onPointerMove, true);
         document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerout', onPointerMove, true);
         document.removeEventListener('pointerdown', onPointerDown, true);
+        document.removeEventListener('click', onClick, true);
         if (hoverFrame) cancelAnimationFrame(hoverFrame);
         if (hoverRetryTimer) clearTimeout(hoverRetryTimer);
         if (layoutFallbackTimer) clearTimeout(layoutFallbackTimer);
@@ -7104,9 +8079,11 @@ function syncScript(dark = true, amoled = false) {
         if (railObserver) railObserver.disconnect();
         if (state.attrObserver) state.attrObserver.disconnect();
         if (state.domObserver) state.domObserver.disconnect();
+        pendingShadowSubtrees.clear();
         if (document.documentElement) {
           document.documentElement.removeAttribute(ATTR);
           document.documentElement.removeAttribute(AMOLED_ATTR);
+          document.documentElement.removeAttribute('data-octo-low-spec');
         }
         for (const scopeRoot of [document, ...collectShadowRoots(document)]) {
           scopeRoot.querySelectorAll('[' + ACCENT + ']').forEach((el) => el.removeAttribute(ACCENT));
@@ -7140,16 +8117,19 @@ function syncScript(dark = true, amoled = false) {
     };
 
     window.addEventListener('popstate', onPopState);
+    window.addEventListener('resize', onViewportResize, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     document.addEventListener('visibilitychange', onVisibility);
     document.addEventListener('pointerover', onPointerMove, true);
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerout', onPointerMove, true);
     document.addEventListener('pointerdown', onPointerDown, true);
+    document.addEventListener('click', onClick, true);
 
     const root = document.documentElement;
     if (root && typeof MutationObserver !== 'undefined') {
       state.attrObserver = new MutationObserver(() => {
+        seekThemeCache = null;
         const current = document.documentElement;
         if (current && current.getAttribute(ATTR) !== state.mode) {
           current.setAttribute(ATTR, state.mode);
@@ -7162,7 +8142,7 @@ function syncScript(dark = true, amoled = false) {
         SURFACE +
         '="sidenav"], [' +
         SURFACE +
-        '="drawer"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i]';
+        '="drawer"], [data-e2e="dm-new-conversation-item"], [role="option"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i]';
 
       const ACTION_TARGET_SELECTOR =
         '[class*="ButtonActionItem"], [class*="ButtonActionItem"] *, [class*="DivActionItemContainer"] *, [class*="ActionBar"] *, [data-e2e*="like"], [data-e2e*="like"] *, [data-e2e*="favorite"], [data-e2e*="favorite"] *, [data-e2e="undefined-icon"], [data-e2e="undefined-icon"] *, [data-e2e*="collect"], [data-e2e*="collect"] *, [data-e2e*="bookmark"], [data-e2e*="bookmark"] *, [data-e2e*="repost"], [data-e2e*="repost"] *, [class*="DivComment"] [class*="Like" i], [class*="DivComment"] [class*="Like" i] *';
@@ -7170,7 +8150,7 @@ function syncScript(dark = true, amoled = false) {
       const PLAYER_MUTATION_SCOPE =
         '[' +
         SURFACE +
-        '="player-controls"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]';
+        '="player-controls"], [data-e2e="anchoring-playback-chrome"], [data-e2e*="volume" i], [data-cinema-playback-control="volume"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]';
       const SEEKBAR_SCOPE =
         '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [' + SURFACE + '="player-seekbar"]';
 
@@ -7181,13 +8161,22 @@ function syncScript(dark = true, amoled = false) {
 
       state.domObserver = new MutationObserver((mutations) => {
         let shouldSchedule = false;
+        const msgAttrCtx = isMessagesContext();
         for (const mutation of mutations) {
           const t = mutation.target;
           if (t instanceof Element) {
-            if (t.id?.startsWith('octo-') || t.closest('#octo-badge-modal, .octo-user-badge')) continue;
+            if (
+              isOctoEl(t) ||
+              t.closest(
+                '#octo-badge-modal, .octo-user-badge, [data-octo-streak], .octo-dm-sticker-fallback, .octo-md3-seek-markers, .octo-md3-seek-marker',
+              )
+            ) {
+              continue;
+            }
             if (mutation.type === 'attributes') {
               if (mutation.attributeName === 'fill' || mutation.attributeName === 'stroke') {
                 if (
+                  !msgAttrCtx &&
                   !t.matches(ACTION_TARGET_SELECTOR) &&
                   !t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], ' + PLAYER_MUTATION_SCOPE)
                 ) {
@@ -7199,9 +8188,10 @@ function syncScript(dark = true, amoled = false) {
               }
               if (mutation.attributeName === 'style') {
                 if (t.closest(SEEKBAR_SCOPE)) continue;
-                if (!t.matches(ACTION_TARGET_SELECTOR) && !t.closest(PLAYER_MUTATION_SCOPE)) continue;
+                if (!msgAttrCtx && !t.matches(ACTION_TARGET_SELECTOR) && !t.closest(PLAYER_MUTATION_SCOPE)) continue;
               } else if (mutation.attributeName === 'class') {
                 if (
+                  !msgAttrCtx &&
                   !t.matches(CLASS_TARGET_SELECTOR) &&
                   !t.matches(ACTION_TARGET_SELECTOR) &&
                   !t.closest(PLAYER_MUTATION_SCOPE) &&
@@ -7223,9 +8213,24 @@ function syncScript(dark = true, amoled = false) {
               !hostEl.closest(SCOPED_INPUT_GUARD) &&
               hostEl.closest(SCOPED_CONTENT_CONTAINER);
             for (const n of mutation.addedNodes) {
-              if (n.nodeType === 1 && !n.id?.startsWith('octo-') && !n.classList?.contains('octo-user-badge')) {
-                if (n.shadowRoot || (n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
-                  shadowDirty = true;
+              if (
+                n.nodeType === 1 &&
+                !isOctoEl(n) &&
+                !n.classList?.contains('octo-user-badge') &&
+                !n.hasAttribute?.('data-octo-streak') &&
+                !n.classList?.contains('octo-dm-sticker-fallback') &&
+                !n.classList?.contains('octo-md3-seek-markers') &&
+                !n.classList?.contains('octo-md3-seek-marker')
+              ) {
+                if (n.shadowRoot) {
+                  knownShadowHosts.add(n);
+                } else if ((n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
+                  if (pendingShadowSubtrees.size >= 32) {
+                    pendingShadowSubtrees.clear();
+                    shadowDirty = true;
+                  } else {
+                    pendingShadowSubtrees.add(n);
+                  }
                 }
                 if (scopedHost && !n.matches('[role="dialog"], [aria-modal="true"]')) {
                   pendingFragments.add(n);
@@ -7253,6 +8258,7 @@ function syncScript(dark = true, amoled = false) {
           }
           if (fullScanPending) break;
         }
+        if (fullScanPending) invalidateMsgContextCache();
         if (shouldSchedule) scheduleScan();
       });
       observerOpts = {
@@ -7290,6 +8296,7 @@ const CLEANUP_JS = `(() => {
   if (document.documentElement) {
     document.documentElement.removeAttribute('${MD3_ATTR}');
     document.documentElement.removeAttribute('${AMOLED_ATTR}');
+    document.documentElement.removeAttribute('data-octo-low-spec');
   }
   document
     .querySelectorAll('[${ACCENT_ATTR}]')
@@ -7343,6 +8350,7 @@ const CLEANUP_JS = `(() => {
     .querySelectorAll('[${RIPPLE_ATTR}]')
     .forEach((el) => el.removeAttribute('${RIPPLE_ATTR}'));
   document.querySelectorAll('canvas.octo-md3-seek-canvas').forEach((el) => el.remove());
+  document.querySelectorAll('.octo-md3-seek-markers').forEach((el) => el.remove());
   document
     .querySelectorAll('[data-octo-md3-seek-wave]')
     .forEach((el) => el.removeAttribute('data-octo-md3-seek-wave'));

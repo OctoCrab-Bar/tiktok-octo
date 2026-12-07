@@ -15,7 +15,37 @@ const { inspectDirectory } = require('../src/main/plugins/installer');
 
 const dir = path.resolve(process.argv[2] || process.env.OCTO_PLUGIN_DEV_DIR || 'plugins/examples');
 
+function checkPluginDir(pluginDir, label) {
+  const file = path.join(pluginDir, 'plugin.json');
+  if (!fs.existsSync(file)) return;
+
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (error) {
+    console.error(`[octo] ${label}: plugin.json не читается: ${error.message}`);
+    return;
+  }
+
+  const result = validateManifest(manifest, { allowDevHosts: true });
+  if (!result.ok) {
+    console.error(`[octo] ${label}: ${result.errors.join('; ')}`);
+    return;
+  }
+
+  const inspection = inspectDirectory(pluginDir, { allowDevHosts: true });
+  if (!inspection.ok) {
+    console.error(`[octo] ${label}: ${inspection.error}`);
+    return;
+  }
+  console.log(`[octo] ${label}: манифест в порядке (id ${manifest.id})`);
+}
+
 function check() {
+  if (fs.existsSync(path.join(dir, 'plugin.json'))) {
+    checkPluginDir(dir, path.basename(dir));
+    return;
+  }
   let entries = [];
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -26,29 +56,7 @@ function check() {
 
   for (const entry of entries) {
     if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
-    const file = path.join(dir, entry.name, 'plugin.json');
-    if (!fs.existsSync(file)) continue;
-
-    let manifest;
-    try {
-      manifest = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch (error) {
-      console.error(`[octo] ${entry.name}: plugin.json не читается: ${error.message}`);
-      continue;
-    }
-
-    const result = validateManifest(manifest, { allowDevHosts: true });
-    if (!result.ok) {
-      console.error(`[octo] ${entry.name}: ${result.errors.join('; ')}`);
-      continue;
-    }
-
-    const inspection = inspectDirectory(path.join(dir, entry.name), { allowDevHosts: true });
-    if (!inspection.ok) {
-      console.error(`[octo] ${entry.name}: ${inspection.error}`);
-      continue;
-    }
-    console.log(`[octo] ${entry.name}: манифест в порядке (id ${manifest.id})`);
+    checkPluginDir(path.join(dir, entry.name), entry.name);
   }
 }
 

@@ -21,6 +21,9 @@ const MAX_CHROME_H = 480;
 // Ширина боковой панели плагинов под кнопкой в шапке.
 const PLUGINS_DRAWER_W = 320;
 
+// Ширина боковой панели ИИ-агента «Окти».
+const AGENT_DRAWER_W = 380;
+
 // Ширина боковой панели функций.
 const PANEL_W = 300;
 
@@ -108,6 +111,7 @@ const OAUTH_POPUP_HELPER_HOSTS = new Set([
 /** @returns {URL | null} */
 function parseUrl(rawUrl) {
   if (!rawUrl) return null;
+  if (rawUrl instanceof URL) return rawUrl;
   try {
     return new URL(rawUrl);
   } catch {
@@ -197,6 +201,7 @@ module.exports = {
   TITLEBAR_H,
   MAX_CHROME_H,
   PLUGINS_DRAWER_W,
+  AGENT_DRAWER_W,
   PANEL_W,
   SIDENAV_W,
   SIDENAV_COLLAPSED_W,
@@ -206,6 +211,7 @@ module.exports = {
   REGION_PRELOAD,
   AUTH_RULES,
   CHROME_UA,
+  parseUrl,
   isTikTokUrl,
   isTikTokAuthUrl,
   isAuthUrl,

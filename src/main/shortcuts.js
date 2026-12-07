@@ -69,7 +69,11 @@ function handleShortcut(event, input) {
     if (ctx.pluginDialogOpen) return run(() => plugins.cancelDialog());
     if (ctx.paletteOpen) return run(() => handleCommand('palette'));
     if (ctx.find.open) return run(() => handleCommand('findClose'));
+    if (require('./plugins/panel-window').isPopoverOpen()) {
+      return run(() => require('./plugins/panel-window').closePopover());
+    }
     if (ctx.popover) return run(() => setPopover(null));
+    if (ctx.pluginsOpen && ctx.pluginsUrlBarOpen) return undefined;
     if (ctx.pluginsOpen) return run(() => handleCommand('pluginsClose'));
     if (ctx.panelOpen && ctx.panelSearchActive) return undefined;
     if (ctx.panelOpen) return run(() => handleCommand('panel'));
@@ -98,6 +102,13 @@ function handleShortcut(event, input) {
   const command = keymap.commandFor(accelerator) || ALIASES[accelerator];
 
   if (command) {
+    if (
+      command === 'tabClose' &&
+      process.platform === 'darwin' &&
+      !require('./tabs').isTabActive()
+    ) {
+      return undefined;
+    }
     logger.debug('shortcut', 'triggered', { accelerator, command });
     return run(() => handleCommand(command));
   }

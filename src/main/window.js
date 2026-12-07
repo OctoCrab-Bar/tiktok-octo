@@ -3,7 +3,17 @@
 const { BrowserWindow, nativeTheme } = require('electron');
 const path = require('node:path');
 const { TITLEBAR_H } = require('./shared');
-const { ctx, layout, pushState, setCloseToTray, clampUiScale } = require('./app-context');
+const {
+  ctx,
+  layout,
+  scheduleLayout,
+  pushState,
+  markWindowShown,
+  flushPendingState,
+  syncBackgroundThrottling,
+  setCloseToTray,
+  clampUiScale,
+} = require('./app-context');
 const { readState, writeState } = require('./store');
 const { createView } = require('./view');
 const { handleShortcut } = require('./shortcuts');
@@ -78,8 +88,9 @@ function createWindow() {
   ctx.uiFont = uiFont.normalizeUiFont(saved.uiFont);
   ctx.uiCustom = initialCustom;
   ctx.topbarButtons = initialTopbarButtons;
-  ctx.chromeHeightCss = TITLEBAR_H;
-  ctx.chromeHeight = Math.round(TITLEBAR_H * uiScale);
+  ctx.topbarHidden = saved.topbarHidden === true;
+  ctx.chromeHeightCss = ctx.topbarHidden ? 0 : TITLEBAR_H;
+  ctx.chromeHeight = ctx.topbarHidden ? 0 : Math.round(TITLEBAR_H * uiScale);
   win.webContents.setZoomFactor(uiScale);
   ctx.panelOpen = false;
   ctx.pluginsOpen = false;
@@ -93,14 +104,38 @@ function createWindow() {
   // Свернули во время воспроизведения — после возврата продолжим сами:
   // Chromium иногда ставит видео на паузу в фоне, а сайт этого не замечает.
   let resumeOnReturn = false;
+  let windowBackgrounded = false;
   let pendingMaximize = false;
-  const rememberPlayback = () => {
+  const rememberPlayback = (reason) => {
     // При включённой «паузе в фоне» решение остаётся за пользователем.
-    resumeOnReturn = ctx.playing && !ctx.player.pauseOnBlur;
+    if (ctx.player.pauseOnBlur) {
+      resumeOnReturn = false;
+      windowBackgrounded = true;
+      logger.debug('window', 'rememberPlayback', {
+        reason,
+        playing: ctx.playing,
+        resumeOnReturn,
+      });
+      return;
+    }
+    if (!windowBackgrounded) {
+      windowBackgrounded = true;
+      resumeOnReturn = Boolean(ctx.playing);
+    } else if (ctx.playing) {
+      resumeOnReturn = true;
+    }
+    logger.debug('window', 'rememberPlayback', {
+      reason,
+      playing: ctx.playing,
+      resumeOnReturn,
+    });
   };
-  const resumePlayback = () => {
+  const resumePlayback = (reason) => {
+    if (win.isMinimized() || !win.isVisible()) return;
+    windowBackgrounded = false;
     if (!resumeOnReturn) return;
     resumeOnReturn = false;
+    logger.debug('window', 'resumePlayback', { reason });
     media.resume();
   };
 
@@ -125,7 +160,7 @@ function createWindow() {
     win.show();
   });
 
-  win.on('resize', layout);
+  win.on('resize', () => scheduleLayout(16));
   win.on('maximize', () => {
     logger.debug('window', 'maximize');
     layout();
@@ -148,31 +183,56 @@ function createWindow() {
   });
   win.on('show', () => {
     logger.debug('window', 'show');
+    markWindowShown();
     if (pendingMaximize) {
       pendingMaximize = false;
       win.maximize();
     }
     layout();
+    flushPendingState();
+    syncBackgroundThrottling();
     win.webContents.invalidate();
-    resumePlayback();
+    resumePlayback('show');
     refreshTrayMenu();
   });
   win.on('hide', () => {
     logger.debug('window', 'hide');
-    rememberPlayback();
+    rememberPlayback('hide');
     player.pauseForBackground();
+    syncBackgroundThrottling();
     refreshTrayMenu();
   });
   win.on('minimize', () => {
     logger.debug('window', 'minimize');
-    rememberPlayback();
+    rememberPlayback('minimize');
     player.pauseForBackground();
+    syncBackgroundThrottling();
     refreshTrayMenu();
   });
-  win.on('blur', () => player.pauseForBackground());
+  win.on('blur', () => {
+    player.pauseForBackground();
+    syncBackgroundThrottling();
+    try {
+      require('./plugins').onAppStateChange?.();
+    } catch {
+      /* plugins ещё не готов */
+    }
+  });
+  win.on('focus', () => {
+    syncBackgroundThrottling();
+    resumePlayback('focus');
+    try {
+      require('./plugins').onAppStateChange?.();
+    } catch {
+      /* plugins ещё не готов */
+    }
+  });
   win.on('restore', () => {
     logger.debug('window', 'restore');
-    resumePlayback();
+    markWindowShown();
+    flushPendingState();
+    syncBackgroundThrottling();
+    resumePlayback('restore');
     refreshTrayMenu();
   });
 
@@ -227,7 +287,8 @@ function createWindow() {
   });
   win.webContents.once('did-finish-load', () => {
     logger.info('window', 'shell did-finish-load');
-    pushState();
+    win.webContents.setZoomFactor(ctx.uiScale || 1);
+    pushState({ immediate: true });
     refreshTrayMenu();
   });
 

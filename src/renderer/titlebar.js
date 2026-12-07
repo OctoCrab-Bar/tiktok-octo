@@ -84,18 +84,46 @@ const el = {
   btnPanel: $('btnPanel'),
   btnStickers: $('btnStickers'),
   btnPluginsActive: $('btnPluginsActive'),
+  pluginStatusWidgets: $('pluginStatusWidgets'),
   pluginToolsGroup: $('pluginToolsGroup'),
   chat: $('btnChat'),
+  btnAgent: $('btnAgent'),
+  btnAgentAvatar: $('btnAgentAvatar'),
+  btnAgentDot: $('btnAgentDot'),
+  agentPopover: $('agentPopover'),
+  agentHeadAvatarWrap: $('agentHeadAvatarWrap'),
+  agentHeadAvatar: $('agentHeadAvatar'),
+  agentHeadStatus: $('agentHeadStatus'),
+  agentHeadModel: $('agentHeadModel'),
+  btnAgentSettings: $('btnAgentSettings'),
+  btnAgentClear: $('btnAgentClear'),
+  btnAgentPopoverClose: $('btnAgentPopoverClose'),
+  agentSetupBanner: $('agentSetupBanner'),
+  btnAgentQuickSetup: $('btnAgentQuickSetup'),
+  agentBody: $('agentBody'),
+  agentEmpty: $('agentEmpty'),
+  agentEmptyAvatar: $('agentEmptyAvatar'),
+  agentPromptChips: $('agentPromptChips'),
+  agentMessages: $('agentMessages'),
+  agentInput: $('agentInput'),
+  btnAgentSend: $('btnAgentSend'),
   chatResize: $('chatResize'),
   sideNav: $('appSideNav'),
   sideNavList: $('appSideNavList'),
   sideNavIndicator: $('appSideNavIndicator'),
+  sideNavFoot: $('appSideNavFoot'),
   btnSideNavToggle: $('btnSideNavToggle'),
   sideNavSearch: $('sideNavSearch'),
   btnSideNavSearch: $('btnSideNavSearch'),
   btnSideNavSearchClear: $('btnSideNavSearchClear'),
   sideNavUnread: $('sideNavUnread'),
+  tabstrip: $('tabstrip'),
+  tabstripList: $('tabstripList'),
+  btnTabCloseAll: $('btnTabCloseAll'),
   rowChatDock: $('rowChatDock'),
+  rowChatCustomUi: $('rowChatCustomUi'),
+  rowTopbarHidden: $('rowTopbarHidden'),
+  rowFeedTabs: $('rowFeedTabs'),
   rowNotify: $('rowNotify'),
   rowNotifyQuiet: $('rowNotifyQuiet'),
   rowNotifyDnd: $('rowNotifyDnd'),
@@ -103,6 +131,7 @@ const el = {
   notifyTo: $('notifyTo'),
   repliesInput: $('repliesInput'),
   librarySearch: $('librarySearch'),
+  libraryTagsBar: $('libraryTagsBar'),
   libraryList: $('libraryList'),
   libraryEmpty: $('libraryEmpty'),
   statsToday: $('statsToday'),
@@ -116,6 +145,10 @@ const el = {
   focusBreak: $('focusBreak'),
   rowLibraryAuto: $('rowLibraryAuto'),
   rowFilters: $('rowFilters'),
+  rowFilterHideLive: $('rowFilterHideLive'),
+  rowFilterHidePhoto: $('rowFilterHidePhoto'),
+  filterMinDuration: $('filterMinDuration'),
+  filterMaxDuration: $('filterMaxDuration'),
   filterKeywords: $('filterKeywords'),
   filterHashtags: $('filterHashtags'),
   filterAuthors: $('filterAuthors'),
@@ -134,10 +167,14 @@ const el = {
   customJs: $('customJs'),
   popover: $('popover'),
   stickerPopover: $('stickerPopover'),
+  stickerPopoverToolbar: $('stickerPopoverToolbar'),
+  stickerPopoverTabs: $('stickerPopoverTabs'),
+  stickerPopoverSearch: $('stickerPopoverSearch'),
   stickerPopoverGrid: $('stickerPopoverGrid'),
   stickerPopoverEmpty: $('stickerPopoverEmpty'),
   stickerPopoverCount: $('stickerPopoverCount'),
   btnStickerAdd: $('btnStickerAdd'),
+  btnStickerAddPack: $('btnStickerAddPack'),
   btnStickerFolder: $('btnStickerFolder'),
   btnNativeStickers: $('btnNativeStickers'),
   btnStickerPopoverClose: $('btnStickerPopoverClose'),
@@ -157,6 +194,9 @@ const el = {
   panelNoResults: $('panelNoResults'),
   panelBody: $('panelBody'),
   panelZoom: $('panelZoom'),
+  uiScaleRange: $('uiScaleRange'),
+  uiScaleValue: $('uiScaleValue'),
+  videoZoomRange: $('videoZoomRange'),
   backupLatest: $('backupLatest'),
   privacySize: $('privacySize'),
   privacyList: $('privacyList'),
@@ -167,7 +207,8 @@ const el = {
   rowMemoryGuard: $('rowMemoryGuard'),
   rowEco: $('rowEco'),
   ecoNote: $('ecoNote'),
-  uiScaleSelect: $('uiScaleSelect'),
+  rowLowSpec: $('rowLowSpec'),
+  rowWebCache: $('rowWebCache'),
   uiFontSelect: $('uiFontSelect'),
   uiFontCustomNameRow: $('uiFontCustomNameRow'),
   uiFontNameInput: $('uiFontNameInput'),
@@ -188,6 +229,27 @@ const el = {
   rainbowHueToVal: $('rainbowHueToVal'),
   rainbowSpeed: $('rainbowSpeed'),
   rainbowSpeedVal: $('rainbowSpeedVal'),
+  rowAiAgent: $('rowAiAgent'),
+  agentSettingsBox: $('agentSettingsBox'),
+  agentProviderSelect: $('agentProviderSelect'),
+  agentProtocolBox: $('agentProtocolBox'),
+  agentProtocolSelect: $('agentProtocolSelect'),
+  agentBaseUrlInput: $('agentBaseUrlInput'),
+  agentApiKeyInput: $('agentApiKeyInput'),
+  agentKeyBadge: $('agentKeyBadge'),
+  btnAgentKeySave: $('btnAgentKeySave'),
+  btnAgentKeyClear: $('btnAgentKeyClear'),
+  agentModelInput: $('agentModelInput'),
+  agentModelList: $('agentModelList'),
+  agentModelChips: $('agentModelChips'),
+  btnAgentModelApply: $('btnAgentModelApply'),
+  btnAgentFetchModels: $('btnAgentFetchModels'),
+  agentModelsStatus: $('agentModelsStatus'),
+  rowAiConfirm: $('rowAiConfirm'),
+  rowAiProxy: $('rowAiProxy'),
+  btnAgentTest: $('btnAgentTest'),
+  btnAgentOpenFromSettings: $('btnAgentOpenFromSettings'),
+  agentTestStatus: $('agentTestStatus'),
   panelDownloads: $('panelDownloads'),
   downloadsEmpty: $('downloadsEmpty'),
   panelPlugins: $('panelPlugins'),
@@ -200,6 +262,7 @@ const el = {
   volumeValue: $('volumeValue'),
   eqSelect: $('eqSelect'),
   rowMono: $('rowMono'),
+  rowNormalize: $('rowNormalize'),
   audioSinkSelect: $('audioSinkSelect'),
   rowSleepEnd: $('rowSleepEnd'),
   rowSleepFade: $('rowSleepFade'),
@@ -248,6 +311,9 @@ const el = {
   regionProxy: $('regionProxy'),
   regionProxyState: $('regionProxyState'),
   rowDpiBypass: $('rowDpiBypass'),
+  dnsPresetSelect: $('dnsPresetSelect'),
+  dnsCustomBox: $('dnsCustomBox'),
+  dnsCustomInput: $('dnsCustomInput'),
   regionIpValue: $('regionIpValue'),
   regionIpResult: $('regionIpResult'),
   regionPingValue: $('regionPingValue'),
@@ -302,6 +368,8 @@ const el = {
   creatorNotesList: $('creatorNotesList'),
   appLanguageSelect: $('appLanguageSelect'),
   siteLanguageSelect: $('siteLanguageSelect'),
+  updateChannelSelect: $('updateChannelSelect'),
+  updateChannelNote: $('updateChannelNote'),
   rowInstallApp: $('rowInstallApp'),
   installAppLabel: $('installAppLabel'),
   rowLinkHandler: $('rowLinkHandler'),
@@ -325,8 +393,20 @@ const state = {
   canGoBack: false,
   canGoForward: false,
   chromeHidden: false,
+  topbarHidden: false,
   unread: 0,
   zoom: 100,
+  feedTabs: true,
+  feedTabsNav: false,
+  tabs: {
+    activeId: 'feed',
+    auto: true,
+    enabled: true,
+    feedFrozen: false,
+    feedUrl: '',
+    feedTitle: 'Лента',
+    items: [],
+  },
   find: { open: false, text: '', matches: 0, active: 0 },
   download: null,
   panel: false,
@@ -346,6 +426,7 @@ const state = {
     sinkId: '',
     equalizer: 'off',
     mono: false,
+    normalize: false,
     brightness: 100,
     contrast: 100,
     warmth: 0,
@@ -355,15 +436,19 @@ const state = {
   cosmetics: [],
   themeAmoled: false,
   themeRandomOnStart: false,
+  lowSpecMode: false,
+  updateChannel: 'stable',
+  buildChannel: 'stable',
   themeRainbow: { hueFrom: 0, hueTo: 360, speed: 1 },
   closeToTray: false,
   autostart: false,
   startInTray: false,
   adsSkip: false,
-  stickers: { items: [], dir: '' },
+  stickers: { items: [], packs: [], dir: '' },
   region: { preset: 'off', proxy: '' },
   regionCheck: { state: 'idle', text: 'Проверить' },
   regions: [],
+  dnsPresets: [],
   language: 'ru',
   siteLanguage: 'auto',
   languages: [],
@@ -400,6 +485,8 @@ const state = {
   },
   replies: [],
   library: { items: [], queue: [] },
+  history: [],
+  creatorNotes: [],
   stats: {
     today: { minutes: 0, seconds: 0, videos: 0 },
     week: { minutes: 0, videos: 0 },
@@ -407,7 +494,16 @@ const state = {
   },
   focus: { enabled: false, minutes: 25, breakMinutes: 5, phase: 'off', elapsed: 0, total: 1500 },
   ambient: false,
-  filters: { enabled: false, keywords: [], hashtags: [], authors: [] },
+  filters: {
+    enabled: false,
+    keywords: [],
+    hashtags: [],
+    authors: [],
+    hideLive: false,
+    hidePhoto: false,
+    minDuration: 0,
+    maxDuration: 0,
+  },
   adsInPip: true,
   adsSkipped: 0,
   adJournal: [],
@@ -430,6 +526,26 @@ const state = {
     rows: [],
     commands: [],
     toolbarButtons: [],
+  },
+  aiAgent: {
+    enabled: false,
+    mood: 'normal',
+    busy: false,
+    provider: 'openai',
+    protocol: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    confirmActions: true,
+    useAppProxy: false,
+    requiresKey: true,
+    hasApiKey: false,
+    apiKeyMask: '',
+    lastError: '',
+    testStatus: { state: 'idle', text: '' },
+    modelsStatus: { state: 'idle', text: '' },
+    models: [],
+    presets: [],
+    messages: [],
   },
 };
 
@@ -522,6 +638,7 @@ const actions = [
   [el.btnStickers, 'stickerPanel'],
   [el.btnPluginsActive, 'pluginsActive'],
   [el.chat, 'chat'],
+  [el.btnAgent, 'aiAgentDrawer'],
   [el.pip, 'pip'],
   [el.barPrev, 'feedPrev'],
   [el.barPlay, 'togglePlayback'],
@@ -693,19 +810,51 @@ el.panel.addEventListener('click', (event) => {
     api.cmd('regionProxyApply', el.regionProxy.value.trim());
     return;
   }
+  if (row.dataset.cmd === 'dnsCustomApply') {
+    api.cmd('dnsCustomApply', el.dnsCustomInput.value.trim());
+    return;
+  }
   api.cmd(row.dataset.cmd);
 });
 
 // Быстрые меню под полосой: стикеры и действия активных плагинов.
 el.stickerPopover.addEventListener('click', (event) => {
+  if (event.target.closest('[data-sticker-empty-add]')) {
+    api.cmd('stickerAdd');
+    return;
+  }
+
+  if (event.target.closest('[data-sticker-empty-pack]')) {
+    api.cmd('stickerAddPack');
+    return;
+  }
+
+  const tab = event.target.closest('[data-sticker-tab]');
+  if (tab) {
+    activeStickerTab = tab.dataset.stickerTab || 'all';
+    renderStickerPicker(state.stickers);
+    return;
+  }
+
   const stickerSend = event.target.closest('[data-sticker-send]');
   if (stickerSend) {
     api.cmd('stickerSend', stickerSend.dataset.stickerSend);
     return;
   }
 
+  const stickerFav = event.target.closest('[data-sticker-fav]');
+  if (stickerFav) {
+    api.cmd('stickerFavorite', stickerFav.dataset.stickerFav);
+    return;
+  }
+
   const stickerRemove = event.target.closest('[data-sticker-remove]');
   if (stickerRemove) api.cmd('stickerRemove', stickerRemove.dataset.stickerRemove);
+});
+
+el.stickerPopoverSearch?.addEventListener('input', () => {
+  stickerSearchQuery = (el.stickerPopoverSearch.value || '').trim().toLowerCase();
+  renderStickerPicker(state.stickers);
 });
 
 el.pluginsPopover.addEventListener('click', (event) => {
@@ -731,12 +880,134 @@ el.pluginsPopover.addEventListener('keydown', (event) => {
 });
 
 el.btnStickerAdd.addEventListener('click', () => api.cmd('stickerAdd'));
+el.btnStickerAddPack?.addEventListener('click', () => api.cmd('stickerAddPack'));
 el.btnStickerFolder.addEventListener('click', () => api.cmd('stickerFolder'));
 el.btnNativeStickers.addEventListener('click', () => api.cmd('nativeStickers'));
 el.btnStickerPopoverClose.addEventListener('click', () => api.cmd('stickerPanel'));
 el.btnPluginsManager.addEventListener('click', () => api.cmd('plugins'));
 el.btnPluginsQuickInstall?.addEventListener('click', () => api.cmd('pluginInstallFile'));
 el.btnPluginsPopoverClose.addEventListener('click', () => api.cmd('pluginsActive'));
+
+function sendAgentPromptFromInput() {
+  const text = (el.agentInput?.value || '').trim();
+  if (!text) return;
+  el.agentInput.value = '';
+  el.agentInput.style.height = '';
+  api.aiAgent?.action('send', { text });
+}
+
+el.btnAgentPopoverClose?.addEventListener('click', () => api.cmd('aiAgentDrawer'));
+el.btnAgentSettings?.addEventListener('click', () => api.cmd('aiAgentPanel'));
+el.btnAgentQuickSetup?.addEventListener('click', () => api.cmd('aiAgentPanel'));
+el.btnAgentClear?.addEventListener('click', () => api.aiAgent?.action('clearChat'));
+el.btnAgentOpenFromSettings?.addEventListener('click', () => api.cmd('aiAgentDrawer'));
+
+el.btnAgentSend?.addEventListener('click', () => {
+  if (state.aiAgent?.busy) api.aiAgent?.action('stop');
+  else sendAgentPromptFromInput();
+});
+
+el.agentInput?.addEventListener('input', () => {
+  el.agentInput.style.height = 'auto';
+  el.agentInput.style.height = `${Math.min(112, el.agentInput.scrollHeight)}px`;
+});
+
+el.agentInput?.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey) {
+    event.preventDefault();
+    if (!state.aiAgent?.busy) sendAgentPromptFromInput();
+  }
+});
+
+el.agentPromptChips?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-agent-prompt]');
+  if (!chip || state.aiAgent?.busy) return;
+  const promptText =
+    state.language && state.language !== 'ru' ? chip.textContent.trim() : chip.dataset.agentPrompt;
+  api.aiAgent?.action('send', { text: promptText });
+});
+
+el.agentMessages?.addEventListener('click', (event) => {
+  const confirmBtn = event.target.closest('[data-agent-confirm]');
+  if (confirmBtn) {
+    api.aiAgent?.action('confirm', { id: confirmBtn.dataset.agentConfirm });
+    return;
+  }
+  const rejectBtn = event.target.closest('[data-agent-reject]');
+  if (rejectBtn) {
+    api.aiAgent?.action('reject', { id: rejectBtn.dataset.agentReject });
+    return;
+  }
+  const fixBtn = event.target.closest('[data-agent-fix-plugin]');
+  if (fixBtn && !state.aiAgent?.busy) {
+    api.aiAgent?.action('fixPlugin', {
+      id: fixBtn.dataset.agentFixPlugin,
+      error: fixBtn.dataset.agentFixError || '',
+    });
+    return;
+  }
+  const codeToggle = event.target.closest('[data-agent-toggle-code]');
+  if (codeToggle) {
+    const card = codeToggle.closest('.agent-confirm-card');
+    const pre = card?.querySelector('.agent-confirm-code');
+    if (pre) {
+      const nextHidden = !pre.hidden;
+      pre.hidden = nextHidden;
+      codeToggle.textContent = nextHidden ? 'Показать код плагина' : 'Скрыть код';
+    }
+  }
+});
+
+el.agentProviderSelect?.addEventListener('change', () => {
+  api.aiAgent?.action('config', { provider: el.agentProviderSelect.value });
+});
+el.agentProtocolSelect?.addEventListener('change', () => {
+  api.aiAgent?.action('config', { protocol: el.agentProtocolSelect.value });
+});
+el.agentBaseUrlInput?.addEventListener('change', () => {
+  api.aiAgent?.action('config', { baseUrl: el.agentBaseUrlInput.value.trim() });
+});
+el.agentBaseUrlInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  api.aiAgent?.action('config', { baseUrl: el.agentBaseUrlInput.value.trim() });
+});
+
+function saveAgentApiKeyFromInput() {
+  const val = (el.agentApiKeyInput?.value || '').trim();
+  if (!val) return;
+  api.aiAgent?.action('setApiKey', { apiKey: val });
+  el.agentApiKeyInput.value = '';
+}
+
+el.btnAgentKeySave?.addEventListener('click', saveAgentApiKeyFromInput);
+el.agentApiKeyInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  saveAgentApiKeyFromInput();
+});
+el.btnAgentKeyClear?.addEventListener('click', () => api.aiAgent?.action('clearApiKey'));
+
+function applyAgentModelFromInput() {
+  const model = (el.agentModelInput?.value || '').trim();
+  if (!model) return;
+  api.aiAgent?.action('config', { model });
+}
+
+el.btnAgentModelApply?.addEventListener('click', applyAgentModelFromInput);
+el.agentModelInput?.addEventListener('change', applyAgentModelFromInput);
+el.agentModelInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  applyAgentModelFromInput();
+});
+el.agentModelChips?.addEventListener('click', (event) => {
+  const chip = event.target.closest('[data-agent-model]');
+  if (!chip) return;
+  api.aiAgent?.action('config', { model: chip.dataset.agentModel });
+});
+el.btnAgentFetchModels?.addEventListener('click', () => api.aiAgent?.action('fetchModels'));
+el.btnAgentTest?.addEventListener('click', () => api.aiAgent?.action('testConnection'));
 
 // Громкость: ползунок живёт в панели и меняет громкость аудио/видео сайта.
 // Выше 100 % громкость усиляет Web Audio-цепочка в странице (см. player.js).
@@ -829,6 +1100,18 @@ const saveFilters = () =>
 el.filterKeywords.addEventListener('change', saveFilters);
 el.filterHashtags.addEventListener('change', saveFilters);
 el.filterAuthors.addEventListener('change', saveFilters);
+el.rowFilterHideLive.addEventListener('click', () =>
+  api.cmd('filtersSet', { hideLive: !(state.filters?.hideLive === true) }),
+);
+el.rowFilterHidePhoto.addEventListener('click', () =>
+  api.cmd('filtersSet', { hidePhoto: !(state.filters?.hidePhoto === true) }),
+);
+el.filterMinDuration.addEventListener('change', () =>
+  api.cmd('filtersSet', { minDuration: Number(el.filterMinDuration.value) || 0 }),
+);
+el.filterMaxDuration.addEventListener('change', () =>
+  api.cmd('filtersSet', { maxDuration: Number(el.filterMaxDuration.value) || 0 }),
+);
 
 // Загрузки: шаблон имени и лимит одновременных.
 el.downloadTemplate.addEventListener('change', () =>
@@ -857,24 +1140,48 @@ el.focusBreak.addEventListener('change', () =>
 el.notifyFrom.addEventListener('change', () => api.cmd('notifyFrom', el.notifyFrom.value));
 el.notifyTo.addEventListener('change', () => api.cmd('notifyTo', el.notifyTo.value));
 
-// Библиотека: поиск по сохранённому и заметки.
+// Библиотека: поиск по сохранённому, теги, заметки и оффлайн-плеер.
+let activeLibraryTag = '';
+
 el.librarySearch.addEventListener('input', () => renderLibrary());
 
+el.libraryTagsBar?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-library-tag]');
+  if (!btn) return;
+  const nextTag = btn.dataset.libraryTag || '';
+  activeLibraryTag = activeLibraryTag === nextTag ? '' : nextTag;
+  renderLibrary();
+});
+
 el.libraryList.addEventListener('click', (event) => {
+  const tagBtn = event.target.closest('[data-library-tag-filter]');
+  if (tagBtn) {
+    const nextTag = tagBtn.dataset.libraryTagFilter || '';
+    activeLibraryTag = activeLibraryTag === nextTag ? '' : nextTag;
+    renderLibrary();
+    return;
+  }
   const item = event.target.closest('.library-item');
   if (!item) return;
   const id = item.dataset.id;
-  if (event.target.closest('[data-library-open]')) api.cmd('libraryOpen', id);
+  if (event.target.closest('[data-library-offline]')) api.cmd('libraryOpenOffline', id);
+  else if (event.target.closest('[data-library-open]')) api.cmd('libraryOpen', id);
   else if (event.target.closest('[data-library-remove]')) api.cmd('libraryRemove', id);
   else if (event.target.closest('[data-library-queue]')) api.cmd('libraryQueue', id);
 });
 
 el.libraryList.addEventListener('change', (event) => {
   const note = event.target.closest('[data-library-note]');
-  if (!note) return;
-  const item = note.closest('.library-item');
-  if (!item) return;
-  api.cmd('libraryNote', { id: item.dataset.id, note: note.value });
+  if (note) {
+    const item = note.closest('.library-item');
+    if (item) api.cmd('libraryNote', { id: item.dataset.id, note: note.value });
+    return;
+  }
+  const tagsInput = event.target.closest('[data-library-tags]');
+  if (tagsInput) {
+    const item = tagsInput.closest('.library-item');
+    if (item) api.cmd('libraryTags', { id: item.dataset.id, tags: tagsInput.value });
+  }
 });
 
 el.historySearch.addEventListener('input', () => renderHistory());
@@ -944,10 +1251,12 @@ el.themeCustomTrigger?.addEventListener('click', () => {
 
 el.btnOpenComponentsCat?.addEventListener('click', () => {
   openPanelCategory('components');
+  window.octoUiCustom?.setTab?.('element');
 });
 
 el.btnOpenTopbarSettings?.addEventListener('click', () => {
   openPanelCategory('components');
+  window.octoUiCustom?.setTab?.('topbar');
   const sel = document.getElementById('topbarBtnAction');
   if (window.octoFocusSelect) window.octoFocusSelect(sel);
   else sel?.focus();
@@ -1305,7 +1614,29 @@ if (el.sideNavList) {
   el.sideNavList.addEventListener('click', (event) => {
     const item = event.target.closest('[data-sidenav]');
     if (!item) return;
-    api.cmd('sideNav', item.dataset.sidenav);
+    const key = item.dataset.sidenav;
+    const inTab =
+      (event.ctrlKey || event.metaKey || event.shiftKey) &&
+      key !== 'settings' &&
+      key !== 'messages';
+    api.cmd('sideNav', inTab ? { key, inTab: true } : key);
+  });
+  el.sideNavList.addEventListener('auxclick', (event) => {
+    if (event.button !== 1) return;
+    const item = event.target.closest('[data-sidenav]');
+    if (!item) return;
+    const key = item.dataset.sidenav;
+    if (key === 'settings' || key === 'messages') return;
+    event.preventDefault();
+    api.cmd('sideNav', { key, inTab: true });
+  });
+}
+
+if (el.sideNavFoot) {
+  el.sideNavFoot.addEventListener('click', (event) => {
+    const btn = event.target.closest('[data-sidenav-quick]');
+    if (!btn) return;
+    api.cmd(btn.dataset.sidenavQuick);
   });
 }
 
@@ -1319,7 +1650,9 @@ if (el.sideNavSearch) {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     const query = el.sideNavSearch.value.trim();
-    if (query) api.cmd('sideNavSearch', query);
+    if (!query) return;
+    const inTab = event.shiftKey || event.ctrlKey || event.metaKey;
+    api.cmd('sideNavSearch', inTab ? { query, inTab: true } : query);
   });
 }
 
@@ -1534,10 +1867,61 @@ el.appLanguageSelect.addEventListener('change', () =>
 el.siteLanguageSelect.addEventListener('change', () =>
   api.cmd('siteLanguage', el.siteLanguageSelect.value),
 );
+el.updateChannelSelect?.addEventListener('change', () =>
+  api.cmd('updateChannel', el.updateChannelSelect.value),
+);
 
-// Масштаб меняет только нашу полосу и панель, не страницу TikTok.
-el.uiScaleSelect.addEventListener('change', () => {
-  api.cmd('uiScale', Number(el.uiScaleSelect.value));
+// Раздельные ползунки масштаба: интерфейса (после отпускания) и видео (сайта).
+let uiScaleDragging = false;
+let videoZoomDragging = false;
+let videoZoomTimer = null;
+
+el.uiScaleRange.addEventListener('pointerdown', () => {
+  uiScaleDragging = true;
+});
+for (const ev of ['pointerup', 'pointercancel', 'blur']) {
+  el.uiScaleRange.addEventListener(ev, () => {
+    uiScaleDragging = false;
+  });
+}
+el.uiScaleRange.addEventListener('input', () => {
+  const percent = Math.min(175, Math.max(75, Math.round(Number(el.uiScaleRange.value) || 100)));
+  paintRange(el.uiScaleRange, el.uiScaleValue, percent);
+});
+el.uiScaleRange.addEventListener('change', () => {
+  uiScaleDragging = false;
+  const percent = Math.min(175, Math.max(75, Math.round(Number(el.uiScaleRange.value) || 100)));
+  paintRange(el.uiScaleRange, el.uiScaleValue, percent);
+  api.cmd('uiScale', percent / 100);
+});
+el.uiScaleValue.addEventListener('click', () => {
+  api.cmd('uiScale', 1);
+});
+
+el.videoZoomRange.addEventListener('pointerdown', () => {
+  videoZoomDragging = true;
+});
+for (const ev of ['pointerup', 'pointercancel', 'blur']) {
+  el.videoZoomRange.addEventListener(ev, () => {
+    videoZoomDragging = false;
+  });
+}
+el.videoZoomRange.addEventListener('input', () => {
+  const percent = Math.min(300, Math.max(50, Math.round(Number(el.videoZoomRange.value) || 100)));
+  paintRange(el.videoZoomRange, el.panelZoom, percent);
+  clearTimeout(videoZoomTimer);
+  videoZoomTimer = setTimeout(() => {
+    videoZoomTimer = null;
+    api.cmd('zoomSet', percent / 100);
+  }, 60);
+});
+el.videoZoomRange.addEventListener('change', () => {
+  videoZoomDragging = false;
+  clearTimeout(videoZoomTimer);
+  videoZoomTimer = null;
+  const percent = Math.min(300, Math.max(50, Math.round(Number(el.videoZoomRange.value) || 100)));
+  paintRange(el.videoZoomRange, el.panelZoom, percent);
+  api.cmd('zoomSet', percent / 100);
 });
 
 let pendingFontPreset = '';
@@ -1580,6 +1964,14 @@ el.regionProxy.addEventListener('keydown', (event) => {
   event.preventDefault();
   api.cmd('regionProxyApply', el.regionProxy.value.trim());
 });
+el.dnsPresetSelect?.addEventListener('change', () =>
+  api.cmd('dnsPreset', el.dnsPresetSelect.value),
+);
+el.dnsCustomInput?.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter') return;
+  event.preventDefault();
+  api.cmd('dnsCustomApply', el.dnsCustomInput.value.trim());
+});
 api.onPanelCategory((id) => {
   if (!id) return;
   openPanelCategory(id);
@@ -1617,14 +2009,59 @@ el.paletteInput.addEventListener('keydown', (event) => {
     movePalette(-1);
   } else if (event.key === 'Enter') {
     event.preventDefault();
-    activatePalette(paletteIndex);
+    activatePalette(paletteIndex, { inTab: event.shiftKey });
   }
 });
 
 el.paletteList.addEventListener('click', (event) => {
   const item = event.target.closest('[data-index]');
-  if (item) activatePalette(Number(item.dataset.index));
+  if (item) activatePalette(Number(item.dataset.index), { inTab: event.shiftKey });
 });
+
+if (el.tabstripList) {
+  el.tabstripList.addEventListener('click', (event) => {
+    const closeBtn = event.target.closest('[data-tab-close]');
+    if (closeBtn) {
+      event.stopPropagation();
+      api.cmd('tabClose', closeBtn.dataset.tabClose);
+      return;
+    }
+    const tab = event.target.closest('[data-tab-id]');
+    if (tab) api.cmd('tabSwitch', tab.dataset.tabId);
+  });
+  el.tabstripList.addEventListener('auxclick', (event) => {
+    if (event.button !== 1) return;
+    const tab = event.target.closest('[data-tab-id]');
+    if (!tab || tab.dataset.tabId === 'feed') return;
+    event.preventDefault();
+    api.cmd('tabClose', tab.dataset.tabId);
+  });
+  el.tabstripList.addEventListener('keydown', (event) => {
+    const tab = event.target.closest('[data-tab-id]');
+    if (!tab) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (event.target.closest('[data-tab-close]')) return;
+      event.preventDefault();
+      api.cmd('tabSwitch', tab.dataset.tabId);
+      return;
+    }
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const list = [...el.tabstripList.querySelectorAll('[data-tab-id]')];
+      if (!list.length) return;
+      const cur = Math.max(0, list.indexOf(tab));
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      const next = list[(cur + step + list.length) % list.length];
+      if (next) {
+        event.preventDefault();
+        next.focus();
+      }
+    }
+  });
+}
+
+if (el.btnTabCloseAll) {
+  el.btnTabCloseAll.addEventListener('click', () => api.cmd('tabCloseAll'));
+}
 
 el.findInput.addEventListener('input', () => api.find('query', el.findInput.value));
 el.findInput.addEventListener('keydown', (event) => {
@@ -1648,11 +2085,11 @@ el.titlebar.addEventListener('mousedown', (event) => {
 
 // --- Высота интерфейса ------------------------------------------------------
 
-let lastChromeHeight = 0;
+let lastChromeHeight = -1;
 
 function syncChromeHeight() {
   const height = Math.round(el.chrome.getBoundingClientRect().height);
-  if (!height || height === lastChromeHeight) return;
+  if (height === lastChromeHeight) return;
   lastChromeHeight = height;
   // Панель функций начинается там же, где и контент сайта.
   document.documentElement.style.setProperty('--chrome-h', `${height}px`);
@@ -1700,9 +2137,9 @@ function renderFind() {
 const progressCtrl = window.octoProgress?.attachLinear(el.progress, {
   mode: 'indeterminate',
   active: false,
-  strokeWidth: 3.4,
-  amplitude: 2.3,
-  wavelength: 24,
+  strokeWidth: 2.5,
+  amplitude: 1.5,
+  wavelength: 22,
   showTrack: true,
   showDot: true,
 });
@@ -1710,9 +2147,9 @@ const downloadCtrl = window.octoProgress?.attachLinear(el.download, {
   mode: 'determinate',
   value: 0,
   active: false,
-  strokeWidth: 3.4,
-  amplitude: 2.3,
-  wavelength: 24,
+  strokeWidth: 2.5,
+  amplitude: 1.5,
+  wavelength: 22,
   showTrack: true,
   showDot: true,
 });
@@ -1781,6 +2218,7 @@ function paintRange(range, valueNode, value) {
 
 let cosmeticsSignature = '';
 let regionSignature = '';
+let dnsPresetSignature = '';
 let pluginsSignature = '';
 
 function renderPlugins(summary) {
@@ -1858,11 +2296,13 @@ function renderPlugins(summary) {
 
     const label = document.createElement('span');
     label.className = 'panel-row-label';
+    label.dataset.i18nSkip = '1';
     label.textContent = command.label;
     row.append(label);
 
     const badge = document.createElement('span');
     badge.className = 'panel-row-badge';
+    badge.dataset.i18nSkip = '1';
     badge.textContent = command.badge
       ? `${command.badge} · ${command.pluginName}`
       : command.pluginName;
@@ -1874,19 +2314,124 @@ function renderPlugins(summary) {
 }
 
 let stickersSignature = '';
+let activeStickerTab = 'all';
+let stickerSearchQuery = '';
+
+function filterStickerItems(items) {
+  let list = items;
+  if (activeStickerTab === 'recent') {
+    list = items
+      .filter((item) => Number(item.usedAt) > 0)
+      .sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0))
+      .slice(0, 24);
+  } else if (activeStickerTab === 'favorites') {
+    list = items.filter((item) => Boolean(item.favorite));
+  } else if (activeStickerTab.startsWith('pack:')) {
+    const packName = activeStickerTab.slice(5);
+    list = items.filter((item) => item.pack === packName);
+  }
+  if (!stickerSearchQuery) return list;
+  return list.filter((item) => {
+    const name = String(item.name || '').toLowerCase();
+    const pack = String(item.pack || '').toLowerCase();
+    return name.includes(stickerSearchQuery) || pack.includes(stickerSearchQuery);
+  });
+}
+
+function renderStickerTabs(packs) {
+  const container = el.stickerPopoverTabs;
+  if (!container) return;
+  const defs = [
+    { id: 'all', label: tr('Все'), custom: false },
+    { id: 'recent', label: tr('Недавние'), custom: false },
+    { id: 'favorites', label: tr('Избранные'), custom: false },
+    ...packs.map((name) => ({ id: `pack:${name}`, label: name, custom: true })),
+  ];
+  container.replaceChildren();
+  for (const def of defs) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sticker-tab';
+    btn.dataset.stickerTab = def.id;
+    btn.setAttribute('role', 'tab');
+    btn.setAttribute('aria-selected', String(activeStickerTab === def.id));
+    if (def.custom) btn.setAttribute('data-i18n-skip', '');
+    btn.textContent = def.label;
+    container.append(btn);
+  }
+}
+
+function buildStickerIcon(kind, filled = false) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(ns, 'path');
+  if (kind === 'star') {
+    p.setAttribute(
+      'd',
+      'M8 1.9l1.85 3.75 4.15.6-3 2.92.71 4.13L8 11.35 4.29 13.3 5 9.17l-3-2.92 4.15-.6z',
+    );
+    p.setAttribute('fill', filled ? 'currentColor' : 'none');
+    p.setAttribute('stroke', 'currentColor');
+    p.setAttribute('stroke-width', '1.4');
+    p.setAttribute('stroke-linejoin', 'round');
+  } else {
+    p.setAttribute('d', 'M4.5 4.5l7 7M11.5 4.5l-7 7');
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', 'currentColor');
+    p.setAttribute('stroke-width', '1.7');
+    p.setAttribute('stroke-linecap', 'round');
+  }
+  svg.appendChild(p);
+  return svg;
+}
 
 function renderStickerPicker(summary) {
   const items = Array.isArray(summary?.items) ? summary.items : [];
+  const packs = Array.isArray(summary?.packs) ? summary.packs : [];
 
+  if (activeStickerTab.startsWith('pack:') && !packs.includes(activeStickerTab.slice(5))) {
+    activeStickerTab = 'all';
+  }
+  if (el.stickerPopoverToolbar) {
+    el.stickerPopoverToolbar.hidden = items.length === 0;
+  }
+  if (el.stickerPopoverSearch) {
+    const showSearch = items.length >= 6;
+    el.stickerPopoverSearch.hidden = !showSearch;
+    if (!showSearch && stickerSearchQuery) {
+      stickerSearchQuery = '';
+      el.stickerPopoverSearch.value = '';
+    }
+  }
+
+  const visibleItems = filterStickerItems(items);
   el.stickerPopoverCount.textContent = items.length ? String(items.length) : '';
-  el.stickerPopoverEmpty.hidden = items.length > 0;
+  el.stickerPopoverEmpty.hidden = visibleItems.length > 0;
+  el.stickerPopoverEmpty.classList.toggle('sticker-empty--filtered', items.length > 0);
 
-  const signature = items.map((item) => item.id).join('|');
+  const signature = [
+    state.language || 'ru',
+    activeStickerTab,
+    stickerSearchQuery,
+    packs.join(','),
+    visibleItems
+      .map((item) => `${item.id}:${item.favorite ? 1 : 0}:${item.usedAt || 0}:${item.pack || ''}`)
+      .join('|'),
+  ].join('::');
   if (signature === stickersSignature) return;
   stickersSignature = signature;
+
+  renderStickerTabs(packs);
   el.stickerPopoverGrid.replaceChildren();
 
-  for (const item of items) {
+  const favAddLabel = tr('Добавить в избранное');
+  const favRemoveLabel = tr('Убрать из избранного');
+  const removeLabel = tr('Удалить');
+  const sendTpl = tr('Отправить «{0}»');
+
+  for (const item of visibleItems) {
     const tile = document.createElement('div');
     tile.className = 'sticker-tile';
 
@@ -1894,8 +2439,9 @@ function renderStickerPicker(summary) {
     send.type = 'button';
     send.className = 'sticker-send';
     send.dataset.stickerSend = item.id;
-    send.title = `Отправить «${item.name}»`;
-    send.setAttribute('aria-label', `Отправить «${item.name}»`);
+    const sendTitle = sendTpl.replace('{0}', item.name);
+    send.title = sendTitle;
+    send.setAttribute('aria-label', sendTitle);
 
     const image = document.createElement('img');
     image.src = `octo-sticker://thumb/${encodeURIComponent(item.id)}`;
@@ -1911,21 +2457,102 @@ function renderStickerPicker(summary) {
     });
     send.append(image);
 
+    const fav = document.createElement('button');
+    fav.type = 'button';
+    fav.className = 'sticker-fav';
+    fav.dataset.stickerFav = item.id;
+    fav.setAttribute('aria-pressed', String(Boolean(item.favorite)));
+    const favLabel = item.favorite ? favRemoveLabel : favAddLabel;
+    fav.title = favLabel;
+    fav.setAttribute('aria-label', favLabel);
+    fav.appendChild(buildStickerIcon('star', Boolean(item.favorite)));
+
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'sticker-remove';
     remove.dataset.stickerRemove = item.id;
-    remove.title = 'Удалить';
-    remove.setAttribute('aria-label', 'Удалить');
-    remove.textContent = '×';
+    remove.title = removeLabel;
+    remove.setAttribute('aria-label', removeLabel);
+    remove.appendChild(buildStickerIcon('close'));
 
-    tile.append(send, remove);
+    tile.append(send, fav, remove);
     el.stickerPopoverGrid.append(tile);
   }
 }
 
 let activePluginsSignature = '';
 let pluginToolbarSignature = '';
+let pluginStatusWidgetSignature = '';
+
+function renderPluginStatusWidgets(summary) {
+  const container = el.pluginStatusWidgets;
+  if (!container) return;
+  const plugins = summary || state.plugins || {};
+  const list =
+    state.safeMode === true
+      ? []
+      : Array.isArray(plugins.statusWidgets)
+        ? plugins.statusWidgets
+        : [];
+  const sig = list
+    .map(
+      (w) =>
+        `${w.id}:${w.text}:${w.tooltip}:${w.iconType}:${w.iconValue}:${w.tone}:${w.progress ?? ''}`,
+    )
+    .join('|');
+  if (sig === pluginStatusWidgetSignature) return;
+  pluginStatusWidgetSignature = sig;
+  container.replaceChildren();
+  container.classList.toggle('is-group-empty', list.length === 0);
+
+  for (const w of list) {
+    const pill = document.createElement('button');
+    pill.type = 'button';
+    const toneClass =
+      w.tone === 'accent' || w.tone === 'success' || w.tone === 'warning' || w.tone === 'error'
+        ? ` is-${w.tone}`
+        : '';
+    pill.className = `plugin-status-pill${toneClass}`;
+    pill.dataset.pluginStatusWidget = w.id;
+    pill.title = w.tooltip || w.text || '';
+    pill.setAttribute('aria-label', w.tooltip || w.text || '');
+    pill.setAttribute('data-i18n-skip', '');
+
+    if (w.iconType === 'preset' && window.octoUiCore?.buildSvgIcon) {
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'plugin-status-icon';
+      const svg = window.octoUiCore.buildSvgIcon(w.iconValue || 'sparkle');
+      if (svg) iconWrap.append(svg);
+      pill.append(iconWrap);
+    } else if (w.iconValue) {
+      const iconWrap = document.createElement('span');
+      iconWrap.className = 'plugin-status-icon';
+      iconWrap.setAttribute('data-i18n-skip', '');
+      iconWrap.textContent = w.iconValue;
+      pill.append(iconWrap);
+    }
+
+    const textEl = document.createElement('span');
+    textEl.className = 'plugin-status-text';
+    textEl.setAttribute('data-i18n-skip', '');
+    textEl.textContent = w.text || '';
+    pill.append(textEl);
+
+    if (typeof w.progress === 'number' && Number.isFinite(w.progress)) {
+      const bar = document.createElement('span');
+      bar.className = 'plugin-status-progress';
+      bar.style.width = `${Math.max(0, Math.min(100, w.progress))}%`;
+      pill.append(bar);
+    }
+
+    pill.addEventListener('click', (event) => {
+      event.stopPropagation();
+      api.cmd(w.id);
+    });
+
+    container.append(pill);
+  }
+}
 
 function renderPluginToolbar(summary) {
   const container = el.pluginToolsGroup;
@@ -2232,6 +2859,567 @@ function renderRainbowSettings() {
   paintRainbowPreview(cfg);
 }
 
+const AGENT_MOOD_SPRITES = {
+  normal: 'assets/octi-normal.png',
+  writing: 'assets/octi-writing.png',
+  error: 'assets/octi-error.png',
+};
+
+let agentProviderSig = '';
+let agentModelsSig = '';
+let agentMessagesSig = '';
+let agentLastMoodSprite = '';
+
+function agentSpriteFor(mood) {
+  return AGENT_MOOD_SPRITES[mood] || AGENT_MOOD_SPRITES.normal;
+}
+
+function buildAgentConfirmCard(card, busy = false) {
+  const box = document.createElement('div');
+  box.className = 'agent-confirm-card';
+
+  const title = document.createElement('div');
+  title.className = 'agent-confirm-title';
+  title.textContent = card.title || 'Подтвердите действие';
+  box.append(title);
+
+  if (card.summary) {
+    const sum = document.createElement('div');
+    sum.className = 'agent-confirm-summary';
+    sum.dataset.i18nSkip = '1';
+    sum.textContent = card.summary;
+    box.append(sum);
+  }
+
+  if (card.detail) {
+    const det = document.createElement('div');
+    det.className = 'agent-confirm-detail';
+    det.dataset.i18nSkip = '1';
+    det.textContent = card.detail;
+    box.append(det);
+  }
+
+  if (Array.isArray(card.permissions) && card.permissions.length) {
+    const perms = document.createElement('div');
+    perms.className = 'agent-confirm-perms';
+    for (const perm of card.permissions) {
+      const chip = document.createElement('span');
+      chip.className = 'agent-confirm-perm';
+      chip.dataset.i18nSkip = '1';
+      chip.textContent = perm.label || perm.id || String(perm);
+      perms.append(chip);
+    }
+    box.append(perms);
+  }
+
+  if (Array.isArray(card.files) && card.files.length) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'agent-confirm-code-toggle';
+    toggle.dataset.agentToggleCode = '1';
+    toggle.textContent = 'Показать код плагина';
+
+    const pre = document.createElement('pre');
+    pre.className = 'agent-confirm-code';
+    pre.dataset.i18nSkip = '1';
+    pre.hidden = true;
+    pre.textContent = card.files.map((f) => `// === ${f.path} ===\n${f.content}`).join('\n\n');
+    box.append(toggle, pre);
+  }
+
+  if (card.status === 'pending') {
+    const actionsRow = document.createElement('div');
+    actionsRow.className = 'agent-confirm-actions';
+
+    const okBtn = document.createElement('button');
+    okBtn.type = 'button';
+    okBtn.className = 'agent-confirm-btn agent-confirm-btn--primary';
+    okBtn.dataset.agentConfirm = card.id;
+    okBtn.textContent = 'Подтвердить';
+    okBtn.disabled = Boolean(busy);
+
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'agent-confirm-btn agent-confirm-btn--secondary';
+    cancelBtn.dataset.agentReject = card.id;
+    cancelBtn.textContent = 'Отменить';
+    cancelBtn.disabled = Boolean(busy);
+
+    actionsRow.append(okBtn, cancelBtn);
+    box.append(actionsRow);
+  } else {
+    const status = document.createElement('div');
+    status.className = 'agent-confirm-status';
+    if (card.status === 'error') {
+      status.classList.add('is-error');
+      status.dataset.i18nSkip = '1';
+      status.textContent = card.error || 'Ошибка';
+    } else if (card.status === 'rejected') {
+      status.classList.add('is-muted');
+      status.textContent = 'Отменено';
+    } else if (card.status === 'running') {
+      status.textContent = 'Применяю…';
+    } else {
+      status.textContent = 'Выполнено';
+    }
+    box.append(status);
+    if (card.status === 'error' && card.fixPluginId) {
+      const fixRow = document.createElement('div');
+      fixRow.className = 'agent-confirm-actions';
+      const fixBtn = document.createElement('button');
+      fixBtn.type = 'button';
+      fixBtn.className = 'agent-confirm-btn agent-confirm-btn--primary';
+      fixBtn.dataset.agentFixPlugin = card.fixPluginId;
+      fixBtn.dataset.agentFixError = card.error || '';
+      fixBtn.textContent = 'Починить через Окти';
+      fixBtn.disabled = Boolean(busy);
+      fixRow.append(fixBtn);
+      box.append(fixRow);
+    }
+  }
+
+  return box;
+}
+
+function appendFormattedInline(parent, text) {
+  const src = String(text || '');
+  let plain = '';
+  const flushPlain = () => {
+    if (!plain) return;
+    parent.appendChild(document.createTextNode(plain));
+    plain = '';
+  };
+
+  let i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '`') {
+      const closeIdx = src.indexOf('`', i + 1);
+      if (closeIdx > i + 1) {
+        flushPlain();
+        const code = document.createElement('code');
+        code.className = 'agent-inline-code';
+        code.textContent = src.slice(i + 1, closeIdx);
+        parent.appendChild(code);
+        i = closeIdx + 1;
+        continue;
+      }
+    }
+
+    if (ch === '[') {
+      const rest = src.slice(i);
+      const linkMatch = /^\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/.exec(rest);
+      if (linkMatch) {
+        flushPlain();
+        const label = linkMatch[1].trim();
+        const url = linkMatch[2].trim();
+        plain += label === url ? url : `${label} (${url})`;
+        i += linkMatch[0].length;
+        continue;
+      }
+    }
+
+    if (src.startsWith('**', i) || src.startsWith('__', i)) {
+      const marker = src.slice(i, i + 2);
+      const closeIdx = src.indexOf(marker, i + 2);
+      if (closeIdx > i + 2 && src[i + 2] !== ' ') {
+        flushPlain();
+        const strong = document.createElement('strong');
+        appendFormattedInline(strong, src.slice(i + 2, closeIdx));
+        parent.appendChild(strong);
+        i = closeIdx + 2;
+        continue;
+      }
+    }
+
+    if (ch === '*' && src[i + 1] && src[i + 1] !== '*' && !/\s/.test(src[i + 1])) {
+      const prevChar = i > 0 ? src[i - 1] : '';
+      if (!prevChar || !/[0-9a-zA-Zа-яА-ЯёЁ]/.test(prevChar)) {
+        const closeIdx = src.indexOf('*', i + 1);
+        if (closeIdx > i + 1 && !/\s/.test(src[closeIdx - 1])) {
+          flushPlain();
+          const em = document.createElement('em');
+          appendFormattedInline(em, src.slice(i + 1, closeIdx));
+          parent.appendChild(em);
+          i = closeIdx + 1;
+          continue;
+        }
+      }
+    }
+
+    plain += ch;
+    i += 1;
+  }
+  flushPlain();
+}
+
+function stripUnsafeControlChars(value) {
+  let out = '';
+  const text = String(value || '');
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code >= 32 || code === 9 || code === 10) {
+      out += text[i];
+    }
+  }
+  return out;
+}
+
+function renderAgentMarkdown(container, rawText) {
+  const clean = stripUnsafeControlChars(String(rawText || '').replace(/\r\n?/g, '\n')).trim();
+  container.textContent = '';
+  if (!clean) return;
+  container.classList.add('is-rich');
+
+  const lines = clean.split('\n');
+  let inCode = false;
+  let codeLines = [];
+  let paraLines = [];
+  let listEl = null;
+  let listTag = '';
+
+  const flushPara = () => {
+    if (!paraLines.length) return;
+    const p = document.createElement('p');
+    p.className = 'agent-msg-p';
+    paraLines.forEach((line, idx) => {
+      if (idx > 0) p.appendChild(document.createElement('br'));
+      appendFormattedInline(p, line);
+    });
+    container.appendChild(p);
+    paraLines = [];
+  };
+
+  const flushList = () => {
+    if (!listEl) return;
+    container.appendChild(listEl);
+    listEl = null;
+    listTag = '';
+  };
+
+  const flushCode = () => {
+    if (!codeLines.length) return;
+    const pre = document.createElement('pre');
+    pre.className = 'agent-msg-code';
+    const code = document.createElement('code');
+    code.textContent = codeLines.join('\n');
+    pre.appendChild(code);
+    container.appendChild(pre);
+    codeLines = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('```')) {
+      if (!inCode) {
+        flushPara();
+        flushList();
+        inCode = true;
+        codeLines = [];
+      } else {
+        flushCode();
+        inCode = false;
+      }
+      continue;
+    }
+    if (inCode) {
+      codeLines.push(line);
+      continue;
+    }
+    if (!trimmed) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    if (/^([-*_])\1{2,}$/.test(trimmed)) {
+      flushPara();
+      flushList();
+      continue;
+    }
+
+    const heading = /^#{1,4}\s+(.+)$/.exec(trimmed);
+    if (heading) {
+      flushPara();
+      flushList();
+      const p = document.createElement('p');
+      p.className = 'agent-msg-p agent-msg-heading';
+      const strong = document.createElement('strong');
+      appendFormattedInline(strong, heading[1]);
+      p.appendChild(strong);
+      container.appendChild(p);
+      continue;
+    }
+
+    const ulMatch = /^\s*[-*•]\s+(.+)$/.exec(line);
+    if (ulMatch) {
+      flushPara();
+      if (listTag !== 'ul') {
+        flushList();
+        listEl = document.createElement('ul');
+        listEl.className = 'agent-msg-list';
+        listTag = 'ul';
+      }
+      const li = document.createElement('li');
+      appendFormattedInline(li, ulMatch[1]);
+      listEl.appendChild(li);
+      continue;
+    }
+
+    const olMatch = /^\s*\d+[.)]\s+(.+)$/.exec(line);
+    if (olMatch) {
+      flushPara();
+      if (listTag !== 'ol') {
+        flushList();
+        listEl = document.createElement('ol');
+        listEl.className = 'agent-msg-list';
+        listTag = 'ol';
+      }
+      const li = document.createElement('li');
+      appendFormattedInline(li, olMatch[1]);
+      listEl.appendChild(li);
+      continue;
+    }
+
+    flushList();
+    paraLines.push(line);
+  }
+
+  if (inCode) flushCode();
+  flushPara();
+  flushList();
+
+  if (!container.childNodes.length) {
+    container.textContent = clean;
+  }
+}
+
+function renderAiAgent() {
+  const agent = state.aiAgent || {};
+  const enabled = Boolean(agent.enabled);
+  if (el.btnAgent) el.btnAgent.hidden = !enabled;
+
+  const mood =
+    agent.mood === 'writing' || agent.busy
+      ? 'writing'
+      : agent.mood === 'error'
+        ? 'error'
+        : 'normal';
+  const sprite = agentSpriteFor(mood);
+  if (sprite !== agentLastMoodSprite) {
+    agentLastMoodSprite = sprite;
+    if (el.btnAgentAvatar) el.btnAgentAvatar.src = sprite;
+    if (el.agentHeadAvatar) el.agentHeadAvatar.src = sprite;
+  }
+  if (el.btnAgent) el.btnAgent.dataset.mood = mood;
+  if (el.agentHeadAvatarWrap) el.agentHeadAvatarWrap.dataset.mood = mood;
+  if (el.agentHeadStatus) {
+    el.agentHeadStatus.dataset.mood = mood;
+    el.agentHeadStatus.textContent =
+      mood === 'writing' ? 'Пишет…' : mood === 'error' ? 'Ошибка' : 'Готова помочь';
+  }
+
+  const presetObj = Array.isArray(agent.presets)
+    ? agent.presets.find((p) => p.id === agent.provider)
+    : null;
+  if (el.agentHeadModel) {
+    const pName = presetObj
+      ? presetObj.id === 'custom'
+        ? tr(presetObj.label)
+        : presetObj.label
+      : agent.provider || '';
+    el.agentHeadModel.textContent = [pName, agent.model].filter(Boolean).join(' · ');
+  }
+
+  if (el.agentSetupBanner) {
+    el.agentSetupBanner.hidden = !(agent.requiresKey && !agent.hasApiKey);
+  }
+
+  if (el.btnAgentSend) {
+    const busy = Boolean(agent.busy);
+    el.btnAgentSend.classList.toggle('is-busy', busy);
+    const label = busy ? 'Остановить' : 'Отправить';
+    el.btnAgentSend.title = label;
+    el.btnAgentSend.setAttribute('aria-label', label);
+  }
+
+  const list = Array.isArray(agent.messages) ? agent.messages : [];
+  if (el.agentEmpty && el.agentMessages) {
+    el.agentEmpty.hidden = list.length > 0;
+    el.agentMessages.hidden = list.length === 0;
+
+    const sig = list
+      .map(
+        (m) =>
+          `${m.id}:${(m.text || '').length}:${(m.steps || []).length}:${m.error || ''}:${
+            m.confirmation
+              ? `${m.confirmation.status}:${m.confirmation.summary || ''}:${m.confirmation.error || ''}:${m.confirmation.fixPluginId || ''}`
+              : ''
+          }:${agent.busy ? 1 : 0}`,
+      )
+      .join('|');
+    if (sig !== agentMessagesSig) {
+      agentMessagesSig = sig;
+      el.agentMessages.replaceChildren(
+        ...list.map((msg, idx) => {
+          const item = document.createElement('div');
+          item.className = `agent-msg agent-msg--${msg.role === 'user' ? 'user' : 'assistant'}`;
+          if (msg.error) item.classList.add('agent-msg--error');
+
+          if (msg.role === 'user') {
+            const bubble = document.createElement('div');
+            bubble.className = 'agent-msg-bubble';
+            bubble.dataset.i18nSkip = '1';
+            bubble.textContent = msg.text || '';
+            item.append(bubble);
+            return item;
+          }
+
+          if (Array.isArray(msg.steps) && msg.steps.length) {
+            const stepsRow = document.createElement('div');
+            stepsRow.className = 'agent-msg-steps';
+            for (const stepText of msg.steps) {
+              const chip = document.createElement('span');
+              chip.className = 'agent-step-chip';
+              chip.dataset.i18nSkip = '1';
+              chip.textContent = stepText;
+              stepsRow.append(chip);
+            }
+            item.append(stepsRow);
+          }
+
+          const isLast = idx === list.length - 1;
+          const row = document.createElement('div');
+          row.className = 'agent-msg-assistant-row';
+
+          const avatar = document.createElement('img');
+          avatar.className = 'agent-msg-avatar';
+          avatar.alt = '';
+          const msgMood = msg.error ? 'error' : isLast && agent.busy ? 'writing' : 'normal';
+          avatar.src = agentSpriteFor(msgMood);
+
+          const bubble = document.createElement('div');
+          bubble.className = 'agent-msg-bubble';
+          if (msg.text) {
+            bubble.dataset.i18nSkip = '1';
+            if (msg.role === 'assistant') {
+              renderAgentMarkdown(bubble, msg.text);
+            } else {
+              bubble.textContent = msg.text;
+            }
+          } else {
+            bubble.textContent = 'Думает…';
+          }
+          row.append(avatar, bubble);
+          item.append(row);
+
+          if (msg.confirmation) {
+            item.append(buildAgentConfirmCard(msg.confirmation, Boolean(agent.busy)));
+          }
+          return item;
+        }),
+      );
+      if (el.agentBody) {
+        el.agentBody.scrollTop = el.agentBody.scrollHeight;
+      }
+    }
+  }
+}
+
+function renderAiAgentSettings() {
+  const agent = state.aiAgent || {};
+  const enabled = Boolean(agent.enabled);
+  setSwitch(el.rowAiAgent, enabled);
+  if (el.agentSettingsBox) el.agentSettingsBox.hidden = !enabled;
+
+  const presets = Array.isArray(agent.presets) ? agent.presets : [];
+  const pSig = `${presets.map((p) => p.id).join('|')}#${agent.provider || 'openai'}`;
+  if (el.agentProviderSelect && pSig !== agentProviderSig) {
+    agentProviderSig = pSig;
+    el.agentProviderSelect.replaceChildren(
+      ...presets.map((preset) => {
+        const opt = document.createElement('option');
+        opt.value = preset.id;
+        opt.textContent = preset.id === 'custom' ? tr(preset.label) : preset.label;
+        if (preset.id !== 'custom') opt.dataset.i18nSkip = '1';
+        opt.selected = preset.id === agent.provider;
+        return opt;
+      }),
+    );
+    el.agentProviderSelect.value = agent.provider || 'openai';
+  }
+
+  if (el.agentProtocolBox) el.agentProtocolBox.hidden = agent.provider !== 'custom';
+  if (el.agentProtocolSelect && document.activeElement !== el.agentProtocolSelect) {
+    el.agentProtocolSelect.value = agent.protocol || 'openai';
+  }
+
+  if (
+    el.agentBaseUrlInput &&
+    document.activeElement !== el.agentBaseUrlInput &&
+    el.agentBaseUrlInput.value !== (agent.baseUrl || '')
+  ) {
+    el.agentBaseUrlInput.value = agent.baseUrl || '';
+  }
+
+  if (el.agentKeyBadge) {
+    el.agentKeyBadge.textContent = agent.hasApiKey ? agent.apiKeyMask || '••••' : tr('Не задан');
+  }
+
+  if (
+    el.agentModelInput &&
+    document.activeElement !== el.agentModelInput &&
+    el.agentModelInput.value !== (agent.model || '')
+  ) {
+    el.agentModelInput.value = agent.model || '';
+  }
+
+  const models = Array.isArray(agent.models) ? agent.models : [];
+  const mSig = `${models.join('|')}#${agent.model || ''}`;
+  if (mSig !== agentModelsSig) {
+    agentModelsSig = mSig;
+    if (el.agentModelList) {
+      el.agentModelList.replaceChildren(
+        ...models.map((id) => {
+          const opt = document.createElement('option');
+          opt.value = id;
+          return opt;
+        }),
+      );
+    }
+    if (el.agentModelChips) {
+      el.agentModelChips.replaceChildren(
+        ...models.slice(0, 6).map((id) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'rainbow-preset-chip';
+          btn.dataset.agentModel = id;
+          btn.dataset.i18nSkip = '1';
+          btn.classList.toggle('is-active', id === agent.model);
+          btn.textContent = id;
+          return btn;
+        }),
+      );
+    }
+  }
+
+  if (el.agentModelsStatus) {
+    const ms = agent.modelsStatus || { state: 'idle', text: '' };
+    el.agentModelsStatus.textContent = ms.text || '';
+    el.agentModelsStatus.classList.toggle('is-error', ms.state === 'error');
+  }
+
+  setSwitch(el.rowAiConfirm, agent.confirmActions !== false);
+  setSwitch(el.rowAiProxy, Boolean(agent.useAppProxy));
+
+  if (el.agentTestStatus) {
+    const ts = agent.testStatus || { state: 'idle', text: '' };
+    const show = ts.state !== 'idle' && Boolean(ts.text);
+    el.agentTestStatus.hidden = !show;
+    el.agentTestStatus.textContent = show ? ts.text : '';
+    el.agentTestStatus.classList.toggle('is-error', ts.state === 'error');
+  }
+}
+
 let downloadsSignature = '';
 
 function downloadStatus(entry) {
@@ -2503,6 +3691,8 @@ function syncSideNavIndicator() {
   moveNavIndicator(el.sideNavList, el.sideNavIndicator, activeHead, el.sideNav.hidden);
 }
 
+let lastSideNavIndicatorKey = '';
+
 /** Синхронизирует состояние кастомного левого меню. */
 function renderSideNav() {
   if (!el.sideNav) return;
@@ -2547,7 +3737,152 @@ function renderSideNav() {
     }
   }
 
-  if (!hidden) window.requestAnimationFrame(syncSideNavIndicator);
+  const indicatorKey = `${hidden ? 1 : 0}|${collapsed ? 1 : 0}|${hideLive ? 1 : 0}|${hideDrama ? 1 : 0}|${activeKey || ''}`;
+  if (!hidden && indicatorKey !== lastSideNavIndicatorKey) {
+    lastSideNavIndicatorKey = indicatorKey;
+    window.requestAnimationFrame(syncSideNavIndicator);
+  } else if (hidden) {
+    lastSideNavIndicatorKey = '';
+  }
+}
+
+let lastTabstripKey = '';
+let lastTabstripVisible = false;
+
+function tabIconSvg(kind) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('stroke', 'currentColor');
+  svg.setAttribute('stroke-width', '1.7');
+  svg.setAttribute('stroke-linecap', 'round');
+  svg.setAttribute('stroke-linejoin', 'round');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('tabstrip-icon');
+
+  const addPath = (d) => {
+    const p = document.createElementNS(ns, 'path');
+    p.setAttribute('d', d);
+    svg.append(p);
+  };
+  const addCircle = (cx, cy, r) => {
+    const c = document.createElementNS(ns, 'circle');
+    c.setAttribute('cx', String(cx));
+    c.setAttribute('cy', String(cy));
+    c.setAttribute('r', String(r));
+    svg.append(c);
+  };
+
+  if (kind === 'profile') {
+    addCircle(10, 6.8, 2.8);
+    addPath('M4.5 16.5c.7-2.6 2.9-4 5.5-4s4.8 1.4 5.5 4');
+  } else if (kind === 'search') {
+    addCircle(8.8, 8.8, 4.6);
+    addPath('m12.3 12.3 4.2 4.2');
+  } else if (kind === 'studio') {
+    addPath(
+      'M3.5 5.5h13a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 2 14V7a1.5 1.5 0 0 1 1.5-1.5Z',
+    );
+    addPath('m8.5 8.2 4 2.3-4 2.3V8.2Z');
+  } else {
+    addCircle(10, 10, 6.5);
+    addPath('M3.8 10h12.4M10 3.5a9.5 9.5 0 0 1 0 13M10 3.5a9.5 9.5 0 0 0 0 13');
+  }
+  return svg;
+}
+
+function renderTabs() {
+  if (!el.tabstrip || !el.tabstripList) return;
+  const tabsState = state.tabs || {};
+  const items = Array.isArray(tabsState.items) ? tabsState.items : [];
+  const visible =
+    items.length > 0 && !state.pip && !state.barOnly && !state.ambient && !state.chromeHidden;
+
+  el.tabstrip.hidden = !visible;
+  if (el.btnTabCloseAll) el.btnTabCloseAll.hidden = !visible || items.length < 2;
+
+  if (!visible) {
+    if (lastTabstripVisible) {
+      lastTabstripVisible = false;
+      lastTabstripKey = '';
+      el.tabstripList.replaceChildren();
+      syncChromeHeight();
+    }
+    return;
+  }
+
+  const activeId = tabsState.activeId || 'feed';
+  const renderKey = `${activeId}|${items.map((item) => `${item.id}:${item.title}:${item.kind}:${item.loading ? 1 : 0}`).join('|')}`;
+  if (renderKey !== lastTabstripKey) {
+    lastTabstripKey = renderKey;
+    el.tabstripList.replaceChildren();
+
+    const feedBtn = document.createElement('button');
+    feedBtn.type = 'button';
+    feedBtn.className = `tabstrip-item${activeId === 'feed' ? ' is-active' : ' is-frozen'}`;
+    feedBtn.dataset.tabId = 'feed';
+    feedBtn.setAttribute('role', 'tab');
+    feedBtn.setAttribute('aria-selected', String(activeId === 'feed'));
+
+    const dot = document.createElement('span');
+    dot.className = 'tabstrip-dot';
+    dot.setAttribute('aria-hidden', 'true');
+    feedBtn.append(dot);
+
+    const feedLabel = document.createElement('span');
+    feedLabel.className = 'tabstrip-label';
+    feedLabel.textContent = tr('Лента');
+    feedBtn.append(feedLabel);
+    el.tabstripList.append(feedBtn);
+
+    for (const tab of items) {
+      const isActive = tab.id === activeId;
+      const pill = document.createElement('div');
+      pill.className = `tabstrip-item tabstrip-item--closable${isActive ? ' is-active' : ''}`;
+      pill.dataset.tabId = tab.id;
+      pill.setAttribute('role', 'tab');
+      pill.setAttribute('tabindex', '0');
+      pill.setAttribute('aria-selected', String(isActive));
+      pill.title = tab.url || tab.title || '';
+
+      pill.append(tabIconSvg(tab.kind));
+
+      const label = document.createElement('span');
+      label.className = 'tabstrip-label';
+      label.setAttribute('data-i18n-skip', '');
+      label.textContent = tab.title || 'TikTok';
+      pill.append(label);
+
+      const closeBtn = document.createElement('button');
+      closeBtn.type = 'button';
+      closeBtn.className = 'tabstrip-close';
+      closeBtn.dataset.tabClose = tab.id;
+      closeBtn.title = tr('Закрыть вкладку');
+      closeBtn.setAttribute('aria-label', tr('Закрыть вкладку'));
+
+      const ns = 'http://www.w3.org/2000/svg';
+      const xSvg = document.createElementNS(ns, 'svg');
+      xSvg.setAttribute('viewBox', '0 0 20 20');
+      xSvg.setAttribute('fill', 'none');
+      xSvg.setAttribute('stroke', 'currentColor');
+      xSvg.setAttribute('stroke-width', '1.9');
+      xSvg.setAttribute('stroke-linecap', 'round');
+      xSvg.setAttribute('aria-hidden', 'true');
+      const xPath = document.createElementNS(ns, 'path');
+      xPath.setAttribute('d', 'M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2');
+      xSvg.append(xPath);
+      closeBtn.append(xSvg);
+
+      pill.append(closeBtn);
+      el.tabstripList.append(pill);
+    }
+  }
+
+  if (!lastTabstripVisible) {
+    lastTabstripVisible = true;
+    syncChromeHeight();
+  }
 }
 
 function normalizeSearch(text) {
@@ -2755,12 +4090,24 @@ function paletteItems() {
     { label: 'Обновить', cmd: 'reload', hint: 'Ctrl R' },
     { label: 'Обновить без кэша', cmd: 'hardReload', hint: 'Ctrl Shift R' },
     { label: 'Поиск по странице', cmd: 'find', hint: 'Ctrl F' },
+    {
+      label: tr(
+        state.feedTabs !== false
+          ? 'Выключить вкладки для профилей и поиска'
+          : 'Включить вкладки для профилей и поиска',
+      ),
+      cmd: 'feedTabsToggle',
+    },
     { label: 'Настройки', cmd: 'panel', hint: 'Ctrl ,' },
     { label: 'Чат сбоку', cmd: 'chat', hint: 'Ctrl Shift C' },
     { label: 'Картинки в чат', cmd: 'stickerPanel' },
     { label: 'Добавить картинки…', cmd: 'stickerAdd' },
+    { label: 'Импорт папки как пак…', cmd: 'stickerAddPack' },
     { label: 'Папка картинок', cmd: 'stickerFolder' },
     { label: 'Стикеры TikTok', cmd: 'nativeStickers' },
+    { label: 'Диагностика огоньков чата', cmd: 'streakDiagnose' },
+    { label: 'Диагностика стикеров TikTok', cmd: 'stickerDiagnose' },
+    { label: 'Тест отправки стикера TikTok', cmd: 'stickerTestSend' },
     { label: 'Менеджер плагинов', cmd: 'plugins', hint: 'Ctrl Shift E' },
     { label: 'Активные плагины', cmd: 'pluginsActive' },
     { label: 'Установить плагин из файла', cmd: 'pluginInstallFile' },
@@ -2769,6 +4116,9 @@ function paletteItems() {
     { label: 'Папка плагинов', cmd: 'pluginFolder' },
     { label: 'Регион и прокси', cmd: 'regionPanel' },
     { label: 'Обход DPI (экспериментально)', cmd: 'dpiToggle' },
+    { label: 'DNS (DoH) для обхода', cmd: 'experimentalPanel' },
+    { label: 'Окти (ИИ-агент)', cmd: 'aiAgentDrawer', hint: 'Ctrl Shift A' },
+    { label: 'Настройки ИИ-агента «Окти»', cmd: 'aiAgentPanel' },
     { label: 'Мастер настройки', cmd: 'welcomeOpen' },
     { label: 'Язык', cmd: 'languagePanel' },
     { label: 'Снимок кадра', cmd: 'screenshot', hint: 'Ctrl Shift S' },
@@ -2782,6 +4132,7 @@ function paletteItems() {
     },
     { label: 'Амбиентный режим', cmd: 'ambientToggle' },
     { label: 'Экспорт архива (ZIP)', cmd: 'archiveExport' },
+    { label: 'Импорт архива (ZIP, слияние)', cmd: 'archiveImport' },
     { label: 'Сохранить ролик в библиотеку', cmd: 'libraryAdd' },
     { label: 'Добавить в «Посмотреть позже»', cmd: 'libraryQueueAdd' },
     { label: 'Библиотека', cmd: 'libraryPanel' },
@@ -2814,6 +4165,11 @@ function paletteItems() {
     { label: 'Адаптивный PiP', cmd: 'pipAdaptive' },
     { label: 'Выйти из PiP', cmd: 'pipClose', hint: 'Esc' },
     { label: 'Поверх всех окон', cmd: 'onTop', hint: 'Ctrl Shift O' },
+    {
+      label: tr(state.topbarHidden ? 'Показать верхнюю полосу' : 'Скрыть верхнюю полосу'),
+      cmd: 'topbarToggle',
+      hint: 'F9',
+    },
     { label: 'Полный экран', cmd: 'fullscreen', hint: 'F11' },
     { label: 'Инструменты разработчика', cmd: 'devtools', hint: 'Ctrl Shift I' },
     { label: 'Папка загрузок', cmd: 'openDownloads' },
@@ -2821,6 +4177,28 @@ function paletteItems() {
     { label: 'Сохранить логи…', cmd: 'logsSave' },
     { label: 'Открыть папку логов', cmd: 'logsFolder' },
     { label: 'Очистить логи', cmd: 'logsClear' },
+    {
+      label: tr(
+        state.lowSpecMode ? 'Выключить режим для слабых ПК' : 'Включить режим для слабых ПК',
+      ),
+      cmd: 'lowSpecMode',
+    },
+    {
+      label: tr(
+        state.webCache !== false
+          ? 'Выключить кэш элементов TikTok'
+          : 'Включить кэш элементов TikTok',
+      ),
+      cmd: 'webCache',
+    },
+    { label: 'Очистить кэш элементов TikTok', cmd: 'webCacheClear' },
+    {
+      label: tr(
+        state.updateChannel === 'dev' ? 'Канал обновлений: Стабильный' : 'Канал обновлений: Dev',
+      ),
+      cmd: 'updateChannel',
+      payload: state.updateChannel === 'dev' ? 'stable' : 'dev',
+    },
     { label: 'Проверить обновления', cmd: 'checkUpdates' },
     { label: 'О программе', cmd: 'about' },
     { label: 'Подписки', cmd: 'openUrl', payload: 'https://www.tiktok.com/following' },
@@ -2852,6 +4230,7 @@ function paletteItems() {
     { label: 'Эквалайзер: музыка', cmd: 'playerEqualizer', payload: 'music' },
     { label: 'Эквалайзер: выключить', cmd: 'playerEqualizer', payload: 'off' },
     { label: 'Моно для одного наушника', cmd: 'playerToggle', payload: 'mono' },
+    { label: 'Выравнивание громкости', cmd: 'playerToggle', payload: 'normalize' },
     { label: 'Обновить аудиовыходы', cmd: 'audioDevices' },
   );
 
@@ -2873,6 +4252,14 @@ function paletteItems() {
     {
       label: tr(state.chat?.dock !== false ? 'Чат поверх ленты' : 'Чат поджимает ленту'),
       cmd: 'chatDock',
+    },
+    {
+      label: tr(
+        state.chat?.customUi !== false
+          ? 'Переключить чат на веб-версию TikTok'
+          : 'Включить кастомный интерфейс чата',
+      ),
+      cmd: 'chatCustomUi',
     },
   );
 
@@ -2965,7 +4352,304 @@ function paletteItems() {
     });
   }
 
+  const openTabs = Array.isArray(state.tabs?.items) ? state.tabs.items : [];
+  if (openTabs.length > 0) {
+    if (state.tabs?.activeId && state.tabs.activeId !== 'feed') {
+      items.push({ label: 'Вернуться к ленте', cmd: 'tabReturnFeed' });
+      items.push({ label: 'Закрыть вкладку', cmd: 'tabClose', hint: 'Ctrl W' });
+    }
+    items.push({ label: 'Закрыть все вкладки', cmd: 'tabCloseAll' });
+  }
+
   return items;
+}
+
+function shortOmniboxText(value, max = 56) {
+  const text = String(value || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text.length <= max) return text;
+  return `${text.slice(0, max - 1)}…`;
+}
+
+function omniboxHandleAction(handle) {
+  const clean = String(handle || '')
+    .trim()
+    .replace(/^@+/, '');
+  const profileUrl = `https://www.tiktok.com/@${clean}`;
+  return [
+    {
+      label: tr('Открыть профиль @{0}').replace('{0}', clean),
+      cmd: 'openUrl',
+      payload: profileUrl,
+      tabCmd: 'tabOpen',
+      tabPayload: { url: profileUrl, title: `@${clean}` },
+      badge: tr('Профиль'),
+      dataLabel: true,
+    },
+    {
+      label: tr('Открыть @{0} во вкладке').replace('{0}', clean),
+      cmd: 'tabOpen',
+      payload: { url: profileUrl, title: `@${clean}` },
+      badge: tr('Вкладка'),
+      dataLabel: true,
+    },
+  ];
+}
+
+function omniboxSearchActions(searchText) {
+  const clean = shortOmniboxText(searchText, 48);
+  return [
+    {
+      label: tr('Искать в TikTok: «{0}»').replace('{0}', clean),
+      cmd: 'sideNavSearch',
+      payload: searchText,
+      tabCmd: 'sideNavSearch',
+      tabPayload: { query: searchText, inTab: true },
+      badge: tr('Поиск'),
+      dataLabel: true,
+    },
+    {
+      label: tr('Искать «{0}» во вкладке').replace('{0}', clean),
+      cmd: 'sideNavSearch',
+      payload: { query: searchText, inTab: true },
+      badge: tr('Вкладка'),
+      dataLabel: true,
+    },
+  ];
+}
+
+function omniboxTabRows(openTabs, query = '') {
+  const rows = [];
+  if (state.tabs?.activeId && state.tabs.activeId !== 'feed') {
+    const feedLabel = tr('Лента');
+    if (!query || feedLabel.toLowerCase().includes(query) || 'лента'.includes(query)) {
+      rows.push({
+        label: feedLabel,
+        sublabel: state.tabs.feedUrl || '',
+        badge: tr('Вкладка'),
+        cmd: 'tabReturnFeed',
+        dataLabel: Boolean(state.tabs.feedUrl),
+      });
+    }
+  }
+  for (const tab of openTabs) {
+    const title = tab.title || tab.url || '';
+    const haystack = `${title} ${tab.url || ''}`.toLowerCase();
+    if (!query || haystack.includes(query)) {
+      rows.push({
+        label: title,
+        sublabel: tab.url || '',
+        badge: tr('Вкладка'),
+        cmd: 'tabSwitch',
+        payload: tab.id,
+        dataLabel: true,
+      });
+    }
+  }
+  return rows;
+}
+
+function omniboxItems(rawQuery) {
+  const trimmed = String(rawQuery || '').trim();
+  const query = trimmed.toLowerCase();
+  const commands = paletteItems();
+  const openTabs = Array.isArray(state.tabs?.items) ? state.tabs.items : [];
+
+  if (!trimmed) {
+    return [...omniboxTabRows(openTabs), ...commands];
+  }
+
+  if (trimmed.startsWith('>')) {
+    const cmdQuery = trimmed.slice(1).trim().toLowerCase();
+    if (!cmdQuery) return commands;
+    return commands.filter((item) => {
+      const raw = item.label.toLowerCase();
+      const translated = tr(item.label).toLowerCase();
+      return translated.includes(cmdQuery) || raw.includes(cmdQuery);
+    });
+  }
+
+  if (trimmed.startsWith('?')) {
+    const searchText = trimmed.slice(1).trim();
+    return searchText ? omniboxSearchActions(searchText) : [];
+  }
+
+  const results = [];
+
+  const handleMatch = /^@([a-zA-Z0-9._]{1,64})$/.exec(trimmed);
+  if (handleMatch) {
+    results.push(...omniboxHandleAction(handleMatch[1]));
+  }
+
+  if (/^https?:\/\/(?:[^/]+\.)?tiktok\.com\//i.test(trimmed)) {
+    results.push(
+      {
+        label: trimmed,
+        badge: tr('Ссылка'),
+        cmd: 'openUrl',
+        payload: trimmed,
+        tabCmd: 'tabOpen',
+        tabPayload: { url: trimmed },
+        dataLabel: true,
+      },
+      {
+        label: tr('Открыть во вкладке'),
+        sublabel: trimmed,
+        badge: tr('Вкладка'),
+        cmd: 'tabOpen',
+        payload: { url: trimmed },
+        dataLabel: true,
+      },
+    );
+  }
+
+  results.push(...omniboxTabRows(openTabs, query));
+
+  for (const item of commands) {
+    const raw = item.label.toLowerCase();
+    const translated = tr(item.label).toLowerCase();
+    if (translated.includes(query) || raw.includes(query)) {
+      results.push(item);
+    }
+  }
+
+  const notes = Array.isArray(state.creatorNotes) ? state.creatorNotes : [];
+  let noteHits = 0;
+  for (const entry of notes) {
+    const tagsText = Array.isArray(entry.tags) ? entry.tags.map((tag) => `#${tag}`).join(' ') : '';
+    const haystack = `${entry.author || ''} ${entry.note || ''} ${tagsText}`.toLowerCase();
+    if (!haystack.includes(query)) continue;
+    results.push({
+      label: entry.author,
+      sublabel: [tagsText, shortOmniboxText(entry.note, 64)].filter(Boolean).join(' · '),
+      badge: tr('Автор'),
+      cmd: 'creatorNoteOpen',
+      payload: entry.author,
+      tabCmd: 'creatorNoteOpen',
+      tabPayload: { author: entry.author, inTab: true },
+      dataLabel: true,
+    });
+    noteHits += 1;
+    if (noteHits >= 6) break;
+  }
+
+  const bookmarks = Array.isArray(state.library?.items) ? state.library.items : [];
+  const seenUrls = new Set();
+  let bookmarkHits = 0;
+  for (const item of bookmarks) {
+    const tags = Array.isArray(item.tags) ? item.tags : [];
+    const haystack =
+      `${item.title || ''} ${item.author || ''} ${item.note || ''} ${tags.join(' ')} ${item.url || ''}`.toLowerCase();
+    if (!haystack.includes(query)) continue;
+    if (item.url) seenUrls.add(item.url);
+    const authorText = item.author
+      ? item.author.startsWith('@')
+        ? item.author
+        : `@${item.author}`
+      : '';
+    const timeText = item.time > 0 ? formatTime(item.time) : '';
+    const tagsText = tags.length ? tags.map((tag) => `#${tag}`).join(' ') : '';
+    results.push({
+      label: item.title || authorText || item.url,
+      sublabel: [authorText, timeText, tagsText, shortOmniboxText(item.note, 48)]
+        .filter(Boolean)
+        .join(' · '),
+      badge: tr('Закладка'),
+      cmd: 'libraryOpen',
+      payload: item.id,
+      tabCmd: 'libraryOpen',
+      tabPayload: { id: item.id, inTab: true },
+      dataLabel: true,
+    });
+    bookmarkHits += 1;
+    if (bookmarkHits >= 6) break;
+  }
+
+  const historyItems = Array.isArray(state.history) ? state.history : [];
+  let historyHits = 0;
+  for (const entry of historyItems) {
+    if (entry.url && seenUrls.has(entry.url)) continue;
+    const haystack = `${entry.title || ''} ${entry.author || ''} ${entry.url || ''}`.toLowerCase();
+    if (!haystack.includes(query)) continue;
+    const authorText = entry.author
+      ? entry.author.startsWith('@')
+        ? entry.author
+        : `@${entry.author}`
+      : '';
+    results.push({
+      label: entry.title || authorText || entry.url,
+      sublabel: authorText,
+      badge: tr('История'),
+      cmd: 'historyOpen',
+      payload: entry.id,
+      tabCmd: 'historyOpen',
+      tabPayload: { id: entry.id, inTab: true },
+      dataLabel: true,
+    });
+    historyHits += 1;
+    if (historyHits >= 6) break;
+  }
+
+  if (results.length === 0 && trimmed.length >= 2 && !trimmed.startsWith('@')) {
+    results.push(...omniboxSearchActions(trimmed));
+  }
+
+  return results;
+}
+
+let pluginOmniboxItems = [];
+let pluginOmniboxQueryText = '';
+let pluginOmniboxSeq = 0;
+let pluginOmniboxTimer = null;
+
+function mergePluginOmniboxItems(items, rawQuery) {
+  const trimmed = String(rawQuery || '').trim();
+  if (!trimmed || !pluginOmniboxItems.length || trimmed !== pluginOmniboxQueryText) return items;
+  const pluginRows = pluginOmniboxItems.map((entry) => ({
+    label: String(entry.label || ''),
+    sublabel: entry.sublabel ? String(entry.sublabel) : undefined,
+    badge: entry.badge ? String(entry.badge) : tr('Плагин'),
+    hint: entry.hint ? String(entry.hint) : undefined,
+    cmd: 'pluginOmniboxSelect',
+    payload: {
+      pluginId: entry.pluginId,
+      providerId: entry.providerId,
+      itemId: entry.id,
+    },
+    dataLabel: true,
+  }));
+  return [...pluginRows, ...items];
+}
+
+function schedulePluginOmniboxQuery(rawQuery) {
+  clearTimeout(pluginOmniboxTimer);
+  const trimmed = String(rawQuery || '').trim();
+  if (!trimmed || !state.plugins?.hasOmniboxProviders || state.safeMode === true) {
+    pluginOmniboxItems = [];
+    pluginOmniboxQueryText = '';
+    return;
+  }
+  const seq = ++pluginOmniboxSeq;
+  pluginOmniboxTimer = setTimeout(async () => {
+    try {
+      const res = await window.octoPlugins?.action?.('omniboxQuery', { query: trimmed });
+      if (seq !== pluginOmniboxSeq || !state.palette) return;
+      if (String(el.paletteInput?.value || '').trim() !== trimmed) return;
+      pluginOmniboxQueryText = trimmed;
+      pluginOmniboxItems = Array.isArray(res?.items) ? res.items : [];
+      paletteFiltered = mergePluginOmniboxItems(
+        omniboxItems(el.paletteInput.value),
+        el.paletteInput.value,
+      );
+      if (paletteIndex >= paletteFiltered.length) {
+        paletteIndex = Math.max(0, paletteFiltered.length - 1);
+      }
+      renderPaletteList();
+    } catch {
+      /* провайдер омнибокса не ответил */
+    }
+  }, 80);
 }
 
 function renderPaletteList() {
@@ -2989,14 +4673,50 @@ function renderPaletteList() {
     row.setAttribute('role', 'option');
     row.setAttribute('aria-selected', String(index === paletteIndex));
 
-    const label = document.createElement('span');
-    label.textContent = item.label;
-    row.append(label);
+    if (item.sublabel || item.badge) {
+      const main = document.createElement('span');
+      main.className = 'palette-item-main';
 
-    if (item.hint) {
-      const kbd = document.createElement('kbd');
-      kbd.textContent = item.hint;
-      row.append(kbd);
+      const title = document.createElement('span');
+      title.className = 'palette-item-title';
+      if (item.dataLabel) title.setAttribute('data-i18n-skip', '');
+      title.textContent = item.label;
+      main.append(title);
+
+      if (item.sublabel) {
+        const sub = document.createElement('span');
+        sub.className = 'palette-item-sub';
+        sub.setAttribute('data-i18n-skip', '');
+        sub.textContent = item.sublabel;
+        main.append(sub);
+      }
+
+      row.append(main);
+
+      const meta = document.createElement('span');
+      meta.className = 'palette-item-meta';
+      if (item.badge) {
+        const badge = document.createElement('span');
+        badge.className = 'palette-badge';
+        badge.textContent = item.badge;
+        meta.append(badge);
+      }
+      if (item.hint) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = item.hint;
+        meta.append(kbd);
+      }
+      row.append(meta);
+    } else {
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      row.append(label);
+
+      if (item.hint) {
+        const kbd = document.createElement('kbd');
+        kbd.textContent = item.hint;
+        row.append(kbd);
+      }
     }
 
     el.paletteList.append(row);
@@ -3012,20 +4732,14 @@ function renderPaletteList() {
 }
 
 function filterPalette() {
-  const query = el.paletteInput.value.trim().toLowerCase();
-  const all = paletteItems();
-  paletteFiltered = query
-    ? all.filter((item) => {
-        const raw = item.label.toLowerCase();
-        const translated = tr(item.label).toLowerCase();
-        return translated.includes(query) || raw.includes(query);
-      })
-    : all;
+  const raw = el.paletteInput.value;
+  paletteFiltered = mergePluginOmniboxItems(omniboxItems(raw), raw);
 
   if (paletteIndex >= paletteFiltered.length) {
     paletteIndex = Math.max(0, paletteFiltered.length - 1);
   }
   renderPaletteList();
+  schedulePluginOmniboxQuery(raw);
 }
 
 function movePalette(delta) {
@@ -3034,10 +4748,24 @@ function movePalette(delta) {
   renderPaletteList();
 }
 
-function activatePalette(index) {
+function activatePalette(index, { inTab = false } = {}) {
   const item = paletteFiltered[index];
   if (!item) return;
   api.cmd('palette');
+  if (item.cmd === 'pluginOmniboxSelect') {
+    window.octoPlugins
+      ?.action?.('omniboxSelect', { ...(item.payload || {}), inTab })
+      .catch(() => {});
+    return;
+  }
+  if (inTab && item.tabCmd) {
+    api.cmd(item.tabCmd, item.tabPayload);
+    return;
+  }
+  if (inTab && item.cmd === 'openUrl' && typeof item.payload === 'string') {
+    api.cmd('openUrl', { url: item.payload, inTab: true });
+    return;
+  }
   api.cmd(item.cmd, item.payload);
 }
 
@@ -3094,6 +4822,7 @@ function renderPlayer() {
   }
   setSwitch(el.rowPauseBlur, player.pauseOnBlur);
   setSwitch(el.rowMono, player.mono);
+  setSwitch(el.rowNormalize, player.normalize);
   setSwitch(el.rowKeepAwake, state.keepAwake);
   el.idlePauseSelect.value = String(Number(state.idlePause) || 0);
   renderAudioSinks(player);
@@ -3353,6 +5082,13 @@ function renderReplies() {
 let librarySignature = '';
 let statsSignature = '';
 
+function tagColorIndex(tag) {
+  let hash = 0;
+  const text = String(tag || '').toLowerCase();
+  for (let i = 0; i < text.length; i += 1) hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  return hash % 6;
+}
+
 function createLibraryItem(item, inQueue) {
   const wrapper = document.createElement('div');
   wrapper.className = 'library-item';
@@ -3385,6 +5121,26 @@ function createLibraryItem(item, inQueue) {
     .filter(Boolean)
     .join(' · ');
 
+  const itemTags = Array.isArray(item.tags) ? item.tags : [];
+  let tagsRow = null;
+  if (itemTags.length) {
+    tagsRow = document.createElement('div');
+    tagsRow.className = 'library-item-tags';
+    tagsRow.append(
+      ...itemTags.map((tag) => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = `library-tag library-tag--c${tagColorIndex(tag)}${
+          activeLibraryTag === tag.toLowerCase() ? ' is-active' : ''
+        }`;
+        chip.dataset.libraryTagFilter = tag.toLowerCase();
+        chip.dataset.i18nSkip = '1';
+        chip.textContent = `#${tag}`;
+        return chip;
+      }),
+    );
+  }
+
   const note = document.createElement('input');
   note.type = 'text';
   note.className = 'library-note';
@@ -3392,6 +5148,14 @@ function createLibraryItem(item, inQueue) {
   note.placeholder = 'Заметка';
   note.setAttribute('aria-label', 'Заметка');
   note.value = item.note || '';
+
+  const tagsInput = document.createElement('input');
+  tagsInput.type = 'text';
+  tagsInput.className = 'library-note library-tags-input';
+  tagsInput.dataset.libraryTags = '1';
+  tagsInput.placeholder = 'Теги через запятую';
+  tagsInput.setAttribute('aria-label', 'Теги через запятую');
+  tagsInput.value = itemTags.join(', ');
 
   const actions = document.createElement('div');
   actions.className = 'library-actions';
@@ -3402,10 +5166,64 @@ function createLibraryItem(item, inQueue) {
   queue.dataset.libraryQueue = '1';
   queue.textContent = inQueue ? 'Из очереди' : 'В очередь';
   queue.setAttribute('aria-pressed', String(inQueue));
-
   actions.append(queue);
-  wrapper.append(head, meta, note, actions);
+
+  if (item.hasLocalFile) {
+    const offline = document.createElement('button');
+    offline.type = 'button';
+    offline.className = 'library-chip library-chip--offline';
+    offline.dataset.libraryOffline = '1';
+    offline.textContent = 'Оффлайн';
+    actions.append(offline);
+  }
+
+  wrapper.append(head, meta);
+  if (tagsRow) wrapper.append(tagsRow);
+  wrapper.append(note, tagsInput, actions);
   return wrapper;
+}
+
+function renderLibraryTagsBar(items) {
+  if (!el.libraryTagsBar) return;
+  const counts = new Map();
+  for (const item of items) {
+    for (const tag of Array.isArray(item.tags) ? item.tags : []) {
+      const key = tag.toLowerCase();
+      const prev = counts.get(key) || { key, label: tag, count: 0 };
+      prev.count += 1;
+      counts.set(key, prev);
+    }
+  }
+  if (activeLibraryTag && !counts.has(activeLibraryTag)) {
+    activeLibraryTag = '';
+  }
+  if (counts.size === 0) {
+    el.libraryTagsBar.hidden = true;
+    el.libraryTagsBar.replaceChildren();
+    return;
+  }
+  el.libraryTagsBar.hidden = false;
+  const allBtn = document.createElement('button');
+  allBtn.type = 'button';
+  allBtn.className = `library-tag${activeLibraryTag ? '' : ' is-active'}`;
+  allBtn.dataset.libraryTag = '';
+  allBtn.textContent = 'Все';
+
+  const sorted = [...counts.values()].sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+  el.libraryTagsBar.replaceChildren(
+    allBtn,
+    ...sorted.map((entry) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `library-tag library-tag--c${tagColorIndex(entry.label)}${
+        activeLibraryTag === entry.key ? ' is-active' : ''
+      }`;
+      btn.dataset.libraryTag = entry.key;
+      btn.dataset.i18nSkip = '1';
+      btn.textContent = `#${entry.label} · ${entry.count}`;
+      return btn;
+    }),
+  );
 }
 
 function renderLibrary() {
@@ -3414,9 +5232,17 @@ function renderLibrary() {
   const queue = new Set(Array.isArray(library.queue) ? library.queue : []);
   const query = el.librarySearch.value.trim().toLowerCase();
 
+  renderLibraryTagsBar(items);
+
   const visible = items.filter((item) => {
+    const tags = Array.isArray(item.tags) ? item.tags : [];
+    if (activeLibraryTag && !tags.some((t) => t.toLowerCase() === activeLibraryTag)) {
+      return false;
+    }
     if (!query) return true;
-    return `${item.title} ${item.author} ${item.note}`.toLowerCase().includes(query);
+    return `${item.title} ${item.author} ${item.note} ${tags.join(' ')}`
+      .toLowerCase()
+      .includes(query);
   });
 
   el.libraryEmpty.hidden = visible.length > 0;
@@ -3424,8 +5250,13 @@ function renderLibrary() {
     ? 'Ничего не найдено'
     : 'Пока пусто: сохраните ролик кнопкой выше.';
 
-  const signature = `${query}#${visible
-    .map((item) => `${item.id}:${item.note}:${item.title}:${queue.has(item.id) ? 1 : 0}`)
+  const signature = `${state.language || 'ru'}#${activeLibraryTag}#${query}#${visible
+    .map(
+      (item) =>
+        `${item.id}:${item.note}:${(item.tags || []).join(',')}:${item.title}:${
+          item.hasLocalFile ? 1 : 0
+        }:${queue.has(item.id) ? 1 : 0}`,
+    )
     .join('|')}`;
   if (signature === librarySignature) return;
   librarySignature = signature;
@@ -3617,6 +5448,15 @@ let adsSignature = '';
 function renderFiltersSettings() {
   const filters = state.filters || {};
   setSwitch(el.rowFilters, filters.enabled === true);
+  setSwitch(el.rowFilterHideLive, filters.hideLive === true);
+  setSwitch(el.rowFilterHidePhoto, filters.hidePhoto === true);
+
+  if (document.activeElement !== el.filterMinDuration) {
+    el.filterMinDuration.value = String(Number(filters.minDuration) || 0);
+  }
+  if (document.activeElement !== el.filterMaxDuration) {
+    el.filterMaxDuration.value = String(Number(filters.maxDuration) || 0);
+  }
 
   const fill = (field, list) => {
     if (document.activeElement === field) return;
@@ -3711,16 +5551,34 @@ function renderLanguages() {
 
 let loadedFontKey = '';
 let loadedFontFace = null;
+const ONEST_STACK = "'Onest', var(--ui-font-fallback)";
+const GOOGLE_SANS_STACK =
+  "'Google Sans', 'Google Sans Flex', 'Google Sans Medium', var(--ui-font-fallback)";
+let lastAppliedUiFontKey = '';
 
 function applyUiFontCss(font) {
-  const preset = (font && font.preset) || 'google-sans-medium';
+  const preset = (font && font.preset) || 'onest';
+  const cacheKey =
+    preset === 'custom-name'
+      ? `name:${font?.family || ''}`
+      : preset === 'custom-file'
+        ? `file:${font?.fileName || ''}:${font?.dataBase64 ? font.dataBase64.length : 0}:${font?.dataBase64 ? font.dataBase64.slice(0, 32) : ''}`
+        : preset;
+  if (cacheKey === lastAppliedUiFontKey) return;
   const root = document.documentElement.style;
 
+  if (preset === 'google-sans-medium') {
+    lastAppliedUiFontKey = cacheKey;
+    root.setProperty('--ui-font', GOOGLE_SANS_STACK);
+    return;
+  }
   if (preset === 'inter') {
+    lastAppliedUiFontKey = cacheKey;
     root.setProperty('--ui-font', 'var(--ui-font-fallback)');
     return;
   }
   if (preset === 'system') {
+    lastAppliedUiFontKey = cacheKey;
     root.setProperty(
       '--ui-font',
       "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
@@ -3728,12 +5586,14 @@ function applyUiFontCss(font) {
     return;
   }
   if (preset === 'custom-name' && font.family) {
+    lastAppliedUiFontKey = cacheKey;
     root.setProperty('--ui-font', `'${font.family}', var(--ui-font-fallback)`);
     return;
   }
   if (preset === 'custom-file' && font.dataBase64) {
     const key = `${font.fileName || ''}:${font.dataBase64.length}:${font.dataBase64.slice(0, 32)}`;
     if (key === loadedFontKey) {
+      lastAppliedUiFontKey = cacheKey;
       root.setProperty('--ui-font', "'OctoCustomFont', var(--ui-font-fallback)");
       return;
     }
@@ -3742,6 +5602,7 @@ function applyUiFontCss(font) {
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
       const face = new window.FontFace('OctoCustomFont', bytes);
+      lastAppliedUiFontKey = cacheKey;
       face
         .load()
         .then((ready) => {
@@ -3752,10 +5613,8 @@ function applyUiFontCss(font) {
           root.setProperty('--ui-font', "'OctoCustomFont', var(--ui-font-fallback)");
         })
         .catch(() => {
-          root.setProperty(
-            '--ui-font',
-            "'Google Sans Medium', 'Google Sans', 'Google Sans Flex', var(--ui-font-fallback)",
-          );
+          lastAppliedUiFontKey = '';
+          root.setProperty('--ui-font', ONEST_STACK);
         });
     } catch {
       /* некорректные данные шрифта — остаётся шрифт по умолчанию */
@@ -3763,16 +5622,14 @@ function applyUiFontCss(font) {
     return;
   }
 
-  root.setProperty(
-    '--ui-font',
-    "'Google Sans Medium', 'Google Sans', 'Google Sans Flex', var(--ui-font-fallback)",
-  );
+  lastAppliedUiFontKey = cacheKey;
+  root.setProperty('--ui-font', ONEST_STACK);
 }
 
 function renderUiFont() {
-  const font = state.uiFont || { preset: 'google-sans-medium', family: '', fileName: '' };
+  const font = state.uiFont || { preset: 'onest', family: '', fileName: '' };
   applyUiFontCss(font);
-  const effectivePreset = pendingFontPreset || font.preset || 'google-sans-medium';
+  const effectivePreset = pendingFontPreset || font.preset || 'onest';
 
   if (document.activeElement !== el.uiFontSelect) {
     el.uiFontSelect.value = effectivePreset;
@@ -3802,17 +5659,14 @@ function renderLoadingScreen() {
 }
 
 function renderResilience() {
-  el.offlineScreen.hidden = state.offline !== true;
-  renderLoadingScreen();
   const safeMode = state.safeMode === true;
   el.rowSafeMode.hidden = !safeMode;
   el.safeModeNote.hidden = !safeMode;
   setSwitch(el.rowMemoryGuard, state.memoryGuard !== false);
   setSwitch(el.rowEco, state.ecoOnBattery !== false);
+  setSwitch(el.rowLowSpec, Boolean(state.lowSpecMode));
+  setSwitch(el.rowWebCache, state.webCache !== false);
 
-  if (document.activeElement !== el.uiScaleSelect) {
-    el.uiScaleSelect.value = String(state.uiScale || 1);
-  }
   renderUiFont();
 
   const parts = [];
@@ -3911,12 +5765,48 @@ function renderRegion() {
   }
 
   const dpiOn = Boolean(state.dpi && state.dpi.enabled);
+  const dnsPreset = (state.dpi && state.dpi.dnsPreset) || (state.dpi?.malwDns ? 'malw' : 'off');
+  const dnsCustomUrl = (state.dpi && state.dpi.dnsCustomUrl) || '';
+  const dnsOn = dnsPreset !== 'off' && (dnsPreset !== 'custom' || Boolean(dnsCustomUrl));
   setSwitch(el.rowDpiBypass, dpiOn);
-  el.regionProxyState.textContent = dpiOn
-    ? 'Обход DPI включён — прокси не используется.'
-    : region.proxy
-      ? 'Прокси включён — сайт видит IP прокси.'
-      : 'Прокси не задан — сайт видит ваш IP.';
+
+  const dnsPresets = Array.isArray(state.dnsPresets) ? state.dnsPresets : [];
+  const dnsSig = `${dnsPresets.map((item) => `${item.id}:${item.label}`).join('|')}#${dnsPreset}`;
+  if (el.dnsPresetSelect && dnsSig !== dnsPresetSignature) {
+    dnsPresetSignature = dnsSig;
+    el.dnsPresetSelect.replaceChildren(
+      ...dnsPresets.map((item) => {
+        const option = document.createElement('option');
+        option.value = item.id;
+        option.textContent = item.label;
+        if (item.id !== 'off' && item.id !== 'malw' && item.id !== 'custom') {
+          option.dataset.i18nSkip = '1';
+        }
+        option.selected = item.id === dnsPreset;
+        return option;
+      }),
+    );
+    el.dnsPresetSelect.value = dnsPreset;
+  }
+  if (el.dnsCustomBox) el.dnsCustomBox.hidden = dnsPreset !== 'custom';
+  if (
+    el.dnsCustomInput &&
+    document.activeElement !== el.dnsCustomInput &&
+    el.dnsCustomInput.value !== dnsCustomUrl
+  ) {
+    el.dnsCustomInput.value = dnsCustomUrl;
+  }
+
+  el.regionProxyState.textContent =
+    dpiOn && dnsOn
+      ? 'Обход DPI и DoH включены — прокси не используется.'
+      : dpiOn
+        ? 'Обход DPI включён — прокси не используется.'
+        : dnsOn
+          ? 'DoH для обхода включён — прокси не используется.'
+          : region.proxy
+            ? 'Прокси включён — сайт видит IP прокси.'
+            : 'Прокси не задан — сайт видит ваш IP.';
 
   const check = state.regionCheck || { state: 'idle', text: 'Проверить' };
   const checkLabel =
@@ -3955,19 +5845,28 @@ function renderRegion() {
 }
 
 function renderPopovers() {
-  const active = state.popover === 'stickers' || state.popover === 'plugins' ? state.popover : null;
+  const active =
+    state.popover === 'stickers' || state.popover === 'plugins' || state.popover === 'agent'
+      ? state.popover
+      : null;
   const hidden = !active || state.pip || state.chromeHidden;
+  const isDrawer = active === 'plugins' || active === 'agent';
 
   el.popover.hidden = hidden;
-  el.popover.classList.toggle('is-plugins-drawer', !hidden && active === 'plugins');
+  el.popover.classList.toggle('is-plugins-drawer', !hidden && isDrawer);
+  el.popover.classList.toggle('is-agent-drawer', !hidden && active === 'agent');
   el.stickerPopover.hidden = active !== 'stickers';
   el.pluginsPopover.hidden = active !== 'plugins';
+  if (el.agentPopover) el.agentPopover.hidden = active !== 'agent';
 
   el.btnStickers.classList.toggle('is-on', active === 'stickers');
   el.btnStickers.setAttribute('aria-pressed', String(active === 'stickers'));
   el.btnPluginsActive.classList.toggle('is-on', active === 'plugins');
   el.btnPluginsActive.setAttribute('aria-pressed', String(active === 'plugins'));
-  syncChromeHeight();
+  if (el.btnAgent) {
+    el.btnAgent.classList.toggle('is-on', active === 'agent');
+    el.btnAgent.setAttribute('aria-pressed', String(active === 'agent'));
+  }
 }
 
 let paletteGridSignature = '';
@@ -4109,63 +6008,132 @@ function renderThemePalettes(isDark) {
 
 let panelInitialized = false;
 let panelFilterDirty = true;
+let lastPanelBodySig = '';
+let panelIdleTimer = null;
 
-function renderPanel() {
-  const open = Boolean(state.panel);
-  el.panel.hidden = !open;
-  el.btnPanel.classList.toggle('is-on', open);
-  el.btnPanel.setAttribute('aria-pressed', String(open));
+function panelStateSignature() {
+  return JSON.stringify([
+    state.zoom,
+    state.backups,
+    state.privacy,
+    state.safeMode,
+    state.eco,
+    state.ecoOnBattery,
+    state.onBattery,
+    state.memoryGuard,
+    state.lowSpecMode,
+    state.webCache,
+    state.updateChannel,
+    state.buildChannel,
+    state.offline,
+    state.muted,
+    state.pip,
+    state.pipAuto,
+    state.pipAdaptive,
+    state.onTop,
+    state.closeToTray,
+    state.autostart,
+    state.startInTray,
+    state.adsSkip,
+    state.adsInPip,
+    state.adsSkipped,
+    state.adJournal,
+    state.chat?.dock,
+    state.chat?.customUi,
+    state.topbarHidden,
+    state.feedTabs,
+    state.tabs?.auto,
+    state.library,
+    state.customCode,
+    state.focus,
+    state.appimage,
+    state.linkHandler,
+    state.cosmetics,
+    state.themeMode,
+    state.themeDark,
+    state.themeAmoled,
+    state.themeRandomOnStart,
+    state.themePalette,
+    state.themeCustom,
+    state.themeRainbow,
+    state.profiles,
+    state.plugins,
+    state.downloads,
+    state.downloadNaming,
+    state.sleepTimerEnds,
+    state.sleepTimerMinutes,
+    state.sleepTimerMode,
+    state.sleepTimerVideos,
+    state.sleepTimerVideosLeft,
+    state.sleepTimerFade,
+    state.player,
+    state.keymap,
+    state.subtitles,
+    state.videoDate,
+    state.videoQuality,
+    state.hardwareVideo,
+    state.qr,
+    state.notifications,
+    state.replies,
+    state.history,
+    state.creatorNotes,
+    state.stats,
+    state.filters,
+    state.region,
+    state.regionCheck,
+    state.regions?.length,
+    state.regions?.[1]?.label,
+    state.dnsPresets?.length,
+    state.dpi,
+    state.language,
+    state.siteLanguage,
+    state.languages?.length,
+    state.siteLanguages?.length,
+    state.audioDevices,
+    state.feedKeys,
+    state.idlePause,
+    state.keepAwake,
+    state.barOnly,
+    state.uiScale,
+    state.uiFont,
+    state.gif,
+    state.abLoop,
+    state.streaks,
+    state.aiAgent
+      ? {
+          enabled: state.aiAgent.enabled,
+          provider: state.aiAgent.provider,
+          protocol: state.aiAgent.protocol,
+          baseUrl: state.aiAgent.baseUrl,
+          model: state.aiAgent.model,
+          confirmActions: state.aiAgent.confirmActions,
+          useAppProxy: state.aiAgent.useAppProxy,
+          hasApiKey: state.aiAgent.hasApiKey,
+          apiKeyMask: state.aiAgent.apiKeyMask,
+          testStatus: state.aiAgent.testStatus,
+          modelsStatus: state.aiAgent.modelsStatus,
+          modelsCount: state.aiAgent.models?.length,
+        }
+      : null,
+  ]);
+}
 
-  // Закрытые настройки не хранят прошлый поиск и прокрутку: при следующем
-  // открытии пользователь видит чистый первый раздел.
-  if (!open) {
-    if (typeof window.octoCloseSelectMenu === 'function') window.octoCloseSelectMenu();
-    clearPanelSearch();
-    panelCategory = $('settingsNav')?.querySelector('.panel-cat')?.dataset.cat || 'page';
-    if (settingsContent) settingsContent.scrollTop = 0;
-    const nav = $('settingsNav');
-    if (nav) nav.scrollTop = 0;
+function renderPanelBody(open, justClosed) {
+  const uiScalePercent = Math.min(
+    175,
+    Math.max(75, Math.round((Number(state.uiScale) || 1) * 100)),
+  );
+  if (!uiScaleDragging) {
+    el.uiScaleRange.value = String(uiScalePercent);
+    paintRange(el.uiScaleRange, el.uiScaleValue, uiScalePercent);
   }
 
-  // Настройки закрыли во время захвата сочетания — отпускаем Esc обратно.
-  if (!open && capturing) {
-    capturing = null;
-    api.cmd('keymapCapturing', false);
+  const zoomPercent = Math.min(300, Math.max(50, Math.round(Number(state.zoom) || 100)));
+  if (!videoZoomDragging) {
+    el.videoZoomRange.value = String(zoomPercent);
+    paintRange(el.videoZoomRange, el.panelZoom, zoomPercent);
   }
 
-  if (open) {
-    window.requestAnimationFrame(syncSettingsNavIndicator);
-  }
-
-  if (open && !panelWasOpen) {
-    panelLastFocused = document.activeElement;
-    if (!el.panel.contains(panelLastFocused)) {
-      el.panelSearch.focus({ preventScroll: true });
-    }
-  }
-  const justClosed = !open && panelWasOpen;
-  if (
-    justClosed &&
-    panelLastFocused &&
-    panelLastFocused.isConnected &&
-    typeof panelLastFocused.focus === 'function' &&
-    !state.pluginsOpen &&
-    !state.palette &&
-    !state.welcome?.open
-  ) {
-    try {
-      panelLastFocused.focus({ preventScroll: true });
-    } catch {
-      /* элемент уже недоступен */
-    }
-    panelLastFocused = null;
-  } else if (!open) {
-    panelLastFocused = null;
-  }
-  panelWasOpen = open;
-
-  el.panelVersion.textContent = `v${state.version || '—'} · Electron ${api.ui.electron}`;
-  el.panelZoom.textContent = `${state.zoom || 100} %`;
   renderBackups(state.backups || {});
   renderPrivacy(state.privacy || {});
   renderResilience();
@@ -4179,7 +6147,10 @@ function renderPanel() {
   setSwitch(el.rowAutostart, state.autostart);
   setSwitch(el.rowStartTray, state.startInTray);
   setSwitch(el.rowAdSkip, state.adsSkip);
+  setSwitch(el.rowFeedTabs, state.feedTabs !== false && state.tabs?.auto !== false);
   setSwitch(el.rowChatDock, (state.chat || {}).dock !== false);
+  setSwitch(el.rowChatCustomUi, (state.chat || {}).customUi !== false);
+  setSwitch(el.rowTopbarHidden, Boolean(state.topbarHidden));
   setSwitch(el.rowLibraryAuto, (state.library || {}).auto === true);
 
   setSwitch(el.rowCustom, (state.customCode || {}).enabled === true);
@@ -4206,11 +6177,30 @@ function renderPanel() {
 
   renderCosmetics(state.cosmetics);
   renderRainbowSettings();
+  renderAiAgentSettings();
   renderThemePalettes(state.themeDark !== false);
   setSwitch(el.rowThemeAmoled, Boolean(state.themeAmoled));
   setSwitch(el.rowThemeRandomOnStart, Boolean(state.themeRandomOnStart));
   if (document.activeElement !== el.themeModeSelect && state.themeMode) {
     el.themeModeSelect.value = state.themeMode;
+  }
+  if (el.updateChannelSelect) {
+    const channel = state.updateChannel === 'dev' ? 'dev' : 'stable';
+    if (document.activeElement !== el.updateChannelSelect) {
+      el.updateChannelSelect.value = channel;
+    }
+    if (el.updateChannelNote) {
+      el.updateChannelNote.hidden = channel !== 'dev';
+    }
+  }
+  if (el.updateChannelSelect) {
+    const channel = state.updateChannel === 'dev' ? 'dev' : 'stable';
+    if (document.activeElement !== el.updateChannelSelect) {
+      el.updateChannelSelect.value = channel;
+    }
+    if (el.updateChannelNote) {
+      el.updateChannelNote.hidden = channel !== 'dev';
+    }
   }
   renderProfiles();
   renderPlugins(state.plugins);
@@ -4237,6 +6227,83 @@ function renderPanel() {
     }
   } else {
     panelFilterDirty = true;
+  }
+}
+
+function renderPanel() {
+  const open = Boolean(state.panel);
+  const justClosed = !open && panelWasOpen;
+  const justOpening = open && !panelWasOpen;
+  el.panel.hidden = !open;
+  el.btnPanel.classList.toggle('is-on', open);
+  el.btnPanel.setAttribute('aria-pressed', String(open));
+
+  // Закрытые настройки не хранят прошлый поиск и прокрутку: при следующем
+  // открытии пользователь видит чистый первый раздел.
+  if (justClosed) {
+    if (typeof window.octoCloseSelectMenu === 'function') window.octoCloseSelectMenu();
+    clearPanelSearch();
+    panelCategory = $('settingsNav')?.querySelector('.panel-cat')?.dataset.cat || 'page';
+    if (settingsContent) settingsContent.scrollTop = 0;
+    const nav = $('settingsNav');
+    if (nav) nav.scrollTop = 0;
+    panelFilterDirty = true;
+  }
+
+  // Настройки закрыли во время захвата сочетания — отпускаем Esc обратно.
+  if (!open && capturing) {
+    capturing = null;
+    api.cmd('keymapCapturing', false);
+  }
+
+  if (open && !panelWasOpen) {
+    panelLastFocused = document.activeElement;
+    if (!el.panel.contains(panelLastFocused)) {
+      el.panelSearch.focus({ preventScroll: true });
+    }
+  }
+  if (
+    justClosed &&
+    panelLastFocused &&
+    panelLastFocused.isConnected &&
+    typeof panelLastFocused.focus === 'function' &&
+    !state.pluginsOpen &&
+    !state.palette &&
+    !state.welcome?.open
+  ) {
+    try {
+      panelLastFocused.focus({ preventScroll: true });
+    } catch {
+      /* элемент уже недоступен */
+    }
+    panelLastFocused = null;
+  } else if (!open) {
+    panelLastFocused = null;
+  }
+  panelWasOpen = open;
+
+  const verText = `v${state.version || '—'} · Electron ${api.ui.electron}`;
+  if (el.panelVersion.textContent !== verText) {
+    el.panelVersion.textContent = verText;
+  }
+
+  const sig = panelStateSignature();
+  if (!open) {
+    if (panelIdleTimer) {
+      clearTimeout(panelIdleTimer);
+      panelIdleTimer = null;
+    }
+    if (!panelInitialized || sig !== lastPanelBodySig || justClosed) {
+      lastPanelBodySig = sig;
+      renderPanelBody(false, justClosed);
+    }
+    return;
+  }
+
+  window.requestAnimationFrame(syncSettingsNavIndicator);
+  if (sig !== lastPanelBodySig || !panelInitialized || justOpening || panelFilterDirty) {
+    lastPanelBodySig = sig;
+    renderPanelBody(true, justClosed);
   }
 }
 
@@ -4276,7 +6343,34 @@ function renderPluginsPanel() {
   pluginsPanelWasOpen = open;
 }
 
+function renderToastUi() {
+  const pageTitleText = prettyTitle(state.title);
+  const titleText =
+    toastText ||
+    (window.octoUiCustom
+      ? window.octoUiCustom.getPageTitle('pagePill', pageTitleText, state.uiCustom)
+      : pageTitleText);
+  if (el.title.textContent !== titleText) el.title.textContent = titleText;
+
+  el.pill.classList.toggle('is-loading', state.loading && !toastText);
+  el.pill.classList.toggle('is-toast', Boolean(toastText));
+  el.progress.classList.toggle('is-loading', state.loading);
+  progressCtrl?.set({ active: Boolean(state.loading) && !state.download });
+
+  const pipTitleText =
+    toastText ||
+    (window.octoUiCustom
+      ? window.octoUiCustom.getPageTitle('pipbar', pageTitleText, state.uiCustom)
+      : pageTitleText);
+  if (el.pipTitle.textContent !== pipTitleText) el.pipTitle.textContent = pipTitleText;
+  el.pipTitle.classList.toggle('is-toast', Boolean(toastText));
+}
+
 function render() {
+  const lowSpec = Boolean(state.lowSpecMode);
+  document.documentElement.dataset.lowSpec = lowSpec ? 'true' : 'false';
+  applyUiFontCss(state.uiFont || { preset: 'onest', family: '', fileName: '' });
+
   const isDark = state.themeDark !== false;
   const isAmoled = isDark && Boolean(state.themeAmoled);
   const rainbowRule = Array.isArray(state.cosmetics)
@@ -4298,6 +6392,7 @@ function render() {
     window.octoTheme.apply({
       dark: isDark,
       amoled: isAmoled,
+      lowSpec,
       palette: activePaletteId,
       rainbow: isRainbow,
       rainbowConfig: currentRainbowDraft(),
@@ -4323,17 +6418,7 @@ function render() {
   el.top.classList.toggle('is-on', state.onTop);
   el.top.setAttribute('aria-pressed', String(state.onTop));
 
-  const pageTitleText = prettyTitle(state.title);
-  el.title.textContent =
-    toastText ||
-    (window.octoUiCustom
-      ? window.octoUiCustom.getPageTitle('pagePill', pageTitleText, state.uiCustom)
-      : pageTitleText);
-
-  el.pill.classList.toggle('is-loading', state.loading && !toastText);
-  el.pill.classList.toggle('is-toast', Boolean(toastText));
-  el.progress.classList.toggle('is-loading', state.loading);
-  progressCtrl?.set({ active: Boolean(state.loading) && !state.download });
+  renderToastUi();
 
   document.body.classList.toggle('is-muted', state.muted);
   document.body.classList.toggle('is-maximized', state.maximized);
@@ -4342,15 +6427,9 @@ function render() {
   // Режим PiP: обычная полоса уступает место компактному мини-плееру.
   const pip = Boolean(state.pip);
   document.body.classList.toggle('is-pip', pip);
-  el.titlebar.hidden = pip;
+  el.titlebar.hidden = pip || Boolean(state.topbarHidden);
   el.pipbar.hidden = !pip;
   el.titlebar.classList.toggle('is-hidden', state.chromeHidden && !pip);
-  el.pipTitle.textContent =
-    toastText ||
-    (window.octoUiCustom
-      ? window.octoUiCustom.getPageTitle('pipbar', pageTitleText, state.uiCustom)
-      : pageTitleText);
-  el.pipTitle.classList.toggle('is-toast', Boolean(toastText));
   el.pipPlay.classList.toggle('is-playing', Boolean(state.playing));
   el.pipPlay.title = state.playing ? 'Пауза' : 'Играть';
   el.pipPlay.setAttribute('aria-label', state.playing ? 'Пауза' : 'Играть');
@@ -4360,6 +6439,7 @@ function render() {
   el.pipAdaptive.setAttribute('aria-pressed', String(Boolean(state.pipAdaptive)));
   renderPipProgress();
   renderBar();
+  renderTabs();
   renderSideNav();
   renderChatHandle();
 
@@ -4369,11 +6449,15 @@ function render() {
   renderUnread();
   renderFind();
   renderDownload();
+  el.offlineScreen.hidden = state.offline !== true;
+  renderLoadingScreen();
   renderPanel();
   renderPluginsPanel();
   renderPopovers();
+  renderAiAgent();
   renderStickerPicker(state.stickers);
   renderActivePlugins(state.plugins);
+  renderPluginStatusWidgets(state.plugins);
   renderPluginToolbar(state.plugins);
   renderPalette();
   window.octoUiCustom?.renderTopbarButtons?.(state.topbarButtons, state.uiCustom, state);
@@ -4381,15 +6465,16 @@ function render() {
   if (state.panel) {
     window.octoUiCustom?.renderEditor(state.uiCustom, state.topbarButtons, state);
   }
+  syncSleepTimerLoop();
 }
 
 function showToast(text) {
   toastText = text;
-  render();
+  renderToastUi();
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
     toastText = '';
-    render();
+    renderToastUi();
   }, 1900);
 }
 
@@ -4414,14 +6499,33 @@ api.onState(apply);
 api.onI18n?.(() => {
   if (state.panel) applyPanelFilter();
 });
+api.onUiCustom?.((nextCustom) => {
+  if (!nextCustom || typeof nextCustom !== 'object') return;
+  state.uiCustom = nextCustom;
+  window.octoUiCustom?.apply(state.uiCustom);
+  if (state.panel) {
+    window.octoUiCustom?.renderEditor(state.uiCustom, state.topbarButtons, state);
+  }
+});
+// Обратный отсчёт таймера сна: тикаем только когда панель открыта и таймер активен.
+let sleepUiTimer = null;
+
+function syncSleepTimerLoop() {
+  const needed = Boolean(state.panel && Number(state.sleepTimerEnds) > 0);
+  if (needed && !sleepUiTimer) {
+    sleepUiTimer = setInterval(() => {
+      if (state.panel && Number(state.sleepTimerEnds) > 0) renderSleep();
+      else syncSleepTimerLoop();
+    }, 1000);
+  } else if (!needed && sleepUiTimer) {
+    clearInterval(sleepUiTimer);
+    sleepUiTimer = null;
+  }
+}
+
 api.ready();
 render();
 syncChromeHeight();
-
-// Обратный отсчёт таймера сна: раз в секунду обновляем подпись, без IPC.
-setInterval(() => {
-  if (state.panel && Number(state.sleepTimerEnds) > 0) renderSleep();
-}, 1000);
 
 (() => {
   const root = document.getElementById('pluginDialog');

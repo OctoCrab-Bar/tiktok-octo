@@ -43,9 +43,11 @@ const customCode = require('./custom-code');
 const mpris = require('./mpris');
 const find = require('./find');
 const plugins = require('./plugins');
+const chatEnhancements = require('./chat-enhancements');
 const region = require('./region');
 const autoTheme = require('./auto-theme');
 const chat = require('./chat');
+const tabs = require('./tabs');
 const resilience = require('./resilience');
 const windowsMedia = require('./windows-media');
 const profiles = require('./profiles');
@@ -53,6 +55,7 @@ const history = require('./history');
 const profileRoute = require('./profile-route');
 const { registerOAuthPopup } = require('./hardening');
 const deepLinks = require('./deep-links');
+const webCache = require('./web-cache');
 const logger = require('./logger');
 
 async function logAuthCookieSummary(ses, reason) {
@@ -274,12 +277,26 @@ function attachOAuthChrome(childWin) {
   });
 }
 
-async function syncOwnProfile(wc, ses, partition, isCurrent, attempt = 0) {
+async function syncOwnProfile(
+  wc,
+  ses,
+  partition,
+  isCurrent,
+  attempt = 0,
+  { skipIfKnown = false } = {},
+) {
   if (!wc || wc.isDestroyed() || (isCurrent && !isCurrent())) return;
   const currentUrl = wc.getURL();
   if (!isTikTokUrl(currentUrl) || isTikTokAuthUrl(currentUrl)) return;
 
   const targetPartition = partition || PARTITION;
+  if (
+    skipIfKnown &&
+    !profileRoute.hasPendingRedirect(wc) &&
+    profileRoute.getKnownProfilePath(targetPartition)
+  ) {
+    return;
+  }
   const loggedIn = await profileRoute.hasAuthCookies(ses);
   if (!wc || wc.isDestroyed() || (isCurrent && !isCurrent())) return;
   if (!loggedIn) {
@@ -406,6 +423,14 @@ function createView(urlOverride) {
       event.preventDefault();
       return;
     }
+    if (tabs.shouldAutoOpenInTab(url, wc.getURL())) {
+      logger.info('view', 'will-navigate intercepted to tab', {
+        url: logger.sanitizeUrl(url),
+      });
+      event.preventDefault();
+      tabs.open(url);
+      return;
+    }
     if (isInternalUrl(url)) {
       logger.info('view', 'will-navigate internal', { url: logger.sanitizeUrl(url) });
       return;
@@ -441,8 +466,23 @@ function createView(urlOverride) {
       });
       return { action: 'allow', overrideBrowserWindowOptions: authWindowOptions() };
     }
-    // Внутренние ссылки TikTok с target=_blank открываем в том же окне.
+    // Внутренние ссылки TikTok с target=_blank: если открываем из ленты, бережём скролл во вкладке.
     if (isTikTokUrl(url)) {
+      if (
+        !isTikTokAuthUrl(url) &&
+        !chat.isChatPanelUrl(url) &&
+        (disposition === 'background-tab' ||
+          disposition === 'foreground-tab' ||
+          disposition === 'new-window') &&
+        ctx.tabs?.auto !== false
+      ) {
+        logger.info('view', 'windowOpen -> tab', {
+          url: logger.sanitizeUrl(url),
+          disposition,
+        });
+        tabs.open(url, { background: disposition === 'background-tab' });
+        return { action: 'deny' };
+      }
       logger.info('view', 'windowOpen same-view TikTok', {
         url: logger.sanitizeUrl(url),
         disposition,
@@ -513,6 +553,9 @@ function createView(urlOverride) {
   wc.on('did-navigate', (_event, navUrl, httpResponseCode, httpStatusText) => {
     const previousUrl = lastUrl;
     lastUrl = wc.getURL();
+    chat.resetSubframeWatch(wc);
+    cosmetics.resetFrameState(wc);
+    chatEnhancements.resetFrameState(wc);
     logger.info('view', 'did-navigate', {
       url: logger.sanitizeUrl(lastUrl || navUrl),
       prev: logger.sanitizeUrl(previousUrl),
@@ -573,8 +616,11 @@ function createView(urlOverride) {
     mpris.setPlaying(true);
     mpris.scheduleMetadata(400);
     player.apply();
+    cosmetics.schedule(150, wc, { force: true });
     // Новое видео может быть другим по пропорциям — адаптивный PiP подстроится.
     pip.scheduleFit(600);
+    require('./attention').onPlaybackChange();
+    require('./app-context').syncBackgroundThrottling();
     pushState();
     plugins.onPlaybackChange();
   });
@@ -584,6 +630,8 @@ function createView(urlOverride) {
     ctx.playing = false;
     windowsMedia.setPlaying(false);
     mpris.setPlaying(false);
+    require('./attention').onPlaybackChange();
+    require('./app-context').syncBackgroundThrottling();
     pushState();
     plugins.onPlaybackChange();
   });
@@ -601,12 +649,16 @@ function createView(urlOverride) {
   let crashCount = 0;
   let retryTimer = null;
   let crashTimer = null;
+  let navToken = 0;
 
   wc.on('did-start-navigation', (details) => {
     if (!isCurrent()) return;
     if (details && details.isMainFrame && !details.isSameDocument) {
       logger.info('view', 'did-start-navigation', { url: logger.sanitizeUrl(details.url) });
-      setViewLoading(true);
+      if (!/^chrome-error:/i.test(details.url || '')) {
+        navToken += 1;
+        setViewLoading(true);
+      }
     }
   });
 
@@ -634,6 +686,7 @@ function createView(urlOverride) {
       return;
     }
 
+    navToken += 1;
     loadFailed = true;
     setOffline(true);
     loadFailures += 1;
@@ -720,6 +773,12 @@ function createView(urlOverride) {
           setOffline(false);
           autoTheme.sync(wc).catch(() => {});
           cosmetics.injectFrameStyles().catch(() => {});
+          chatEnhancements.apply(wc);
+          if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+            require('./replies')
+              .apply(wc)
+              .catch(() => {});
+          }
           pushState();
         })
         .catch(() => {
@@ -735,6 +794,13 @@ function createView(urlOverride) {
     setOffline(false);
     autoTheme.sync(wc).catch(() => {});
     cosmetics.injectFrameStyles().catch(() => {});
+    chatEnhancements.apply(wc);
+    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
+    chatEnhancements.scheduleApply(wc, 1500);
     player.apply();
     pushState();
   });
@@ -784,7 +850,15 @@ function createView(urlOverride) {
 
   // --- Косметика: промо, скроллбары, лишние разделы ------------------------
   wc.on('dom-ready', () => {
-    cosmetics.apply();
+    const readyToken = navToken;
+    const readyUrl = wc.getURL();
+    const cosmeticsReady = cosmetics.apply();
+    chatEnhancements.apply(wc);
+    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
     autoTheme.sync(wc).catch(() => {});
     player.apply();
     focus.reapply();
@@ -795,16 +869,39 @@ function createView(urlOverride) {
     ads.apply();
     filters.apply();
     customCode.reapply();
-    plugins.onPageReady({ url: wc.getURL(), title: wc.getTitle() });
+    require('./library').syncSeekMarkers(wc);
+    plugins.onPageReady({ url: readyUrl, title: wc.getTitle(), tabId: 'feed' }, wc);
     // Промо в сайдбаре иногда дорисовывается позже — просканируем ещё раз.
     cosmetics.schedule(3000);
+
+    // Раскрываем страницу сразу после готовности DOM и базовых стилей,
+    // не дожидаясь загрузки всех картинок и сторонних фреймов (did-finish-load).
+    if (!loadFailed && !/^chrome-error:/i.test(readyUrl || '')) {
+      let revealTimer = null;
+      const timeout = new Promise((resolve) => {
+        revealTimer = setTimeout(resolve, 250);
+        if (typeof revealTimer.unref === 'function') revealTimer.unref();
+      });
+      Promise.race([cosmeticsReady, timeout]).finally(() => {
+        clearTimeout(revealTimer);
+        if (!isCurrent() || wc.isDestroyed()) return;
+        if (loadFailed || readyToken !== navToken) return;
+        if (/^chrome-error:/i.test(wc.getURL() || '')) return;
+        setViewLoading(false);
+        setOffline(false);
+        cosmetics.schedule(350, wc, { force: true });
+      });
+    }
   });
   wc.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
     if (!isMainFrame) {
+      let frame = null;
       let frameUrl = '';
       try {
-        frameUrl = webFrameMain.fromId(frameProcessId, frameRoutingId)?.url || '';
+        frame = webFrameMain.fromId(frameProcessId, frameRoutingId);
+        frameUrl = frame?.url || '';
       } catch {
+        frame = null;
         frameUrl = '';
       }
       const pageUrl = wc.getURL();
@@ -821,21 +918,64 @@ function createView(urlOverride) {
       }
       // insertCSS не проникает во вложенные фреймы, а Business Suite и часть
       // экранов TikTok живут именно там.
-      cosmetics.injectFrameStyles().catch(() => {});
+      cosmetics.injectFrameStyles(wc, frame ? { frame } : undefined).catch(() => {});
+      chatEnhancements.apply(wc);
+      if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+        require('./replies')
+          .apply(wc)
+          .catch(() => {});
+      }
+      chatEnhancements.scheduleApply(wc, 1500);
+      try {
+        if (frame) {
+          chat.watchBusinessSubframe(wc, frame, 'view');
+          plugins.onFrameReady(wc, frame);
+        }
+      } catch {
+        /* фрейм уже уничтожен */
+      }
       player.apply();
     }
   });
+  wc.on('did-frame-navigate', () => {
+    cosmetics.injectFrameStyles().catch(() => {});
+    chatEnhancements.apply(wc);
+    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
+    chatEnhancements.scheduleApply(wc, 1500);
+  });
   wc.on('devtools-closed', () => autoTheme.sync(wc).catch(() => {}));
   wc.on('did-navigate-in-page', () => {
-    cosmetics.scheduleScripts();
+    cosmetics.schedule(500);
+    chatEnhancements.apply(wc);
+    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
+    chatEnhancements.scheduleApply(wc, 1500);
     player.apply();
-    plugins.onPageNavigate({ url: wc.getURL(), title: wc.getTitle() });
-    syncOwnProfile(wc, ses, partition, isCurrent).catch(() => {});
+    require('./library').syncSeekMarkers(wc);
+    plugins.onPageNavigate(
+      { url: wc.getURL(), title: wc.getTitle(), tabId: 'feed', spa: true },
+      wc,
+    );
+    syncOwnProfile(wc, ses, partition, isCurrent, 0, { skipIfKnown: true }).catch(() => {});
   });
   wc.on('did-stop-loading', () => {
     if (!isCurrent()) return;
     setViewLoading(false);
     cosmetics.schedule(600);
+    chatEnhancements.apply(wc);
+    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
+    chatEnhancements.scheduleApply(wc, 1500);
   });
 
   // --- Поиск по странице ---------------------------------------------------
@@ -862,6 +1002,8 @@ function createView(urlOverride) {
   wc.on('before-input-event', handleShortcut);
   attachContextMenu(wc);
   chat.attach(wc);
+  tabs.attachFeed(wc);
+  chatEnhancements.attach(wc);
 
   layout();
   // Auto dark mode включается до первой загрузки: страницы, которые не
@@ -874,10 +1016,14 @@ function createView(urlOverride) {
   region
     .whenProxyReady()
     .catch(() => {})
-    .then(() => cosmetics.prepareTheme(ses))
-    .catch(() => {})
-    .then(() => region.applySiteLanguageCookie(ses, { clear: true }).catch(() => {}))
-    .then(() => region.applyRegionCookies(ses, { clear: true }).catch(() => {}))
+    .then(() =>
+      Promise.all([
+        cosmetics.prepareTheme(ses).catch(() => {}),
+        region.applySiteLanguageCookie(ses, { clear: true }).catch(() => {}),
+        region.applyRegionCookies(ses, { clear: true }).catch(() => {}),
+        webCache.prepareSessionCache(ses).catch(() => {}),
+      ]),
+    )
     .finally(() => {
       const target = initialTarget || deepLinks.takePending() || startUrl();
       logger.info('view', 'initial loadURL', { url: logger.sanitizeUrl(target) });
@@ -897,6 +1043,7 @@ function recreateView() {
   find.close({ focusView: false });
   player.clearAbLoop({ silent: true });
   chat.resetView();
+  tabs.resetAll();
   const old = ctx.view;
   ctx.view = null;
   ctx.playing = false;
@@ -917,4 +1064,4 @@ function recreateView() {
 
 profiles.setSwitcher(() => recreateView());
 
-module.exports = { createView, recreateView, authWindowOptions };
+module.exports = { createView, recreateView, authWindowOptions, attachOAuthChrome };

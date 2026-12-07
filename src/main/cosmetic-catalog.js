@@ -38,6 +38,12 @@ const COSMETIC_RULES = [
     label: 'Дата публикации рядом с ником',
     default: true,
   },
+  {
+    id: 'hide-metrics',
+    label: 'Режим «Без цифр»',
+    hint: 'Скрывает лайки, просмотры, репосты и счётчики подписчиков',
+    default: false,
+  },
 ];
 
 module.exports = { COSMETIC_RULES };

@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data: octo-sticker: octo-chat-media: https:; font-src 'self';"
+    />
+    <title>Сообщения</title>
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="chat.css" />
+  </head>
+  <body>
+    <div class="chat-shell is-compact" id="chatShell">
+      <aside class="chat-sidebar" id="chatSidebar">
+        <header class="chat-side-head">
+          <div class="chat-side-title-wrap">
+            <h1 class="chat-side-title">Сообщения</h1>
+            <span class="chat-unread-pill" id="chatUnreadTotal" hidden data-i18n-skip>0</span>
+          </div>
+          <div class="chat-head-actions">
+            <button
+              type="button"
+              class="chat-pill-btn"
+              id="btnSwitchWeb"
+              title="Веб-версия TikTok"
+              aria-label="Веб-версия TikTok"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="10" cy="10" r="7" />
+                <path
+                  d="M3.3 10h13.4M10 3a10.2 10.2 0 0 1 2.7 7A10.2 10.2 0 0 1 10 17a10.2 10.2 0 0 1-2.7-7A10.2 10.2 0 0 1 10 3Z"
+                />
+              </svg>
+              <span>Веб-чат</span>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn"
+              id="btnRefreshChat"
+              title="Обновить чат"
+              aria-label="Обновить чат"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M16.5 10a6.5 6.5 0 1 1-1.7-4.4" />
+                <path d="M16.8 3.6v3.2h-3.2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn"
+              id="btnDockChat"
+              title="Чат поджимает ленту"
+              aria-label="Чат поджимает ленту"
+              aria-pressed="true"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="3" y="4" width="14" height="12" rx="2.5" />
+                <path d="M8.5 4v12" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn"
+              id="btnCloseChat"
+              title="Закрыть чат"
+              aria-label="Закрыть чат"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="chat-search-wrap">
+          <svg
+            class="chat-search-icon"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          >
+            <circle cx="9" cy="9" r="5.5" />
+            <path d="m13.2 13.2 3.3 3.3" />
+          </svg>
+          <input
+            type="search"
+            class="chat-search-input"
+            id="chatSearchInput"
+            placeholder="Поиск диалогов…"
+            aria-label="Поиск диалогов…"
+          />
+          <button
+            type="button"
+            class="chat-search-clear"
+            id="btnClearSearch"
+            title="Очистить поиск"
+            aria-label="Очистить поиск"
+            hidden
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            >
+              <path d="M6 6l8 8M14 6l-8 8" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="chat-filters" role="tablist">
+          <button
+            type="button"
+            class="chat-chip is-active"
+            data-filter="all"
+            role="tab"
+            aria-selected="true"
+          >
+            Все
+          </button>
+          <button
+            type="button"
+            class="chat-chip"
+            data-filter="unread"
+            role="tab"
+            aria-selected="false"
+          >
+            Непрочитанные
+          </button>
+          <button
+            type="button"
+            class="chat-chip chat-chip--streaks"
+            data-filter="streaks"
+            role="tab"
+            aria-selected="false"
+          >
+            <span class="chat-chip-flame" aria-hidden="true">
+              <svg viewBox="0 0 16 16" class="chat-flame-svg">
+                <path
+                  class="flame-outer"
+                  d="M8.4 1.2c.4 2.1-.6 3.5-1.7 4.7-.9 1-1.6 2-1.5 3.3.1 1.6 1.3 2.8 2.8 2.8 1.7 0 3-1.4 3-3.2 0-1.5-.8-2.8-1.9-3.9 1.9.7 3.7 2.6 3.7 5.2 0 2.9-2.2 5.1-5 5.1s-5-2.1-5-4.9c0-2.1 1.1-3.7 2.4-5.1 1.2-1.3 2.6-2.5 3.2-4z"
+                />
+                <path
+                  class="flame-inner"
+                  d="M8.1 7.1c.9.9 1.5 1.8 1.5 2.9 0 1.2-.9 2.2-2 2.2s-2-.9-2-2.1c0-.9.5-1.7 1.3-2.5.4-.4.8-.9 1.2-1.5z"
+                />
+              </svg>
+            </span>
+            <span>Огоньки</span>
+            <span class="chat-chip-count" id="chatStreakFilterCount" hidden data-i18n-skip>0</span>
+            <span class="chat-risk-dot" id="chatStreakRiskDot" hidden></span>
+          </button>
+        </div>
+
+        <div class="chat-status-banner" id="chatStatusBanner" hidden>
+          <p class="chat-status-text" id="chatStatusText"></p>
+          <div class="chat-status-actions">
+            <button type="button" class="chat-tonal-btn chat-tonal-btn--sm" id="btnStatusRetry">
+              Повторить
+            </button>
+            <button
+              type="button"
+              class="chat-primary-btn chat-primary-btn--sm"
+              id="btnStatusOpenWeb"
+            >
+              Открыть веб-чат
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-skeleton-list" id="chatSkeletonList" hidden aria-hidden="true">
+          <div class="chat-skeleton-row">
+            <span class="chat-skeleton-ava"></span>
+            <span class="chat-skeleton-lines">
+              <span class="chat-skeleton-bar chat-skeleton-bar--lg"></span>
+              <span class="chat-skeleton-bar chat-skeleton-bar--sm"></span>
+            </span>
+          </div>
+          <div class="chat-skeleton-row">
+            <span class="chat-skeleton-ava"></span>
+            <span class="chat-skeleton-lines">
+              <span class="chat-skeleton-bar chat-skeleton-bar--md"></span>
+              <span class="chat-skeleton-bar chat-skeleton-bar--lg"></span>
+            </span>
+          </div>
+          <div class="chat-skeleton-row">
+            <span class="chat-skeleton-ava"></span>
+            <span class="chat-skeleton-lines">
+              <span class="chat-skeleton-bar chat-skeleton-bar--lg"></span>
+              <span class="chat-skeleton-bar chat-skeleton-bar--md"></span>
+            </span>
+          </div>
+          <div class="chat-skeleton-row">
+            <span class="chat-skeleton-ava"></span>
+            <span class="chat-skeleton-lines">
+              <span class="chat-skeleton-bar chat-skeleton-bar--sm"></span>
+              <span class="chat-skeleton-bar chat-skeleton-bar--lg"></span>
+            </span>
+          </div>
+          <div class="chat-skeleton-row">
+            <span class="chat-skeleton-ava"></span>
+            <span class="chat-skeleton-lines">
+              <span class="chat-skeleton-bar chat-skeleton-bar--md"></span>
+              <span class="chat-skeleton-bar chat-skeleton-bar--sm"></span>
+            </span>
+          </div>
+        </div>
+
+        <div class="chat-list" id="chatList" role="list"></div>
+        <div class="chat-list-empty" id="chatListEmpty" hidden></div>
+      </aside>
+
+      <main class="chat-thread" id="chatThread">
+        <header class="chat-thread-head" id="chatThreadHead">
+          <button
+            type="button"
+            class="chat-icon-btn chat-back-btn"
+            id="btnBackToList"
+            title="Назад"
+            aria-label="Назад"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12.5 4.5 7 10l5.5 5.5" />
+            </svg>
+          </button>
+
+          <button type="button" class="chat-peer-btn" id="btnPeerProfile">
+            <span class="chat-avatar chat-avatar--head" id="threadAvatarWrap">
+              <img id="threadAvatarImg" alt="" hidden />
+              <span class="chat-avatar-fallback" id="threadAvatarFallback" data-i18n-skip>T</span>
+            </span>
+            <span class="chat-peer-meta">
+              <span class="chat-peer-name" id="threadPeerName" data-i18n-skip></span>
+              <span class="chat-peer-handle" id="threadPeerHandle" data-i18n-skip hidden></span>
+            </span>
+          </button>
+
+          <div class="chat-thread-streak" id="threadStreakPill" hidden></div>
+
+          <div class="chat-head-actions">
+            <button
+              type="button"
+              class="chat-pill-btn"
+              id="btnThreadWeb"
+              title="Веб-версия TikTok"
+              aria-label="Веб-версия TikTok"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="10" cy="10" r="7" />
+                <path
+                  d="M3.3 10h13.4M10 3a10.2 10.2 0 0 1 2.7 7A10.2 10.2 0 0 1 10 17a10.2 10.2 0 0 1-2.7-7A10.2 10.2 0 0 1 10 3Z"
+                />
+              </svg>
+              <span>Веб-чат</span>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn"
+              id="btnThreadClose"
+              title="Закрыть чат"
+              aria-label="Закрыть чат"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="chat-streak-banner" id="threadStreakBanner" hidden>
+          <span class="chat-streak-banner-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" class="chat-flame-svg">
+              <path
+                class="flame-outer"
+                d="M8.4 1.2c.4 2.1-.6 3.5-1.7 4.7-.9 1-1.6 2-1.5 3.3.1 1.6 1.3 2.8 2.8 2.8 1.7 0 3-1.4 3-3.2 0-1.5-.8-2.8-1.9-3.9 1.9.7 3.7 2.6 3.7 5.2 0 2.9-2.2 5.1-5 5.1s-5-2.1-5-4.9c0-2.1 1.1-3.7 2.4-5.1 1.2-1.3 2.6-2.5 3.2-4z"
+              />
+              <path
+                class="flame-inner"
+                d="M8.1 7.1c.9.9 1.5 1.8 1.5 2.9 0 1.2-.9 2.2-2 2.2s-2-.9-2-2.1c0-.9.5-1.7 1.3-2.5.4-.4.8-.9 1.2-1.5z"
+              />
+            </svg>
+          </span>
+          <span class="chat-streak-banner-text" id="threadStreakBannerText"></span>
+        </div>
+
+        <div class="chat-thread-empty" id="chatThreadEmpty">
+          <div class="chat-thread-empty-card">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M21 12c0 4.4-4 8-9 8-1.4 0-2.8-.3-4-.8L3 20.5l1.4-3.7A7.4 7.4 0 0 1 3 12c0-4.4 4-8 9-8s9 3.6 9 8Z"
+              />
+            </svg>
+            <p id="chatThreadEmptyText">Выберите диалог, чтобы начать общение</p>
+            <button type="button" class="chat-tonal-btn" id="btnEmptyOpenWeb">
+              Веб-версия TikTok
+            </button>
+          </div>
+        </div>
+
+        <div class="chat-messages-wrap" id="chatMessagesWrap" hidden>
+          <div class="chat-messages" id="chatMessages">
+            <button type="button" class="chat-load-older" id="btnLoadOlder">
+              Загрузить ранние сообщения
+            </button>
+            <div class="chat-messages-stream" id="chatMessagesStream"></div>
+          </div>
+          <button
+            type="button"
+            class="chat-scroll-bottom"
+            id="btnScrollBottom"
+            title="Вниз"
+            aria-label="Вниз"
+            hidden
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M5 8l5 5 5-5" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="chat-drawer" id="chatTrayDrawer" hidden>
+          <div class="chat-drawer-head">
+            <div class="chat-tray-tabs" role="tablist">
+              <button
+                type="button"
+                class="chat-tray-tab is-active"
+                data-tray-tab="stickers"
+                role="tab"
+                aria-selected="true"
+              >
+                Стикеры
+              </button>
+              <button
+                type="button"
+                class="chat-tray-tab"
+                data-tray-tab="emojis"
+                role="tab"
+                aria-selected="false"
+              >
+                Эмодзи
+              </button>
+              <button
+                type="button"
+                class="chat-tray-tab"
+                data-tray-tab="replies"
+                role="tab"
+                aria-selected="false"
+              >
+                Ответы
+              </button>
+            </div>
+            <button type="button" class="chat-tonal-btn chat-tonal-btn--sm" id="btnAddSticker">
+              Добавить стикер
+            </button>
+          </div>
+
+          <div class="chat-tray-pane" id="trayPaneStickers">
+            <div class="chat-stickers-grid" id="chatStickersGrid"></div>
+            <p class="chat-drawer-empty" id="chatStickersEmpty" hidden>
+              Нет стикеров — добавьте картинку, чтобы быстро отправлять её в чат
+            </p>
+          </div>
+
+          <div class="chat-tray-pane" id="trayPaneEmojis" hidden>
+            <div class="chat-emoji-grid" id="chatEmojiGrid"></div>
+          </div>
+
+          <div class="chat-tray-pane" id="trayPaneReplies" hidden>
+            <div class="chat-replies-list" id="chatTrayRepliesList"></div>
+            <p class="chat-drawer-empty" id="chatTrayRepliesEmpty" hidden>
+              Быстрых ответов пока нет — добавьте их в настройках
+            </p>
+          </div>
+        </div>
+
+        <div class="chat-slash-menu" id="chatSlashMenu" hidden></div>
+
+        <footer class="chat-composer" id="chatComposerBar" hidden>
+          <div class="chat-composer-pill">
+            <button
+              type="button"
+              class="chat-icon-btn chat-icon-btn--sm"
+              id="btnAttachPhoto"
+              title="Отправить фото"
+              aria-label="Отправить фото"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="3" y="4" width="14" height="12" rx="2.5" />
+                <circle cx="7.5" cy="8.2" r="1.2" />
+                <path d="m4.5 14 3.5-3.5 2.5 2.5 2.2-2.2 2.8 3.2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn chat-icon-btn--sm"
+              id="btnToggleStickers"
+              title="Стикеры"
+              aria-label="Стикеры"
+              aria-pressed="false"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.6"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <circle cx="10" cy="10" r="7" />
+                <circle cx="7.6" cy="8.5" r="0.8" fill="currentColor" stroke="none" />
+                <circle cx="12.4" cy="8.5" r="0.8" fill="currentColor" stroke="none" />
+                <path d="M7.2 12a3.3 3.3 0 0 0 5.6 0" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="chat-icon-btn chat-icon-btn--sm"
+              id="btnToggleSlash"
+              title="Быстрые ответы"
+              aria-label="Быстрые ответы"
+              aria-pressed="false"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M11.5 3.5 5.5 11h4.5l-1.5 5.5L14.5 9H10l1.5-5.5Z" />
+              </svg>
+            </button>
+
+            <textarea
+              class="chat-input"
+              id="chatInput"
+              rows="1"
+              placeholder="Написать сообщение…"
+              aria-label="Написать сообщение…"
+            ></textarea>
+
+            <span class="chat-char-count" id="chatCharCount" hidden data-i18n-skip></span>
+
+            <button
+              type="button"
+              class="chat-send-btn"
+              id="btnSendMsg"
+              title="Отправить"
+              aria-label="Отправить"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M3.5 9.8 16.5 4l-3.8 12.5-3.2-4.6-6-2.1Z" />
+                <path d="m9.5 11.9 7-7.9" />
+              </svg>
+            </button>
+          </div>
+        </footer>
+      </main>
+    </div>
+
+    <div class="chat-drop-overlay" id="chatDropOverlay" hidden>
+      <div class="chat-drop-card">Отпустите, чтобы отправить фото в чат</div>
+    </div>
+
+    <div class="chat-lightbox" id="chatLightbox" hidden>
+      <button
+        type="button"
+        class="chat-lightbox-close"
+        id="btnLightboxClose"
+        title="Закрыть"
+        aria-label="Закрыть"
+      >
+        <svg
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+        >
+          <path d="M5 5l10 10M15 5L5 15" />
+        </svg>
+      </button>
+      <img class="chat-lightbox-img" id="chatLightboxImg" alt="" />
+    </div>
+
+    <script src="i18n-dom.js"></script>
+    <script src="theme-sync.js"></script>
+    <script src="atmosphere.js"></script>
+    <script src="chat.js"></script>
+  </body>
+</html>

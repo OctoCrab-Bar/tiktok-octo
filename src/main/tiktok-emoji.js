@@ -53,6 +53,61 @@ const EMOJI = Object.freeze({
   'глаза-сердечки': '😍',
 });
 
+function isTrustedEmojiUrl(rawUrl, allowLocal = false) {
+  if (typeof rawUrl !== 'string' || !rawUrl) return false;
+  const allowedHosts = [
+    'tiktokcdn.com',
+    'tiktokcdn-us.com',
+    'tiktokcdn-eu.com',
+    'ttwstatic.com',
+    'tiktok.com',
+    'byteoversea.com',
+    'ibytedtos.com',
+  ];
+  try {
+    const parsed = new URL(rawUrl);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      allowLocal &&
+      parsed.protocol === 'http:' &&
+      (host === '127.0.0.1' || host === 'localhost')
+    ) {
+      return true;
+    }
+    if (parsed.protocol !== 'https:') return false;
+    return allowedHosts.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  } catch {
+    return false;
+  }
+}
+
+function parseOfficialEmojiCatalog(rawJson, allowLocal = false, checkUrl = null) {
+  const catalog = Object.create(null);
+  if (!rawJson) return catalog;
+  const validate =
+    typeof checkUrl === 'function'
+      ? checkUrl
+      : typeof isTrustedEmojiUrl === 'function'
+        ? isTrustedEmojiUrl
+        : () => false;
+  try {
+    const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    const map = parsed && typeof parsed === 'object' ? parsed.idToUrl : null;
+    if (!map || typeof map !== 'object') return catalog;
+    for (const [rawKey, rawUrl] of Object.entries(map)) {
+      if (!validate(rawUrl, allowLocal)) continue;
+      const clean = String(rawKey)
+        .replace(/^\[|\]$/g, '')
+        .trim()
+        .toLowerCase();
+      if (clean) catalog[clean] = rawUrl;
+    }
+  } catch {
+    /* повреждённый кэш каталога игнорируем */
+  }
+  return catalog;
+}
+
 function replaceEmojiCodes(text, emoji = EMOJI) {
   return text.replace(/\[([^\[\]\r\n]+)\]/gu, (code, name) => {
     const key = name.toLowerCase();
@@ -61,19 +116,151 @@ function replaceEmojiCodes(text, emoji = EMOJI) {
 }
 
 // Сериализуется в страницу, не использует Node или внешнее состояние.
-function installEmoji(emoji, replace) {
+function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
   if (window.__octoEmoji) return;
   const excluded =
     'head, script, style, noscript, template, textarea, input, select, option, ' +
-    'pre, code, svg, math, [contenteditable], [role="textbox"]';
+    'pre, code, svg, math, [contenteditable], [role="textbox"], [data-octo-emoji]';
   const pending = new Set();
+  const domCatalog = Object.create(null);
   let timer = null;
+  let cachedRaw = null;
+  let cachedCatalog = Object.create(null);
+
+  const allowLocal = () => {
+    try {
+      const h = window.location?.hostname || '';
+      return h === '127.0.0.1' || h === 'localhost';
+    } catch {
+      return false;
+    }
+  };
+
+  let catalogCheckedAt = 0;
+  function getCatalog(force = false) {
+    const now = Date.now();
+    if (!force && now - catalogCheckedAt < 5000) return cachedCatalog;
+    catalogCheckedAt = now;
+    try {
+      const raw = window.localStorage
+        ? window.localStorage.getItem('tt_official_emoji_catalog_v1')
+        : null;
+      const local = allowLocal();
+      if (raw !== cachedRaw) {
+        cachedRaw = raw;
+        cachedCatalog = parseCatalog(raw, local, isTrustedUrl);
+      }
+    } catch {
+      /* localStorage недоступен на about:blank / data: */
+    }
+    return cachedCatalog;
+  }
+
+  window.addEventListener('storage', (event) => {
+    if (!event.key || event.key === 'tt_official_emoji_catalog_v1') {
+      catalogCheckedAt = 0;
+    }
+  });
+
+  function learnDomEmojis(root) {
+    if (!root || typeof root.querySelectorAll !== 'function') return;
+    const local = allowLocal();
+    try {
+      const imgs = root.querySelectorAll('img[alt*="["]:not(.octo-tt-emoji)');
+      for (const img of imgs) {
+        const alt = (img.getAttribute('alt') || '').trim();
+        const match = /^\[([^\[\]\r\n]+)\]$/u.exec(alt);
+        if (!match) continue;
+        const src = img.currentSrc || img.getAttribute('src') || '';
+        if (!isTrustedUrl(src, local)) continue;
+        const key = match[1].toLowerCase();
+        if (!domCatalog[key]) domCatalog[key] = src;
+      }
+    } catch {
+      /* игнорируем ошибки чтения DOM */
+    }
+  }
+
+  function lookupOfficialUrl(key, catalog) {
+    if (Object.prototype.hasOwnProperty.call(catalog, key)) return catalog[key];
+    if (Object.prototype.hasOwnProperty.call(domCatalog, key)) return domCatalog[key];
+    return '';
+  }
+
+  function isReactMultiChild(parent) {
+    if (!parent || !parent.childNodes || parent.childNodes.length <= 1) return false;
+    try {
+      for (const k of Object.keys(parent)) {
+        if (k.startsWith('__reactFiber$') || k.startsWith('__reactProps$')) return true;
+      }
+    } catch {
+      /* игнорируем ошибки чтения свойств */
+    }
+    return false;
+  }
 
   function replaceNode(node) {
-    if (!node.data.includes('[') || node.parentElement?.closest(excluded)) return;
-    const next = replace(node.data, emoji);
-    // Не пересоздаём элементы: обработчики, ссылки и разметка остаются на месте.
-    if (next !== node.data) node.data = next;
+    if (!node.data.includes('[') || !node.parentNode || node.parentElement?.closest(excluded)) {
+      return;
+    }
+    const catalog = getCatalog();
+    const re = /\[([^\[\]\r\n]+)\]/gu;
+    let hasImage = false;
+    let match;
+    while ((match = re.exec(node.data))) {
+      const key = match[1].toLowerCase();
+      if (lookupOfficialUrl(key, catalog)) {
+        hasImage = true;
+        break;
+      }
+    }
+    if (!hasImage || isReactMultiChild(node.parentNode)) {
+      const next = replace(node.data, emoji);
+      // Не пересоздаём элементы: обработчики, ссылки и разметка остаются на месте.
+      if (next !== node.data) node.data = next;
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    let lastIndex = 0;
+    re.lastIndex = 0;
+    while ((match = re.exec(node.data))) {
+      if (match.index > lastIndex) {
+        frag.appendChild(document.createTextNode(node.data.slice(lastIndex, match.index)));
+      }
+      const code = match[0];
+      const key = match[1].toLowerCase();
+      const unicode = Object.prototype.hasOwnProperty.call(emoji, key) ? emoji[key] : code;
+      const url = lookupOfficialUrl(key, catalog);
+      if (url) {
+        const img = document.createElement('img');
+        img.className = 'octo-tt-emoji';
+        img.setAttribute('data-octo-emoji', '1');
+        img.src = url;
+        img.alt = unicode;
+        img.title = code;
+        img.draggable = false;
+        img.style.cssText =
+          'display:inline-block!important;width:1.25em!important;height:1.25em!important;' +
+          'min-width:0!important;min-height:0!important;max-width:1.5em!important;max-height:1.5em!important;' +
+          'vertical-align:-0.22em!important;object-fit:contain!important;margin:0 0.05em!important;flex:none!important';
+        img.addEventListener(
+          'error',
+          () => {
+            if (img.parentNode) img.replaceWith(document.createTextNode(unicode));
+          },
+          { once: true },
+        );
+        frag.appendChild(img);
+      } else {
+        frag.appendChild(document.createTextNode(unicode));
+      }
+      lastIndex = re.lastIndex;
+    }
+    if (lastIndex < node.data.length) {
+      frag.appendChild(document.createTextNode(node.data.slice(lastIndex)));
+    }
+    node.parentNode.replaceChild(frag, node);
   }
 
   function scan(root) {
@@ -83,6 +270,8 @@ function installEmoji(emoji, replace) {
       return;
     }
     if (root.nodeType !== 1 || root.closest(excluded)) return;
+    learnDomEmojis(root);
+    const textNodes = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
         if (node.nodeType === 1) {
@@ -91,25 +280,50 @@ function installEmoji(emoji, replace) {
         return NodeFilter.FILTER_ACCEPT;
       },
     });
-    while (walker.nextNode()) replaceNode(walker.currentNode);
+    while (walker.nextNode()) textNodes.push(walker.currentNode);
+    for (const textNode of textNodes) replaceNode(textNode);
   }
 
   function flush() {
     timer = null;
-    const roots = [...pending];
+    getCatalog(true);
+    const rawRoots = [...pending];
     pending.clear();
-    for (const root of roots) scan(root);
+    const rootSet = new Set(rawRoots);
+    for (const root of rawRoots) {
+      let p = root.parentElement;
+      let shadowed = false;
+      while (p) {
+        if (rootSet.has(p)) {
+          shadowed = true;
+          break;
+        }
+        p = p.parentElement;
+      }
+      if (!shadowed) scan(root);
+    }
   }
 
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
       if (mutation.type === 'characterData') {
+        const parent = mutation.target.parentElement;
+        if (
+          parent &&
+          (parent.tagName === 'TIME' ||
+            parent.tagName === 'INPUT' ||
+            parent.tagName === 'TEXTAREA' ||
+            parent.isContentEditable)
+        ) {
+          continue;
+        }
         if (mutation.target.data.includes('[')) pending.add(mutation.target);
       } else {
         for (const node of mutation.addedNodes) {
           if (node.nodeType === 3) {
             if (node.data.includes('[')) pending.add(node);
           } else if (node.nodeType === 1) {
+            if (node.matches && node.matches(excluded)) continue;
             if (
               node.childElementCount > 20 ||
               (node.textContent && node.textContent.includes('['))
@@ -128,6 +342,12 @@ function installEmoji(emoji, replace) {
   if (document.documentElement) scan(document.documentElement);
 }
 
-const EMOJI_SCRIPT = `(${installEmoji.toString()})(${JSON.stringify(EMOJI)}, ${replaceEmojiCodes.toString()})`;
+const EMOJI_SCRIPT = `(${installEmoji.toString()})(${JSON.stringify(EMOJI)}, ${replaceEmojiCodes.toString()}, ${parseOfficialEmojiCatalog.toString()}, ${isTrustedEmojiUrl.toString()})`;
 
-module.exports = { EMOJI, replaceEmojiCodes, EMOJI_SCRIPT };
+module.exports = {
+  EMOJI,
+  replaceEmojiCodes,
+  parseOfficialEmojiCatalog,
+  isTrustedEmojiUrl,
+  EMOJI_SCRIPT,
+};

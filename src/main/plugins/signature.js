@@ -207,6 +207,10 @@ function parseAndVerifySignatureFileV2(buffer, { id, version, files }, publicKey
     return fail('Встроенная подпись не содержит список файлов');
   }
 
+  const actual = normalizeFileHashes(files, SIGNATURE_FILE);
+  const same = sameFileHashes(doc.files, actual);
+  if (!same.ok) return { ...fail(same.error), keyId: signer };
+
   const key = (Array.isArray(publicKeys) ? publicKeys : []).find((item) => keyId(item) === signer);
   if (!key) {
     return {
@@ -216,10 +220,6 @@ function parseAndVerifySignatureFileV2(buffer, { id, version, files }, publicKey
       keyId: signer,
     };
   }
-
-  const actual = normalizeFileHashes(files, SIGNATURE_FILE);
-  const same = sameFileHashes(doc.files, actual);
-  if (!same.ok) return { ...fail(same.error), keyId: signer };
 
   const status = verifySignaturePayload(
     canonicalFilesPayloadV2({ keyId: signer, id, version, files: actual }),

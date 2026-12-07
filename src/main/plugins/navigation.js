@@ -1,6 +1,8 @@
 'use strict';
 
-const { isTikTokUrl } = require('../shared');
+const { isTikTokUrl, isTikTokAuthUrl } = require('../shared');
+
+const BLOCKED_NAV_PATH_RE = /^\/(?:logout|passport|link)(?:\/|$)/i;
 
 /**
  * Безопасная навигация плагина.
@@ -10,9 +12,11 @@ const { isTikTokUrl } = require('../shared');
  * null, чтобы плагин не мог увести приложение на внешний сайт.
  */
 function normalizeTikTokUrl(raw) {
-  const text = String(raw || '').trim();
+  if (typeof raw !== 'string') return null;
+  const text = raw.trim();
   if (!text || text.length > 2000) return null;
-  if (/[\u0000-\u001f]/.test(text)) return null;
+  if (/[\u0000-\u001f\u007f]/.test(text)) return null;
+  if (text.startsWith('//')) return null;
 
   let candidate = text;
   if (candidate.startsWith('/')) candidate = `https://www.tiktok.com${candidate}`;
@@ -25,9 +29,12 @@ function normalizeTikTokUrl(raw) {
   }
 
   if (url.protocol !== 'https:') return null;
+  if (url.port) return null;
   if (url.username || url.password) return null;
-  if (!isTikTokUrl(url.toString())) return null;
-  return url.toString();
+  const href = url.toString();
+  if (!isTikTokUrl(href)) return null;
+  if (isTikTokAuthUrl(href) || BLOCKED_NAV_PATH_RE.test(url.pathname || '')) return null;
+  return href;
 }
 
 module.exports = { normalizeTikTokUrl };

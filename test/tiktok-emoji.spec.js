@@ -1,10 +1,16 @@
 'use strict';
 
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { EMOJI, replaceEmojiCodes } = require('../src/main/tiktok-emoji');
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
 
 async function waitForPage(app, prefix) {
   await expect.poll(() => app.windows().some((page) => page.url().startsWith(prefix))).toBe(true);
@@ -95,6 +101,67 @@ test('коды TikTok заменяются в основном окне, бок�
     await expect(chat.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
   } finally {
     if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('оригинальные картинки эмодзи TikTok из кэша каталога с откатом на Unicode при ошибке', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-emoji-img-'));
+  let server;
+  let app;
+  try {
+    server = http.createServer((req, res) => {
+      if (req.url === '/good.png') {
+        res.writeHead(200, { 'content-type': 'image/png' });
+        res.end(PNG);
+        return;
+      }
+      if (req.url === '/bad.png') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const origin = `http://127.0.0.1:${server.address().port}`;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html><meta charset="utf-8"><body>
+        <script>
+          localStorage.setItem('tt_official_emoji_catalog_v1', ${JSON.stringify(
+            JSON.stringify({
+              idToUrl: {
+                smile: `${origin}/good.png`,
+                cry: `${origin}/bad.png`,
+              },
+            }),
+          )});
+        </script>
+        <p id="msg">Привет [smile] [cry] [loveface]</p>
+      </body>`);
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${server.address().port}/`;
+
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: url,
+      },
+    });
+    await app.firstWindow();
+    const site = await waitForPage(app, 'http://127.0.0.1');
+
+    const goodImg = site.locator('#msg img.octo-tt-emoji');
+    await expect(goodImg).toHaveCount(1);
+    await expect(goodImg).toHaveAttribute('src', `${url}good.png`);
+    await expect(goodImg).toHaveAttribute('alt', '🙂');
+    await expect(goodImg).toHaveAttribute('title', '[smile]');
+    // [cry] откатился к Unicode после 404, [loveface] не в каталоге и стал Unicode.
+    await expect(site.locator('#msg')).toContainText('😢 😍');
+  } finally {
+    if (app) await app.close();
+    if (server) await new Promise((resolve) => server.close(resolve));
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });

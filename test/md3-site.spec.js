@@ -2452,6 +2452,133 @@ test('MD3 на странице сообщений: подложки не миг
         commentLikeIcon: null,
       });
 
+    // 9.15. Business Suite: виртуализированные строки с белым ::before при выборе,
+    // чёрный ник в .UserAvatarInfo / .EmojiText, широкий SVG-логотип в <main> и белая кнопка-пилюля.
+    await site.evaluate(() => {
+      document.body.innerHTML = `
+        <style>
+          #vList .vlist-row.is-sel::before {
+            content: '';
+            position: absolute;
+            inset: 0;
+            background: #ffffff;
+          }
+          #vList .vlist-row:hover {
+            background: #ffffff;
+            color: #161823;
+          }
+        </style>
+        <main style="min-height:420px;background:#191624;">
+          <div style="height:48px;display:flex;align-items:center;padding:0 16px;">
+            <svg id="bsWordmarkSvg" width="110" height="28" viewBox="0 0 110 28">
+              <path id="bsWordmarkPath" d="M0 0h80v28H0z" fill="rgb(22, 24, 35)" />
+            </svg>
+          </div>
+          <div style="display:flex;height:320px;">
+            <div id="vList" class="SessionList" style="width:260px;">
+              <div class="vlist-item"><div class="vlist-row" id="vRow1" role="button" style="position:relative;height:58px;"><span id="vRow1Text" style="position:relative;color:#161823;">андрюша</span></div></div>
+              <div class="vlist-item"><div class="vlist-row" id="vRow2" role="button" style="position:relative;height:58px;"><span id="vRow2Text" style="position:relative;color:#161823;">чёрт</span><span class="octo-streak-badge" data-octo-streak="1" data-level="5" style="color:rgb(229, 88, 241);"><svg id="vRow2StreakSvg" class="octo-streak-fire-svg" width="16" height="16" viewBox="0 0 24 24"><path class="octo-streak-flame-mid" fill="rgb(229, 88, 241)" d="M12 2L20 20H4Z"></path></svg><span id="vRow2StreakNum" class="octo-streak-count">487</span></span></div></div>
+              <div class="vlist-item"><div class="vlist-row" id="vRow3" role="button" style="position:relative;height:58px;"><span style="position:relative;">Xidintonka</span></div></div>
+            </div>
+            <div class="ChatDetail" style="flex:1;padding:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div class="UserAvatarInfo" style="display:flex;align-items:center;gap:8px;width:220px;">
+                  <div class="UserAvatar" style="width:36px;height:36px;border-radius:50%;"></div>
+                  <div class="EmojiText" id="bsPeerNick" style="color:rgb(22, 24, 35);">андрюша 🦄</div>
+                </div>
+                <div id="bsContactPill" tabindex="0" class="pill-action" style="background:#ffffff;color:#161823;display:inline-flex;align-items:center;padding:6px 14px;border-radius:999px;cursor:pointer;">Создать контактные данные</div>
+              </div>
+            </div>
+          </div>
+        </main>
+      `;
+    });
+
+    await site.locator('#vRow1').evaluate((el) => {
+      el.classList.add('is-sel');
+    });
+    await site.locator('#vRow1').click();
+    await site.hover('#bsPeerNick');
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const row = document.getElementById('vRow1');
+          const rowText = document.getElementById('vRow1Text');
+          const peerNick = document.getElementById('bsPeerNick');
+          const wordmark = document.getElementById('bsWordmarkPath');
+          const pill = document.getElementById('bsContactPill');
+          return {
+            rowBg: getComputedStyle(row).backgroundColor,
+            rowBeforeBg: getComputedStyle(row, '::before').backgroundColor,
+            rowTextColor: getComputedStyle(rowText).color,
+            peerNickColor: getComputedStyle(peerNick).color,
+            wordmarkFill: getComputedStyle(wordmark).fill,
+            pillAccent: pill.getAttribute('data-octo-md3-accent'),
+            pillBg: getComputedStyle(pill).backgroundColor,
+            pillColor: getComputedStyle(pill).color,
+          };
+        }),
+      )
+      .toEqual({
+        rowBg: 'rgb(86, 78, 112)',
+        rowBeforeBg: 'rgba(0, 0, 0, 0)',
+        rowTextColor: 'rgb(221, 210, 224)',
+        peerNickColor: 'rgb(221, 210, 224)',
+        wordmarkFill: 'rgb(221, 210, 224)',
+        pillAccent: 'tonal',
+        pillBg: 'rgb(86, 78, 112)',
+        pillColor: 'rgb(221, 210, 224)',
+      });
+
+    // Наведение на виртуализованную строку #vRow2 с белым :hover не должно красить её в белый.
+    await site.hover('#vRow2');
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const row2 = document.getElementById('vRow2');
+          const row2Text = document.getElementById('vRow2Text');
+          const streakNum = document.getElementById('vRow2StreakNum');
+          return {
+            surface: row2.getAttribute('data-octo-md3-surface'),
+            bg: getComputedStyle(row2).backgroundColor,
+            textColor: getComputedStyle(row2Text).color,
+            streakColor: getComputedStyle(streakNum).color,
+            streakIconAttr: document
+              .getElementById('vRow2StreakSvg')
+              ?.getAttribute('data-octo-md3-icon'),
+          };
+        }),
+      )
+      .toEqual({
+        surface: 'chat-hover',
+        bg: 'rgb(62, 56, 84)',
+        textColor: 'rgb(221, 210, 224)',
+        streakColor: 'rgb(229, 88, 241)',
+        streakIconAttr: null,
+      });
+
+    // Клик по #vRow2 под :hover и увод курсора: выбранная строка должна сразу стать chat-active, а не белой.
+    await site.locator('#vRow2').evaluate((el) => {
+      document.getElementById('vRow1')?.classList.remove('is-sel');
+      el.classList.add('is-sel');
+    });
+    await site.hover('#bsPeerNick');
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const row2 = document.getElementById('vRow2');
+          return {
+            surface: row2.getAttribute('data-octo-md3-surface'),
+            bg: getComputedStyle(row2).backgroundColor,
+          };
+        }),
+      )
+      .toEqual({
+        surface: 'chat-active',
+        bg: 'rgb(86, 78, 112)',
+      });
+
     // Повторное выполнение MD3-скрипта (как при did-finish-load / schedule)
     // не должно падать с ReferenceError по lastScanAt/state, а переключение AMOLED/light обновляет MODE/AMOLED.
     const { syncScript } = require('../src/main/md3-site');
@@ -2785,7 +2912,7 @@ test('волновой ползунок плеера: перетаскивани
           });
         })();
       </script>
-      </body></html>`);
+    </body></html>`);
   });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const url = `http://127.0.0.1:${server.address().port}/`;
@@ -2926,6 +3053,368 @@ test('волновой ползунок плеера: перетаскивани
         drag: document.getElementById('seekBar').getAttribute('data-octo-md3-seek-drag'),
       })),
     ).toEqual({ canvas: 0, wave: null, drag: null });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('MD3 устойчив к DOM-clobbering форм, битым href и слайдеру громкости в нижней панели', async () => {
+  const md3Site = require('../src/main/md3-site');
+  for (const [dark, amoled, lowSpec] of [
+    [true, false, false],
+    [true, true, false],
+    [false, false, false],
+    [true, false, true],
+  ]) {
+    const code = md3Site.syncScript(dark, amoled, lowSpec);
+    expect(() => new Function(code)).not.toThrow();
+  }
+
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    if (req.url === '/detached') {
+      res.end(`<!DOCTYPE html>
+        <html><body style="margin:0;background:#120a05;color:#fff;">
+          <main style="margin-left:80px;height:100vh;position:relative;">
+            <article style="width:520px;height:520px;background:#1a1009;">
+              <video style="width:100%;height:100%;display:block;"></video>
+            </article>
+            <div id="detachedDock" style="position:fixed;left:80px;right:0;bottom:0;padding:8px 16px;">
+              <div id="zeroSeekBar" data-e2e="video-seek-bar" style="position:relative;width:100%;height:0px;overflow:visible;">
+                <div class="Track" style="width:100%;height:4px;"></div>
+                <div class="Played" style="width:45%;height:4px;"></div>
+                <div class="Thumb" style="width:10px;height:10px;"></div>
+              </div>
+              <div id="detachedBar" class="ObfuscatedDockBar" style="display:flex;align-items:center;gap:12px;height:40px;width:100%;">
+                <span>00:02 / 00:12</span>
+              </div>
+            </div>
+          </main>
+        </body></html>`);
+      return;
+    }
+    res.end(`<!DOCTYPE html>
+      <html><body style="margin:0;background:#120a05;color:#fff;">
+        <div class="DivSideNavContainer" style="position:fixed;left:0;top:0;width:220px;height:600px;">
+          <a href="http://[invalid">Битая ссылка</a>
+          <form action="/search"><input name="id" value="1" /></form>
+        </div>
+        <main id="main-content-homepage_hot" style="margin-left:240px;">
+          <form class="DivClobberForm" action="/comment"><input name="id" value="2" /></form>
+          <div id="videoStage" class="DivBasicPlayerWrapper" style="position:relative;width:540px;height:620px;background:#1a1009;">
+            <video style="width:100%;height:100%;display:block;"></video>
+            <div id="obfuscatedWrap" style="position:absolute;left:0;right:0;bottom:0;padding:8px 12px;">
+              <div id="seekBar" class="DivSeekBar" role="slider" style="position:relative;width:516px;height:14px;">
+                <div class="ProgressBarTrack" style="width:100%;height:4px;"></div>
+                <div class="ProgressFill" style="width:30%;height:4px;"></div>
+                <div class="SeekCircle" style="width:10px;height:10px;"></div>
+              </div>
+              <div id="bottomBar" class="ObfuscatedControlsRow" style="display:flex;align-items:center;gap:12px;height:40px;">
+                <button type="button" id="playBtn" style="width:28px;height:28px;background:transparent;border:0;">
+                  <svg id="playSvg" width="18" height="18" viewBox="0 0 24 24" style="color:rgb(26, 16, 9);fill:rgb(26, 16, 9);">
+                    <path id="playPath" d="M6 5h4v14H6zm8 0h4v14h-4z" fill="rgb(26, 16, 9)" />
+                  </svg>
+                </button>
+                <span id="timeCode">00:00 / 00:06</span>
+                <div class="AutoScrollRow" style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+                  <span>Автоматическая прокрутка</span>
+                  <div id="autoSwitch" role="switch" aria-checked="false" style="width:36px;height:20px;border-radius:999px;background:rgb(85, 85, 85);">
+                    <div style="width:14px;height:14px;border-radius:999px;background:#fff;"></div>
+                  </div>
+                </div>
+                <div id="volumeSlider" role="slider" aria-label="Volume" style="width:68px;height:14px;"></div>
+                <button type="button" id="volBtn" style="width:28px;height:28px;background:transparent;border:0;">
+                  <svg id="volSvg" width="18" height="18" viewBox="0 0 24 24" style="color:rgb(26, 16, 9);fill:rgb(26, 16, 9);">
+                    <path id="volPath" d="M3 9v6h4l5 5V4L7 9H3z" fill="rgb(26, 16, 9)" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </main>
+      </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-resilience-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+    });
+    await app.firstWindow();
+    await waitForWindow(app, (c) => c.url().startsWith('file://'), 'полоса заголовка');
+    const site = await waitForWindow(
+      app,
+      (c) => c.url().startsWith(url),
+      'страница с формой и плеером',
+    );
+
+    await expect(site.locator('#seekBar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#seekBar')).toHaveAttribute('data-octo-md3-seek-wave', '1');
+    await expect(site.locator('#seekBar .octo-md3-seek-canvas')).toBeVisible();
+    await expect(site.locator('#bottomBar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-controls',
+    );
+    await expect(site.locator('#volumeSlider')).not.toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#autoSwitch')).toHaveAttribute('data-octo-md3-accent', 'switch-off');
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          playIcon: Boolean(
+            document.getElementById('playSvg').getAttribute('data-octo-md3-icon') ||
+            document.getElementById('playPath').getAttribute('data-octo-md3-icon'),
+          ),
+          volIcon: Boolean(
+            document.getElementById('volSvg').getAttribute('data-octo-md3-icon') ||
+            document.getElementById('volPath').getAttribute('data-octo-md3-icon'),
+          ),
+        })),
+      )
+      .toEqual({ playIcon: true, volIcon: true });
+
+    await site.goto(`${url}detached`);
+    await expect(site.locator('#zeroSeekBar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#zeroSeekBar')).toHaveAttribute('data-octo-md3-seek-wave', '1');
+    await expect(site.locator('#zeroSeekBar .octo-md3-seek-canvas')).toBeVisible();
+    await expect(site.locator('#detachedBar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-controls',
+    );
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('MD3 текстуры: вложенные свитчи с обёрткой трека и вертикальный ползунок громкости', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+      <html>
+        <head>
+          <style>
+            #cinemaRangeVol::-webkit-slider-runnable-track {
+              height: 4px;
+              border-radius: 4px;
+              background: linear-gradient(to right, #8c84a9 100%, rgba(255, 255, 255, 0.2) 100%);
+            }
+            #cinemaRangeVol::-webkit-slider-thumb {
+              -webkit-appearance: none;
+              box-sizing: border-box;
+              width: 16px;
+              height: 20px;
+              margin-top: -8px;
+              border-radius: 8px;
+              border: 0.5px solid rgba(255, 255, 255, 0.2);
+              background-color: var(--ui-shape-text-1-on-primary);
+            }
+          </style>
+        </head>
+        <body style="margin:0;background:#120a05;color:#fff;">
+        <main style="padding:24px;">
+          <div class="DivBasicPlayerWrapper" style="position:relative;width:540px;height:620px;background:#1a1009;">
+            <video style="width:100%;height:100%;display:block;"></video>
+            <div style="position:absolute;left:0;right:0;bottom:0;padding:8px 12px;">
+              <div id="bottomRow" class="DivPlayerControls" style="position:relative;display:flex;align-items:center;gap:12px;height:40px;">
+                <span>00:00 / 00:06</span>
+                <div class="AutoScrollRow" style="margin-left:auto;display:flex;align-items:center;gap:8px;">
+                  <span>Автоматическая прокрутка</span>
+                  <div id="nestedSwitch" role="switch" aria-checked="false" style="position:relative;width:40px;height:22px;border-radius:9999px;background:rgb(85,85,85);">
+                    <input id="nestedSwitchInput" type="checkbox" style="position:absolute;inset:0;opacity:0;" />
+                    <div id="nestedSwitchTrack" style="position:relative;width:100%;height:100%;border-radius:9999px;">
+                      <div id="nestedSwitchThumb" style="position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:9999px;background:#fff;"></div>
+                    </div>
+                  </div>
+                </div>
+                <div id="tuxVolSlider" role="slider" aria-orientation="vertical" aria-label="Громкость" style="position:relative;width:28px;height:110px;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+                  <div id="tuxVolTrack" style="width:4px;height:90px;background:rgba(255,255,255,0.2);"></div>
+                  <div id="tuxVolThumb" style="width:14px;height:14px;border-radius:9999px;background:var(--ui-shape-text-1-on-primary);"></div>
+                </div>
+                <div id="obfVolPopup" style="position:absolute;right:12px;bottom:48px;width:28px;height:112px;background:rgb(40,40,40);">
+                  <div id="obfVolBar" style="width:4px;height:84px;margin:14px auto;"></div>
+                  <div id="obfVolKnob" style="width:14px;height:14px;background:var(--tux-v2-color-ui-shape-text-1-on-primary);"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div id="anchoringChrome" data-e2e="anchoring-playback-chrome" style="position:relative;margin-top:24px;width:540px;">
+            <div id="anchoringSeekbar" data-e2e="anchoring-progress-bar" class="7937d88b--DivProgressBar" style="position:relative;width:100%;height:12px;">
+              <div style="width:50%;height:4px;"></div>
+            </div>
+            <div id="anchoringToolbar" role="toolbar" style="position:relative;display:flex;align-items:center;justify-content:space-between;height:52px;">
+              <span>00:02 / 00:10</span>
+              <div data-e2e="cinema-playback-control-volume" style="position:relative;display:flex;align-items:center;height:36px;">
+                <button type="button" aria-label="Громкость" style="width:36px;height:36px;"></button>
+                <div id="cinemaPanelVol" role="group" data-e2e="cinema-playback-panel-volume" style="position:absolute;left:50%;bottom:calc(100% + 10px);z-index:2;width:44px;height:168px;display:flex;justify-content:center;align-items:center;background:var(--ui-sheet-flat-3);">
+                  <div style="position:relative;width:28px;height:136px;display:flex;align-items:center;justify-content:center;">
+                    <input id="cinemaRangeVol" type="range" min="0" max="1" step="0.01" value="1" aria-label="Громкость" style="width:136px;height:20px;transform:rotate(-90deg);background:transparent;-webkit-appearance:none;" />
+                    <span aria-hidden="true" style="position:absolute;top:50%;width:6px;height:2px;"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+        </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-textures-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+    });
+    await app.firstWindow();
+    await waitForWindow(app, (c) => c.url().startsWith('file://'), 'полоса заголовка');
+    const site = await waitForWindow(
+      app,
+      (c) => c.url().startsWith(url),
+      'страница с вложенным свитчем и громкостью',
+    );
+
+    await expect(site.locator('#nestedSwitch')).toHaveAttribute(
+      'data-octo-md3-accent',
+      'switch-off',
+    );
+    await expect(site.locator('#nestedSwitchTrack')).toHaveAttribute(
+      'data-octo-md3-accent',
+      'switch-track',
+    );
+    await expect(site.locator('#nestedSwitchThumb')).toHaveAttribute(
+      'data-octo-md3-accent',
+      'switch-thumb',
+    );
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          pillBg: getComputedStyle(document.getElementById('nestedSwitch')).backgroundColor,
+          trackBg: getComputedStyle(document.getElementById('nestedSwitchTrack')).backgroundColor,
+          inputOpacity: getComputedStyle(document.getElementById('nestedSwitchInput')).opacity,
+          thumbBg: getComputedStyle(document.getElementById('nestedSwitchThumb')).backgroundColor,
+        })),
+      )
+      .toEqual({
+        pillBg: 'rgb(76, 69, 102)', // #4c4566 — surface-container-highest
+        trackBg: 'rgba(0, 0, 0, 0)', // внутренняя обёртка не залита плоским outline
+        inputOpacity: '0', // скрытый checkbox остаётся невидимым
+        thumbBg: 'rgb(140, 132, 169)', // #8c84a9 — outline
+      });
+
+    await site.evaluate(() => {
+      document.getElementById('nestedSwitch').setAttribute('aria-checked', 'true');
+    });
+
+    await expect(site.locator('#nestedSwitch')).toHaveAttribute('data-octo-md3-accent', 'switch');
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          pillBg: getComputedStyle(document.getElementById('nestedSwitch')).backgroundColor,
+          trackBg: getComputedStyle(document.getElementById('nestedSwitchTrack')).backgroundColor,
+          thumbBg: getComputedStyle(document.getElementById('nestedSwitchThumb')).backgroundColor,
+        })),
+      )
+      .toEqual({
+        pillBg: 'rgb(140, 132, 169)', // #8c84a9 — primary
+        trackBg: 'rgba(0, 0, 0, 0)',
+        thumbBg: 'rgb(23, 20, 34)', // #171422 — on-primary
+      });
+
+    await expect(site.locator('#tuxVolSlider')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-volume-slider',
+    );
+    await expect(site.locator('#tuxVolSlider')).not.toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#tuxVolThumb')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-volume-thumb',
+    );
+    await expect(site.locator('#obfVolPopup')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-volume-slider',
+    );
+    await expect(site.locator('#obfVolKnob')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-volume-thumb',
+    );
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          tuxThumbBg: getComputedStyle(document.getElementById('tuxVolThumb')).backgroundColor,
+          obfKnobBg: getComputedStyle(document.getElementById('obfVolKnob')).backgroundColor,
+          cinemaPanelZ: getComputedStyle(document.getElementById('cinemaPanelVol')).zIndex,
+          cinemaVar: getComputedStyle(document.getElementById('cinemaPanelVol'))
+            .getPropertyValue('--ui-shape-text-1-on-primary')
+            .trim(),
+        })),
+      )
+      .toEqual({
+        tuxThumbBg: 'rgb(140, 132, 169)', // #8c84a9 — primary, а не тёмный on-primary
+        obfKnobBg: 'rgb(140, 132, 169)',
+        cinemaPanelZ: '20',
+        cinemaVar: '#8c84a9',
+      });
+
+    // Реальные пиксели ручки rotate(-90deg) <input type="range"> в верхней точке (value=1) — светлый primary #8c84a9, а не тёмный #171422.
+    const panelShot = await site.locator('#cinemaPanelVol').screenshot();
+    const thumbColors = await app.evaluate(({ nativeImage }, b64) => {
+      const img = nativeImage.createFromBuffer(Buffer.from(b64, 'base64'));
+      const { width, height } = img.getSize();
+      const buf = img.toBitmap();
+      let hasPrimary = false;
+      let hasDarkOnPrimary = false;
+      for (let y = 14; y < Math.min(height, 36); y += 1) {
+        for (let x = 14; x < Math.min(width, 30); x += 1) {
+          const i = (y * width + x) * 4;
+          const b = buf[i];
+          const g = buf[i + 1];
+          const r = buf[i + 2];
+          if (Math.abs(r - 140) <= 6 && Math.abs(g - 132) <= 6 && Math.abs(b - 169) <= 6) {
+            hasPrimary = true;
+          }
+          if (Math.abs(r - 23) <= 6 && Math.abs(g - 20) <= 6 && Math.abs(b - 34) <= 6) {
+            hasDarkOnPrimary = true;
+          }
+        }
+      }
+      return { hasPrimary, hasDarkOnPrimary };
+    }, panelShot.toString('base64'));
+    expect(thumbColors).toEqual({ hasPrimary: true, hasDarkOnPrimary: false });
+    await expect(site.locator('#cinemaPanelVol')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-volume-slider',
+    );
+    await expect(site.locator('#cinemaPanelVol')).not.toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#anchoringSeekbar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
   } finally {
     if (app) await app.close();
     await new Promise((resolve) => server.close(resolve));

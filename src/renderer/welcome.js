@@ -23,6 +23,9 @@
     found: $('welcomeFound'),
     dpi: $('welcomeDpiToggle'),
     dpiNote: $('welcomeDpiNote'),
+    dnsPreset: $('welcomeDnsPreset'),
+    dnsCustomBox: $('welcomeDnsCustomBox'),
+    dnsCustomInput: $('welcomeDnsCustomInput'),
     skip: $('welcomeSkip'),
     continue: $('welcomeContinue'),
   };
@@ -32,10 +35,12 @@
   let state = {};
   let proxyEnabled = false;
   let dpiEnabled = false;
+  let dnsPreset = 'off';
   let wasOpen = false;
   let lastFocused = null;
   let languagesSignature = '';
   let foundSignature = '';
+  let dnsPresetsSignature = '';
 
   function visibleFocusables() {
     return [...el.root.querySelectorAll('button, input, select, textarea, [tabindex]')].filter(
@@ -66,6 +71,30 @@
       }),
     );
     el.language.value = selected;
+  }
+
+  function fillDnsPresets() {
+    if (!el.dnsPreset) return;
+    const presets = Array.isArray(state.dnsPresets) ? state.dnsPresets : [];
+    const signature = presets.map((item) => `${item.id}:${item.label}`).join('|');
+    if (signature && signature !== dnsPresetsSignature) {
+      dnsPresetsSignature = signature;
+      el.dnsPreset.replaceChildren(
+        ...presets.map((item) => {
+          const option = document.createElement('option');
+          option.value = item.id;
+          option.textContent = item.label;
+          if (item.id !== 'off' && item.id !== 'malw' && item.id !== 'custom') {
+            option.dataset.i18nSkip = '1';
+          }
+          option.selected = item.id === dnsPreset;
+          return option;
+        }),
+      );
+    }
+    if (el.dnsPreset.value !== dnsPreset) {
+      el.dnsPreset.value = dnsPreset;
+    }
   }
 
   function foundLabel(item) {
@@ -154,16 +183,20 @@
       wasOpen = true;
       proxyEnabled = Boolean(state.region && state.region.proxy);
       dpiEnabled = Boolean(state.dpi && state.dpi.enabled);
+      dnsPreset = (state.dpi && state.dpi.dnsPreset) || (state.dpi?.malwDns ? 'malw' : 'off');
       el.proxy.value = (state.region && state.region.proxy) || '';
+      if (el.dnsCustomInput) el.dnsCustomInput.value = (state.dpi && state.dpi.dnsCustomUrl) || '';
       if (window.octoFocusSelect) window.octoFocusSelect(el.language);
       else el.language.focus();
     }
 
     fillLanguages();
+    fillDnsPresets();
     el.toggle.setAttribute('aria-checked', String(proxyEnabled));
     el.fields.hidden = !proxyEnabled;
     el.dpi.setAttribute('aria-checked', String(dpiEnabled));
     el.dpiNote.hidden = !dpiEnabled;
+    if (el.dnsCustomBox) el.dnsCustomBox.hidden = proxyEnabled || dnsPreset !== 'custom';
 
     if (proxyEnabled) {
       renderScan(state.proxyScan || { state: 'idle', items: [] });
@@ -174,8 +207,11 @@
 
   el.toggle.addEventListener('click', () => {
     proxyEnabled = !proxyEnabled;
-    // Прокси и обход DPI — альтернативы, одновременно не нужны.
-    if (proxyEnabled) dpiEnabled = false;
+    // Прокси и локальный туннель (обход DPI / DoH) — альтернативы, одновременно не нужны.
+    if (proxyEnabled) {
+      dpiEnabled = false;
+      dnsPreset = 'off';
+    }
     render();
     if (proxyEnabled) el.proxy.focus();
   });
@@ -184,6 +220,20 @@
     dpiEnabled = !dpiEnabled;
     if (dpiEnabled) proxyEnabled = false;
     render();
+  });
+
+  el.dnsPreset?.addEventListener('change', () => {
+    dnsPreset = el.dnsPreset.value || 'off';
+    if (dnsPreset !== 'off') proxyEnabled = false;
+    api.log?.('info', 'welcome', 'dnsPreset selected', { dnsPreset });
+    render();
+    if (dnsPreset === 'custom') el.dnsCustomInput?.focus();
+  });
+
+  el.dnsCustomInput?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    el.continue.click();
   });
 
   el.discover.addEventListener('click', () => api.cmd('welcomeDiscover'));
@@ -205,6 +255,8 @@
       language: el.language.value,
       proxyEnabled,
       dpiEnabled,
+      dnsPreset,
+      dnsCustomUrl: el.dnsCustomInput ? el.dnsCustomInput.value.trim() : '',
       proxy: el.proxy.value.trim(),
     });
   });

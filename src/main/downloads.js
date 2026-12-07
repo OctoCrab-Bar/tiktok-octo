@@ -257,12 +257,15 @@ function handle(item, source) {
   const original = item.getFilename();
   items.set(id, item);
 
+  const wc = source && !source.isDestroyed() ? source : ctx.view?.webContents;
+  const sourceUrl = process.env.OCTO_LIBRARY_URL || (wc && !wc.isDestroyed() ? wc.getURL() : '');
   const entry = {
     id,
     name: original,
     percent: 0,
     state: 'progressing',
     path: '',
+    sourceUrl,
     totalBytes: item.getTotalBytes(),
     receivedBytes: 0,
   };
@@ -323,11 +326,19 @@ function handle(item, source) {
       receivedBytes: item.getReceivedBytes(),
       totalBytes: item.getTotalBytes(),
     });
+    const savedPath = item.getSavePath() || '';
     patch(id, {
       state: finalState,
-      path: item.getSavePath() || '',
+      path: savedPath,
       ...(finalState === 'completed' ? { percent: 100 } : {}),
     });
+    if (finalState === 'completed' && savedPath) {
+      try {
+        require('./library').attachLocalFile(entry.sourceUrl || entry.url, savedPath);
+      } catch {
+        /* library ещё не загружен */
+      }
+    }
     items.delete(id);
     if (finalState !== 'completed' && entry.targetPath && !fs.existsSync(entry.targetPath)) {
       usedPaths.delete(entry.targetPath);
@@ -351,6 +362,7 @@ function registerManaged(initial = {}, controller = null) {
     percent: Number(initial.percent) || 0,
     state: initial.state || 'progressing',
     path: initial.path || '',
+    sourceUrl: initial.sourceUrl || '',
     totalBytes: Number(initial.totalBytes) || 0,
     receivedBytes: Number(initial.receivedBytes) || 0,
     url: initial.url || '',
@@ -377,14 +389,23 @@ function registerManaged(initial = {}, controller = null) {
     },
     finish(finalState, changes = {}, { silent = false } = {}) {
       managedControllers.delete(id);
+      const prevPath = entry.path;
       const next = {
         ...changes,
         state: finalState,
         ...(finalState === 'completed' ? { percent: 100 } : {}),
       };
       patch(id, next);
-      if (finalState !== 'completed' && entry.path && !fs.existsSync(entry.path)) {
-        usedPaths.delete(entry.path);
+      if (finalState === 'completed' && entry.path) {
+        try {
+          require('./library').attachLocalFile(entry.sourceUrl || entry.url, entry.path);
+        } catch {
+          /* library ещё не загружен */
+        }
+      }
+      const releasePath = entry.path || prevPath;
+      if (finalState !== 'completed' && releasePath && !fs.existsSync(releasePath)) {
+        usedPaths.delete(releasePath);
       }
       if (!silent) {
         if (finalState === 'completed') toast('Загрузка завершена');

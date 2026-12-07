@@ -35,11 +35,24 @@
     if (!rec) return;
     const { wrap, trigger, valueEl } = rec;
     const opt = selectedOptionOf(select);
-    valueEl.dataset.i18nSkip = '1';
-    valueEl.textContent = opt ? opt.textContent.trim() : '';
+    const nextText = opt ? opt.textContent.trim() : '';
+    if (rec.lastValueText !== nextText) {
+      rec.lastValueText = nextText;
+      valueEl.dataset.i18nSkip = '1';
+      valueEl.textContent = nextText;
+    }
     trigger.disabled = Boolean(select.disabled);
-    const a11yName = deriveAccessibleName(select);
-    if (a11yName) {
+    const sourceName =
+      rec.sourceA11yName !== undefined
+        ? rec.sourceA11yName
+        : (rec.sourceA11yName = deriveSourceAccessibleName(select));
+    const a11yName = sourceName
+      ? window.octoI18n
+        ? window.octoI18n.translate(sourceName)
+        : sourceName
+      : '';
+    if (a11yName && a11yName !== rec.lastA11yName) {
+      rec.lastA11yName = a11yName;
       trigger.setAttribute('data-octo-custom-tooltip', '1');
       trigger.setAttribute('aria-label', a11yName);
     }
@@ -64,8 +77,16 @@
           return valDesc.get.call(this);
         },
         set(next) {
+          const prev = valDesc.get.call(this);
           valDesc.set.call(this, next);
-          syncRecord(this);
+          const after = valDesc.get.call(this);
+          const rec = RECORDS.get(this);
+          if (
+            after !== prev ||
+            (rec && (selectedOptionOf(this)?.textContent.trim() || '') !== rec.lastValueText)
+          ) {
+            syncRecord(this);
+          }
         },
       });
     }
@@ -77,8 +98,16 @@
           return idxDesc.get.call(this);
         },
         set(next) {
+          const prev = idxDesc.get.call(this);
           idxDesc.set.call(this, next);
-          syncRecord(this);
+          const after = idxDesc.get.call(this);
+          const rec = RECORDS.get(this);
+          if (
+            after !== prev ||
+            (rec && (selectedOptionOf(this)?.textContent.trim() || '') !== rec.lastValueText)
+          ) {
+            syncRecord(this);
+          }
         },
       });
     }
@@ -390,6 +419,7 @@
     select.addEventListener('input', () => syncRecord(select));
 
     const optObserver = new MutationObserver(() => syncRecord(select));
+    rec.optObserver = optObserver;
     optObserver.observe(select, {
       childList: true,
       subtree: true,
@@ -468,19 +498,41 @@
 
   window.addEventListener('resize', () => closeMenu(false));
 
+  function pruneDisconnectedSelects() {
+    if (activeRecord && !activeRecord.select.isConnected) {
+      closeMenu(false);
+    }
+    for (const s of ALL_SELECTS) {
+      if (!s.isConnected) {
+        const rec = RECORDS.get(s);
+        if (rec?.optObserver) {
+          try {
+            rec.optObserver.disconnect();
+          } catch {
+            /* ignore */
+          }
+        }
+        ALL_SELECTS.delete(s);
+      }
+    }
+  }
+
   function startObserver() {
     if (!document.body) return;
     const domObserver = new MutationObserver((mutations) => {
+      let removedAny = false;
       for (const m of mutations) {
+        if (m.removedNodes && m.removedNodes.length > 0) removedAny = true;
         for (const node of m.addedNodes) {
           if (node.nodeType !== 1) continue;
           if (node.matches && node.matches('select.panel-select, .setting-control select')) {
             enhanceSelect(node);
-          } else if (node.querySelectorAll) {
+          } else if (node.firstElementChild && node.querySelectorAll) {
             scanSelects(node);
           }
         }
       }
+      if (removedAny) pruneDisconnectedSelects();
     });
     domObserver.observe(document.body, { childList: true, subtree: true });
     scanSelects(document);
@@ -495,8 +547,14 @@
   (window.octo || window.octoPlugins)?.onI18n?.(() => {
     setTimeout(() => {
       for (const s of ALL_SELECTS) {
-        if (s.isConnected) syncRecord(s);
-        else ALL_SELECTS.delete(s);
+        if (s.isConnected) {
+          const rec = RECORDS.get(s);
+          if (rec) {
+            rec.sourceA11yName = undefined;
+            rec.lastA11yName = '';
+          }
+          syncRecord(s);
+        } else ALL_SELECTS.delete(s);
       }
     }, 0);
   });

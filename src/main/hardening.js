@@ -41,9 +41,16 @@ function forwardToMainView(url) {
 }
 
 function isManagedContents(wc) {
+  let tabManaged = false;
+  try {
+    tabManaged = require('./tabs').isTabContents(wc);
+  } catch {
+    tabManaged = false;
+  }
   return (
     wc === ctx.view?.webContents ||
     wc === ctx.chatView?.webContents ||
+    tabManaged ||
     docsWindow.isDocsContents(wc)
   );
 }
@@ -64,6 +71,12 @@ function installWebContentsGuards() {
     // Встраиваемые <webview> не нужны: сайт живёт в WebContentsView.
     wc.on('will-attach-webview', (event) => {
       logger.warn('hardening', 'blocked webview attach');
+      event.preventDefault();
+    });
+
+    // Плагины и служебные окна не должны блокировать закрытие через beforeunload.
+    wc.on('will-prevent-unload', (event) => {
+      if (isManagedContents(wc) || oauthPopups.has(wc) || documentPipContents.has(wc)) return;
       event.preventDefault();
     });
 

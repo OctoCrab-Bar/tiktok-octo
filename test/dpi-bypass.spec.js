@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const http2 = require('node:http2');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
@@ -531,5 +532,203 @@ test('обход DPI блокирует нестандартные локаль�
     if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
     if (prevDoh !== undefined) process.env.OCTO_DOH_URL = prevDoh;
     else delete process.env.OCTO_DOH_URL;
+  }
+});
+
+function buildMockDnsResponse(queryBuf, ipBytes, rcode = 0) {
+  const header = Buffer.alloc(12);
+  queryBuf.copy(header, 0, 0, 2);
+  header.writeUInt16BE(0x8180 | (rcode & 0x0f), 2);
+  header.writeUInt16BE(1, 4);
+  header.writeUInt16BE(ipBytes ? 1 : 0, 6);
+
+  const question = queryBuf.subarray(12);
+  if (!ipBytes) return Buffer.concat([header, question]);
+
+  const answer = Buffer.from([
+    0xc0,
+    0x0c,
+    0x00,
+    0x01,
+    0x00,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
+    0x3c,
+    0x00,
+    0x04,
+    ...ipBytes,
+  ]);
+  return Buffer.concat([header, question, answer]);
+}
+
+function readDnsQname(queryBuf) {
+  const labels = [];
+  let offset = 12;
+  while (offset < queryBuf.length && queryBuf[offset] !== 0) {
+    const len = queryBuf[offset];
+    labels.push(queryBuf.subarray(offset + 1, offset + 1 + len).toString('ascii'));
+    offset += 1 + len;
+  }
+  return labels.join('.');
+}
+
+test('RFC 8484 DoH (dns.malw.link) резолвит домены TikTok, отбрасывает 0.0.0.0 и не трогает сторонние домены', async () => {
+  const dpi = require('../src/main/dpi-bypass');
+  const { buildDnsQuery, parseDnsARecord, parseDohUrl, resolveTargetHost, setDnsConfig } = dpi;
+
+  const sampleQuery = buildDnsQuery('www.tiktok.com');
+  expect(sampleQuery).toBeInstanceOf(Buffer);
+  expect(readDnsQname(sampleQuery)).toBe('www.tiktok.com');
+
+  const validResp = buildMockDnsResponse(sampleQuery, [48, 102, 233, 174]);
+  expect(parseDnsARecord(validResp)?.ip).toBe('48.102.233.174');
+
+  const zeroResp = buildMockDnsResponse(sampleQuery, [0, 0, 0, 0]);
+  expect(parseDnsARecord(zeroResp)).toBeNull();
+
+  const errResp = buildMockDnsResponse(sampleQuery, [48, 102, 233, 174], 3);
+  expect(parseDnsARecord(errResp)).toBeNull();
+
+  expect(parseDohUrl('https://dns.example.com/dns-query')).toEqual({
+    ok: true,
+    url: 'https://dns.example.com/dns-query',
+  });
+  expect(parseDohUrl('ftp://dns.example.com/dns-query').ok).toBe(false);
+  expect(parseDohUrl('https://user:pass@dns.example.com/dns-query').ok).toBe(false);
+
+  const seenDomains = [];
+  const h2Server = http2.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const qname = readDnsQname(body);
+      seenDomains.push(qname);
+      const ip = qname === 'www.tiktok.com' ? [48, 102, 233, 174] : [0, 0, 0, 0];
+      const payload = buildMockDnsResponse(body, ip);
+      res.writeHead(200, { 'content-type': 'application/dns-message' });
+      res.end(payload);
+    });
+  });
+
+  await new Promise((resolve) => h2Server.listen(0, '127.0.0.1', resolve));
+  const h2Port = h2Server.address().port;
+  const prevE2e = process.env.OCTO_E2E;
+  const prevMalwUrl = process.env.OCTO_MALW_DOH_URL;
+  process.env.OCTO_E2E = '1';
+  process.env.OCTO_MALW_DOH_URL = `http://127.0.0.1:${h2Port}/dns-query`;
+
+  try {
+    setDnsConfig({ preset: 'malw', customUrl: '' });
+    expect(await resolveTargetHost('www.tiktok.com')).toBe('48.102.233.174');
+    // 0.0.0.0 игнорируется: в E2E без OCTO_DOH_URL идёт откат на исходное имя.
+    expect(await resolveTargetHost('ads.tiktok.com')).toBe('ads.tiktok.com');
+    // Сторонние домены в dns.malw.link не уходят.
+    expect(await resolveTargetHost('accounts.google.com')).toBe('accounts.google.com');
+    expect(seenDomains).toEqual(['www.tiktok.com', 'ads.tiktok.com']);
+  } finally {
+    setDnsConfig({ preset: 'off', customUrl: '' });
+    h2Server.closeAllConnections?.();
+    await new Promise((resolve) => h2Server.close(resolve));
+    if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
+    else delete process.env.OCTO_E2E;
+    if (prevMalwUrl !== undefined) process.env.OCTO_MALW_DOH_URL = prevMalwUrl;
+    else delete process.env.OCTO_MALW_DOH_URL;
+  }
+});
+
+test('экспериментальный выбор DNS (DoH) переключается, принимает свой URL и восстанавливается при старте', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-malw-dns-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForFileWindow(app);
+    expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
+
+    await page.click('#btnPanel');
+    await page.click('[data-cat-head="experimental"]');
+    await expect(page.locator('#dnsPresetSelect')).toHaveValue('off');
+    await expect(page.locator('#dnsCustomBox')).toBeHidden();
+
+    // Выбор dns.malw.link поднимает локальный туннель, не трогая флаг dpiBypass.
+    await page.selectOption('#dnsPresetSelect', 'malw');
+    await expect.poll(() => readState(userData).dnsPreset).toBe('malw');
+    expect(readState(userData).malwDns).toBe(true);
+    expect(readState(userData).dpiBypass).toBe(false);
+
+    await expect
+      .poll(() =>
+        app.evaluate(({ session }) =>
+          session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+        ),
+      )
+      .toMatch(/PROXY 127\.0\.0\.1:\d+/);
+
+    // Переключение на другой DNS (Comss.one) обновляет состояние без перезапуска.
+    await page.selectOption('#dnsPresetSelect', 'comss');
+    await expect.poll(() => readState(userData).dnsPreset).toBe('comss');
+    expect(readState(userData).malwDns).toBe(false);
+
+    // Выбор «Свой DoH…» открывает поле, отбрасывает кривой URL и сохраняет валидный HTTPS.
+    await page.selectOption('#dnsPresetSelect', 'custom');
+    await expect(page.locator('#dnsCustomBox')).toBeVisible();
+    await page.fill('#dnsCustomInput', 'ftp://invalid.example');
+    await page.click('[data-cmd="dnsCustomApply"]');
+    expect(readState(userData).dnsCustomUrl || '').toBe('');
+
+    await page.fill('#dnsCustomInput', 'https://dns.example.test/dns-query');
+    await page.click('[data-cmd="dnsCustomApply"]');
+    await expect
+      .poll(() => readState(userData).dnsCustomUrl)
+      .toBe('https://dns.example.test/dns-query');
+    expect(readState(userData).dnsPreset).toBe('custom');
+
+    // Свой прокси вытесняет экспериментальный DoH.
+    await page.evaluate(() => window.octo.cmd('regionProxyApply', 'socks5://127.0.0.1:1080'));
+    await expect.poll(() => readState(userData).dnsPreset).toBe('off');
+    await expect(page.locator('#dnsPresetSelect')).toHaveValue('off');
+
+    // Повторное включение пресета убирает прокси и сохраняется после перезапуска.
+    await page.selectOption('#dnsPresetSelect', 'quad9');
+    await expect.poll(() => readState(userData).dnsPreset).toBe('quad9');
+    expect(readState(userData).region?.proxy).toBe('');
+
+    await app.close();
+    app = null;
+
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+    await app.firstWindow();
+    await expect
+      .poll(() =>
+        app.evaluate(({ session }) =>
+          session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+        ),
+      )
+      .toMatch(/PROXY 127\.0\.0\.1:\d+/);
+    expect(readState(userData).dnsPreset).toBe('quad9');
+  } finally {
+    await app?.close();
+    fs.rmSync(userData, { recursive: true, force: true });
   }
 });

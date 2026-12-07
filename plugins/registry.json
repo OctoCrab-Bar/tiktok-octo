@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-06T08:21:37.878Z",
+  "updatedAt": "2026-12-06T19:42:50.564Z",
   "plugins": [
     {
       "id": "app.octo.new-year",
@@ -13,11 +13,7 @@
       "homepage": "",
       "source": "",
       "license": "GPL-3.0-only",
-      "categories": [
-        "cosmetics",
-        "appearance",
-        "seasonal"
-      ],
+      "categories": ["cosmetics", "appearance", "seasonal"],
       "releases": [
         {
           "version": "1.0.0",
@@ -27,10 +23,7 @@
           "size": 473484,
           "publishedAt": "2026-12-03T14:34:43.542Z",
           "changelog": "Первый выпуск: физический снегопад (гравитация, ветер, турбулентность, вращение, реакция на курсор), 6 текстур снежинок, настройки прозрачности и разброса, выбор зон и экранов (сайт, боковой чат, оболочка и Настройки), гирлянда и 4 зимние палитры.",
-          "permissions": [
-            "page:css",
-            "ui:atmosphere"
-          ],
+          "permissions": ["page:css", "ui:atmosphere"],
           "networkHosts": []
         }
       ],
@@ -57,10 +50,7 @@
           "size": 349885,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "Версия 1.0.0: добавлены ссылки на публичный GitHub-репозиторий в source и homepage. Функциональность фильтра, авторство и лицензия MIT сохранены.",
-          "permissions": [
-            "page:script",
-            "ui:window"
-          ],
+          "permissions": ["page:script", "ui:window"],
           "networkHosts": []
         }
       ],
@@ -87,15 +77,121 @@
           "size": 422163,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "Стабилизирована открытая панель комментариев: новые блоки оформляются сразу, фоновый переход диалога больше не перекрывает Ambient Light.",
+          "permissions": ["page:script", "page:css", "ui:window"],
+          "networkHosts": []
+        }
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.ambient-light.png"
+    },
+    {
+      "id": "app.octo.discord-rpc",
+      "name": "Discord Rich Presence",
+      "author": {
+        "name": "Churros",
+        "url": "https://github.com/octomood"
+      },
+      "description": "Локальный статус в Discord: «Смотрит TikTok» с переключателем приватности (скрывать или показывать автора и название), автоматические статусы по разделам и плееру, таймкод, счётчик видео и набор готовых и своих статусов.",
+      "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/discord-rpc",
+      "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/discord-rpc",
+      "license": "GPL-3.0-only",
+      "categories": ["social", "status", "discord"],
+      "releases": [
+        {
+          "version": "1.0.0",
+          "minAppVersion": "2.5.1",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.discord-rpc-1.0.0.octoplugin",
+          "sha256": "a2ddd9d3c852c64ff3eb7304f6d2b0a8bcada3dd321fd9852c04a713dd8d7122",
+          "size": 32903,
+          "publishedAt": "2026-12-06T11:43:44.427Z",
+          "changelog": "Первый выпуск: локальный Discord Rich Presence через IPC, переключатель приватности (скрывать/показывать автора и название), 3 уровня приватности, авто-статусы по разделам и плееру, 10 готовых пресетов и свой шаблон, таймкод ролика, счётчик видео за сессию и центр статусов в стиле MD3.",
+          "permissions": ["presence:discord", "page:script", "playback", "ui:window"],
+          "networkHosts": []
+        }
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.discord-rpc.png"
+    },
+    {
+      "id": "app.pashahatsune.shazam-plugin",
+      "name": "shazam-plugin",
+      "author": {
+        "name": "PashaHatsune",
+        "url": "https://t.me/PashaHatsune"
+      },
+      "description": "Распознавание музыки в любом источнике звука TikTok: видео, эфир, картинки со звуком.",
+      "homepage": "https://github.com/PashaHatsune/octo-plugins/tree/main/shazam-plugin",
+      "source": "https://github.com/PashaHatsune/octo-plugins.git",
+      "license": "AGPL-3.0-only",
+      "categories": ["music", "recognition"],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "minAppVersion": "2.5.0",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.pashahatsune.shazam-plugin-0.1.0.octoplugin",
+          "sha256": "8a8cdf122b2143dfcf3662c986f0fd9fc67ac39d35baa5c3e79d7f09ef806ed8",
+          "size": 96949,
+          "publishedAt": "2026-12-06T19:42:50.564Z",
+          "changelog": "-",
           "permissions": [
             "page:script",
-            "page:css",
+            "page:network",
+            "page:session",
+            "network",
+            "downloads",
+            "clipboard",
+            "overlay",
+            "shortcuts",
+            "navigation",
+            "links",
+            "ui:window"
+          ],
+          "networkHosts": [
+            "amp.shazam.com",
+            "*.shazam.com",
+            "*.mzstatic.com",
+            "*.tiktokcdn.com",
+            "*.tiktokcdn-us.com",
+            "*.tiktokcdn-eu.com",
+            "*.tiktokcdn-va.com",
+            "*.ibytedtos.com"
+          ]
+        }
+      ],
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.pashahatsune.shazam-plugin.png"
+    },
+    {
+      "id": "app.pashahatsune.tiktok-dl-plugin",
+      "name": "tiktok-dl-plugin",
+      "author": {
+        "name": "PashaHatsune",
+        "url": "https://t.me/PashaHatsune"
+      },
+      "description": "Скачает видео без водяного знака.",
+      "homepage": "",
+      "source": "https://github.com/PashaHatsune/octo-plugins/tree/main/tiktok-dl-plugin",
+      "license": "MIT",
+      "categories": ["downloads", "personal"],
+      "releases": [
+        {
+          "version": "0.1.0",
+          "minAppVersion": "2.5.0",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.pashahatsune.tiktok-dl-plugin-0.1.0.octoplugin",
+          "sha256": "dd47cb13a9f1a2c8d7e3e336a90770790dddce11adfe0f336df604ebe1eefd99",
+          "size": 36167,
+          "publishedAt": "2026-12-06T19:42:50.564Z",
+          "changelog": "-",
+          "permissions": [
+            "page:script",
+            "page:network",
+            "page:session",
+            "downloads",
+            "clipboard",
+            "overlay",
             "ui:window"
           ],
           "networkHosts": []
         }
       ],
-      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.octo.ambient-light.png"
+      "icon": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/icons/app.pashahatsune.tiktok-dl-plugin.png"
     },
     {
       "id": "app.zedsussy.zed-addons",
@@ -118,13 +214,7 @@
           "size": 435243,
           "publishedAt": "2026-12-06T08:21:37.877Z",
           "changelog": "1.0.3: исправлена привязка менеджера быстрого репоста к актуальному обработчику страницы; состояние кнопки хранится отдельно для каждого видео, а не для всего маршрута ленты. Цвет обновляется сразу после выбора действия, операции блокируются только для текущего видео. Сокращены повторные сканирования DOM для уменьшения нагрузки. Сохранены остальные функции и настройки плагина.",
-          "permissions": [
-            "feed",
-            "page:script",
-            "page:css",
-            "ui:window",
-            "downloads"
-          ],
+          "permissions": ["feed", "page:script", "page:css", "ui:window", "downloads"],
           "networkHosts": []
         },
         {
@@ -135,12 +225,7 @@
           "size": 424657,
           "publishedAt": "2026-12-05T06:57:17.438Z",
           "changelog": "1.0.0: единый плагин ZedAddons с четырьмя функциями, общим окном переключателей, настройками скорости и лицензией MIT.",
-          "permissions": [
-            "feed",
-            "page:script",
-            "page:css",
-            "ui:window"
-          ],
+          "permissions": ["feed", "page:script", "page:css", "ui:window"],
           "networkHosts": []
         }
       ],

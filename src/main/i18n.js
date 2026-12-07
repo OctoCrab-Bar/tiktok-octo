@@ -129,7 +129,7 @@ function payload() {
     lang: current,
     dir: findAppLanguage(current).dir,
     dict: dictionary || {},
-    fallback: current === 'en' ? {} : loadDictionary('en'),
+    fallback: current === 'en' || current === 'ru' ? {} : loadDictionary('en'),
   };
 }
 
@@ -146,6 +146,11 @@ function broadcast() {
     }
   }
   require('./context-menu').syncI18n?.(data);
+  try {
+    require('./chat-ui').syncI18n?.(data);
+  } catch {
+    /* chat-ui ещё не инициализирован */
+  }
 }
 
 function menuItems() {
@@ -165,7 +170,7 @@ function setLanguage(id) {
   current = language.id;
   dictionary = loadDictionary(current);
   compiled = compile(dictionary);
-  fallbackCompiled = current === 'en' ? null : compile(loadDictionary('en'));
+  fallbackCompiled = current === 'en' || current === 'ru' ? null : compile(loadDictionary('en'));
   writeState({ language: current });
   ctx.language = current;
 
@@ -181,7 +186,7 @@ function sync() {
   current = findAppLanguage(readState().language).id;
   dictionary = loadDictionary(current);
   compiled = compile(dictionary);
-  fallbackCompiled = current === 'en' ? null : compile(loadDictionary('en'));
+  fallbackCompiled = current === 'en' || current === 'ru' ? null : compile(loadDictionary('en'));
   ctx.language = current;
 }
 

@@ -161,7 +161,7 @@ test('плагин, команды, панель и менеджер', async () 
     await expect(manager.locator('#installedList')).toContainText('Hello octo');
     await expect(manager.locator('#pluginDetail')).toContainText('Скрипты на странице');
     await expect(manager.locator('#pluginDetail')).toContainText('Хранилище:');
-    await expect(manager.locator('#pluginDetail')).toContainText('Команды: 1 из 64');
+    await expect(manager.locator('#pluginDetail')).toContainText('Команды: 1 из 128');
 
     await manager.locator('[data-detail-tab="logs"]').click();
     await expect(manager.locator('#pluginDetail .plugin-logs')).toContainText('активирован');
@@ -556,12 +556,16 @@ octo.onPageReady(async ({ url }) => {
     await app.close();
     app = null;
 
+    const savedStorage = JSON.parse(
+      fs.readFileSync(path.join(userData, 'plugins', '.storage', 'app.octo.beta.json'), 'utf8'),
+    );
+    const seenUrls = savedStorage.seenUrls || [];
+    expect(seenUrls.length).toBeGreaterThanOrEqual(1);
+    expect(seenUrls.every((value) => typeof value === 'string' && value.length > 0)).toBe(true);
     const savedState = JSON.parse(
       fs.readFileSync(path.join(userData, 'plugins-state.json'), 'utf8'),
     );
-    const seenUrls = savedState.plugins?.['app.octo.beta']?.storage?.seenUrls || [];
-    expect(seenUrls.length).toBeGreaterThanOrEqual(1);
-    expect(seenUrls.every((value) => typeof value === 'string' && value.length > 0)).toBe(true);
+    expect(Object.keys(savedState.plugins?.['app.octo.beta']?.storage || {})).toHaveLength(0);
 
     // 3. В безопасном режиме меню активных плагинов показывает причину вместо «Нет действий».
     delayMs = 0;
@@ -710,7 +714,7 @@ octo.onActivate(async () => {
     await manager.locator('[data-detail-tab="permissions"]').click();
     const detail = manager.locator('#pluginDetail');
     const permSwitch = (perm) => detail.locator(`[data-perm-toggle][data-perm="${perm}"]`);
-    await expect(detail.locator('[data-perm-toggle]')).toHaveCount(20);
+    await expect(detail.locator('[data-perm-toggle]')).toHaveCount(24);
     const firstRowBox = await detail.locator('.permission-toggle-row').first().boundingBox();
     expect(firstRowBox?.height).toBeLessThan(110);
     await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'true');
@@ -771,6 +775,180 @@ octo.onActivate(async () => {
     expect(savedAfterReset.plugins['app.octo.flexible'].permissionOverrides).toEqual({});
   } finally {
     if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('библиотека плагинов: загрузка с сервера, поиск, установка и обновление по кнопке', async () => {
+  test.setTimeout(90_000);
+  const crypto = require('node:crypto');
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-plugin-library-'));
+
+  const buildPkg = (version, changelog) => {
+    const buf = createZip(
+      new Map([
+        [
+          'plugin.json',
+          JSON.stringify({
+            id: 'app.octo.lib-demo',
+            name: 'Library Demo',
+            version,
+            apiVersion: 1,
+            minAppVersion: '0.5.0',
+            description: 'Тестовый плагин из библиотеки',
+            author: { name: 'octo' },
+            license: 'MIT',
+            main: 'index.js',
+            permissions: ['page:css'],
+            changelog,
+          }),
+        ],
+        [
+          'index.js',
+          `octo.page.setCSS('lib-demo', 'body { border-left: 2px solid rgb(1, 2, 3); }');`,
+        ],
+      ]),
+    );
+    return {
+      buf,
+      sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+      size: buf.length,
+    };
+  };
+
+  const pkg1 = buildPkg('1.0.0', 'Первый релиз');
+  const pkg2 = buildPkg('1.1.0', 'Улучшена рамка');
+  let activeRelease = '1.0.0';
+  const tinyPngBase64 =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+
+  const server = http.createServer((request, response) => {
+    if (request.url === '/registry.json') {
+      const pkg = activeRelease === '1.1.0' ? pkg2 : pkg1;
+      const body = JSON.stringify({
+        schema: 1,
+        updatedAt: new Date().toISOString(),
+        plugins: [
+          {
+            id: 'app.octo.lib-demo',
+            name: 'Library Demo',
+            author: { name: 'octo', url: '' },
+            description: 'Тестовый плагин из библиотеки',
+            homepage: '',
+            source: '',
+            license: 'MIT',
+            categories: ['appearance'],
+            icon: `data:image/png;base64,${tinyPngBase64}`,
+            releases: [
+              {
+                version: activeRelease,
+                minAppVersion: '0.5.0',
+                download: `http://127.0.0.1:${server.address().port}/lib-demo-${activeRelease}.octoplugin`,
+                sha256: pkg.sha256,
+                size: pkg.size,
+                publishedAt: new Date().toISOString(),
+                changelog: activeRelease === '1.1.0' ? 'Улучшена рамка' : 'Первый релиз',
+                permissions: ['page:css'],
+                networkHosts: [],
+              },
+            ],
+          },
+        ],
+      });
+      response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+      response.end(body);
+      return;
+    }
+    if (request.url === '/lib-demo-1.0.0.octoplugin') {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' });
+      response.end(pkg1.buf);
+      return;
+    }
+    if (request.url === '/lib-demo-1.1.0.octoplugin') {
+      response.writeHead(200, { 'content-type': 'application/octet-stream' });
+      response.end(pkg2.buf);
+      return;
+    }
+    response.writeHead(404);
+    response.end('not found');
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const registryUrl = `http://127.0.0.1:${server.address().port}/registry.json`;
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_PLUGIN_REGISTRY: registryUrl,
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith('file://'),
+      'полоса заголовка',
+    );
+    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank', 'страница сайта');
+    await page.waitForLoadState('load');
+
+    await page.evaluate(() => window.octo.cmd('plugins'));
+    const manager = page.locator('#pluginsPanel');
+    await expect(manager).toBeVisible();
+    await expect(manager.locator('#btnOpenLibraryEmpty')).toBeVisible();
+
+    // Открываем категорию «Библиотека плагинов» из пустого экрана.
+    await manager.locator('#btnOpenLibraryEmpty').click();
+    await expect(manager.locator('#pluginsSidebarTitle')).toHaveText('Библиотека плагинов');
+    await expect(manager.locator('#pluginsLibraryList')).toContainText('Library Demo');
+    await expect(manager.locator('#pluginsLibraryList .plugin-row-icon img')).toHaveCount(1);
+    await expect(manager.locator('#pluginsLibraryDetail .plugin-detail-icon img')).toHaveCount(1);
+    await expect(manager.locator('#pluginsLibraryDetail')).toContainText('Первый релиз');
+
+    // Поиск фильтрует список.
+    await manager.locator('#pluginsLibrarySearch').fill('нет-такого');
+    await expect(manager.locator('#pluginsLibrarySidebarEmpty')).toBeVisible();
+    await manager.locator('#pluginsLibrarySearch').fill('');
+    await expect(manager.locator('#pluginsLibraryList .plugin-row')).toHaveCount(1);
+
+    // Установка по одной кнопке показывает окно прав и устанавливает плагин.
+    await manager.locator('#pluginsLibraryDetail [data-act="libInstall"]').click();
+    await expect(page.locator('#appDialog')).toBeVisible();
+    await page.locator('#appDialogActions button', { hasText: 'Установить' }).click();
+    await expect(page.locator('#appDialog')).toBeHidden();
+    await expect(manager.locator('#badgeInstalled')).toHaveText('1');
+    await expect(manager.locator('#pluginsLibraryDetail [data-act="openInstalled"]')).toBeVisible();
+
+    // Выходит новая версия 1.1.0 -> обновляем список и нажимаем «Обновить до v1.1.0».
+    activeRelease = '1.1.0';
+    await manager.locator('#btnRefreshLibrary').click();
+    await expect(manager.locator('#badgeLibraryUpdates')).toHaveText('1');
+    await expect(manager.locator('#btnUpdateAll')).toBeVisible();
+    await expect(manager.locator('#pluginsLibraryDetail [data-act="libUpdate"]')).toContainText(
+      'Обновить до v1.1.0',
+    );
+
+    await manager.locator('#pluginsLibraryDetail [data-act="libUpdate"]').click();
+    await expect(page.locator('#appDialog')).toBeVisible();
+    await expect(page.locator('#appDialogBody')).toContainText(
+      'Обновление с версии 1.0.0 до 1.1.0.',
+    );
+    await page.locator('#appDialogActions button', { hasText: 'Обновить' }).click();
+    await expect(page.locator('#appDialog')).toBeHidden();
+
+    await expect(manager.locator('#badgeLibraryUpdates')).toBeHidden();
+    await manager.locator('#pluginsLibraryDetail [data-act="openInstalled"]').click();
+    await expect(manager.locator('#pluginsSidebarTitle')).toHaveText('Установленные');
+    await expect(manager.locator('#pluginDetail')).toContainText('v1.1.0');
+  } finally {
+    if (app) await app.close();
+    server.closeAllConnections?.();
+    server.close();
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });

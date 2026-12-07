@@ -13,6 +13,7 @@ const { verifySignature, canonicalPayload } = require('../src/main/plugins/signa
 const { normalizeRegistry } = require('../src/main/plugins/registry');
 const { normalizeTikTokUrl } = require('../src/main/plugins/navigation');
 const { normalizeAccelerator, matchesInput } = require('../src/main/plugins/accelerator');
+const { decodePluginDeepLink, pluginDeepLinkFromArgv } = require('../src/main/deep-link-url');
 
 /**
  * Чистые части системы плагинов проверяются без Electron: манифест, права,
@@ -88,7 +89,9 @@ test('навигация и горячие клавиши: только безо
 });
 
 test('разрешения: переопределение, порядок описания и сброс', () => {
-  expect(ALL_PERMISSION_IDS).toHaveLength(20);
+  expect(ALL_PERMISSION_IDS).toHaveLength(24);
+  expect(ALL_PERMISSION_IDS).toContain('files');
+  expect(ALL_PERMISSION_IDS).toContain('ai');
 
   const manifestPerms = ['page:css', 'playback'];
   expect(resolvePermissions(manifestPerms, {})).toEqual(['page:css', 'playback']);
@@ -97,7 +100,7 @@ test('разрешения: переопределение, порядок оп�
   ).toEqual(['playback', 'clipboard']);
 
   const described = describeAllPermissions(['playback', 'clipboard'], manifestPerms);
-  expect(described).toHaveLength(20);
+  expect(described).toHaveLength(24);
   // Запрошенные в манифесте идут первыми, затем остальные.
   expect(described.slice(0, 2).map((item) => item.id)).toEqual(['page:css', 'playback']);
   expect(described[0]).toMatchObject({ id: 'page:css', requested: true, enabled: false });
@@ -210,7 +213,7 @@ test('ZIP: детерминированная упаковка, CRC и защи�
   expect(idx).toBeGreaterThan(0);
 });
 
-test('манифест с 20 правами, настройками, ES-модулем и встроенной подписью', () => {
+test('манифест с 22 правами, настройками, ES-модулем и встроенной подписью', () => {
   const crypto = require('node:crypto');
   const { applySettings } = require('../src/main/plugins/manifest');
   const {
@@ -218,7 +221,7 @@ test('манифест с 20 правами, настройками, ES-моду
     parseAndVerifySignatureFile,
   } = require('../src/main/plugins/signature');
 
-  // 1. Все 20 разрешений помещаются в манифест.
+  // 1. Все 22 разрешения помещаются в манифест.
   const allPerms = [
     'page:css',
     'page:script',
@@ -232,6 +235,7 @@ test('манифест с 20 правами, настройками, ES-моду
     'feed',
     'downloads',
     'ui:window',
+    'ui:atmosphere',
     'overlay',
     'capture',
     'library',
@@ -240,6 +244,7 @@ test('манифест с 20 правами, настройками, ES-моду
     'clipboard',
     'clipboard:read',
     'os:notify',
+    'presence:discord',
   ];
   const fullManifest = manifestWith({
     permissions: allPerms,
@@ -252,7 +257,7 @@ test('манифест с 20 правами, настройками, ES-моду
       { key: 'run_check', type: 'action', title: 'Проверка', buttonLabel: 'Проверить' },
     ],
   });
-  expect(fullManifest.permissions).toHaveLength(20);
+  expect(fullManifest.permissions).toHaveLength(22);
   expect(fullManifest.module).toBe(true);
   expect(fullManifest.settings.find((s) => s.key === 'accent').default).toBe('#ff00aa');
 
@@ -516,4 +521,199 @@ test('media-guard: TikTok CDN URL, MIME, magic bytes и классификаци
   expect(classifyResource('application/json', 'xhr', 'https://www.tiktok.com/api/item')).toBe(
     'api',
   );
+});
+
+test('Plugins 2.0: manifest.update, contentScripts, богатые настройки и лимиты', () => {
+  const { validateManifest, applySettings } = require('../src/main/plugins/manifest');
+  const { LIMITS } = require('../src/main/plugins/constants');
+
+  const valid = manifestWith({
+    permissions: ['page:script', 'page:css'],
+    update: { github: 'octomood/demo-plugin', assetPattern: '*.octoplugin', prerelease: false },
+    contentScripts: [
+      {
+        id: 'main-inject',
+        file: 'content/inject.js',
+        css: ['content/style.css'],
+        matches: ['https://www.tiktok.com/*'],
+        target: 'both',
+      },
+    ],
+    settings: [
+      { key: 'sec_general', type: 'section', title: 'Основные' },
+      { key: 'use_custom', type: 'boolean', title: 'Свой режим', default: false },
+      {
+        key: 'quality',
+        type: 'range',
+        title: 'Качество',
+        min: 10,
+        max: 100,
+        step: 5,
+        unit: '%',
+        default: 80,
+        showIf: { key: 'use_custom', equals: true },
+      },
+      {
+        key: 'filters',
+        type: 'tags',
+        title: 'Фильтры',
+        maxItems: 5,
+        default: ['fyp'],
+      },
+    ],
+  });
+  expect(valid.update).toEqual({
+    type: 'github',
+    github: 'octomood/demo-plugin',
+    assetPattern: '*.octoplugin',
+    prerelease: false,
+  });
+  expect(valid.contentScripts).toHaveLength(1);
+  expect(valid.contentScripts[0].target).toBe('both');
+
+  const applied = applySettings(valid, {
+    use_custom: true,
+    quality: 999,
+    filters: ['a', 'b', 'c', 'd', 'e', 'f'],
+  });
+  expect(applied.quality).toBe(100);
+  expect(applied.filters).toHaveLength(5);
+  expect(applied.sec_general).toBeUndefined();
+
+  // Небезопасные пути в contentScripts и невалидный update отклоняются.
+  const badCs = validateManifest(
+    rawManifest({
+      permissions: ['page:script'],
+      contentScripts: [{ file: '../evil.js' }],
+    }),
+  );
+  expect(badCs.ok).toBe(false);
+
+  const missingPermCs = validateManifest(
+    rawManifest({
+      permissions: [],
+      contentScripts: [{ file: 'content.js' }],
+    }),
+  );
+  expect(missingPermCs.ok).toBe(true);
+  expect(missingPermCs.warnings.some((w) => w.includes('page:script'))).toBe(true);
+
+  const emptyCs = validateManifest(
+    rawManifest({
+      permissions: ['page:script'],
+      contentScripts: [{}],
+    }),
+  );
+  expect(emptyCs.ok).toBe(false);
+
+  const badUpdate = validateManifest(
+    rawManifest({
+      update: { url: 'http://192.168.1.1/feed.json' },
+    }),
+  );
+  expect(badUpdate.ok).toBe(false);
+
+  const mjsManifest = validateManifest(
+    rawManifest({
+      main: 'index.mjs',
+      permissions: ['ai', 'files', 'network'],
+    }),
+  );
+  expect(mjsManifest.ok).toBe(true);
+  expect(mjsManifest.manifest.main).toBe('index.mjs');
+  expect(mjsManifest.manifest.permissions).toContain('ai');
+
+  expect(LIMITS.storageBytes).toBe(32 * 1024 * 1024);
+  expect(LIMITS.packageBytes).toBe(25 * 1024 * 1024);
+  expect(LIMITS.downloadSaveBytes).toBe(256 * 1024 * 1024);
+  expect(LIMITS.messageBytes).toBe(8 * 1024 * 1024);
+});
+
+test('deep links плагинов: разбор, отклонение невалидных и лимит query', () => {
+  const valid = decodePluginDeepLink(
+    'tiktok-octo://plugin/app.test.demo/oauth/callback?code=123&state=ok#done',
+  );
+  expect(valid).toEqual({
+    pluginId: 'app.test.demo',
+    path: '/oauth/callback',
+    query: { code: '123', state: 'ok' },
+    hash: '#done',
+    rawUrl: 'tiktok-octo://plugin/app.test.demo/oauth/callback?code=123&state=ok#done',
+  });
+
+  expect(decodePluginDeepLink('https://example.com/plugin/app.test.demo/hi')).toBeNull();
+  expect(decodePluginDeepLink('tiktok-octo://video/123')).toBeNull();
+  expect(decodePluginDeepLink('tiktok-octo://plugin/../evil')).toBeNull();
+  expect(decodePluginDeepLink('tiktok-octo://plugin/a')).toBeNull();
+
+  const manyParams = Array.from({ length: 40 }, (_, i) => `k${i}=${i}`).join('&');
+  const capped = decodePluginDeepLink(`tiktok-octo://plugin/app.test.demo/cb?${manyParams}`);
+  expect(Object.keys(capped.query)).toHaveLength(32);
+
+  expect(
+    pluginDeepLinkFromArgv(['--flag', 'tiktok-octo://plugin/app.test.demo/ping?from=cli'])?.path,
+  ).toBe('/ping');
+  expect(pluginDeepLinkFromArgv(['--flag', 'https://www.tiktok.com/'])).toBeNull();
+});
+
+test('регрессии безопасности: ZIP, public-suffix wildcard, SemVer и статическая проверка Окти', () => {
+  const { compareVersions } = require('../src/main/plugins/manifest');
+  const { validatePluginStatic } = require('../src/main/ai-plugin-check');
+
+  // 1. ZIP: регистронезависимые дубликаты путей и подделка длины комментария EOCD.
+  expect(() =>
+    createZip([
+      { name: 'plugin.json', data: '{}' },
+      { name: 'PLUGIN.JSON', data: '{}' },
+    ]),
+  ).toThrow(/повторяется/i);
+  const validZip = createZip([{ name: 'index.js', data: '1' }]);
+  const badComment = Buffer.concat([validZip, Buffer.from('garbage')]);
+  expect(() => readZip(badComment)).toThrow();
+
+  // 2. Wildcard на публичных суффиксах вроде *.s3.amazonaws.com запрещён.
+  const badHost = validateManifest(
+    rawManifest({ permissions: ['network'], networkHosts: ['*.s3.amazonaws.com'] }),
+  );
+  expect(badHost.ok).toBe(false);
+
+  // 3. SemVer 2.0.0: отклоняет leading zeros в числовых prerelease и сохраняет антисимметричность.
+  expect(validateManifest(rawManifest({ version: '1.0.0-01' })).ok).toBe(false);
+  expect(compareVersions('1.0.0-alpha.2', '1.0.0-alpha.10')).toBeLessThan(0);
+  expect(compareVersions('1.0.0-alpha.10', '1.0.0-alpha.2')).toBeGreaterThan(0);
+
+  // 4. ai-plugin-check знает актуальные octo.* API и ловит window.eval / Function() / on* в HTML.
+  const okManifest = rawManifest({
+    permissions: ['ai', 'ui:window', 'network'],
+    networkHosts: ['api.example.com'],
+  });
+  const okCheck = validatePluginStatic(okManifest, {
+    'index.js': `
+      octo.onActivate(async () => {
+        await octo.tabs.list();
+        await octo.ui.toolbar.add({ id: 't', title: 'Dev', icon: '👩\\u200d💻', run: () => {} });
+        await octo.ui.sidebar.open({ file: 'side.html', title: 'Side' });
+        await octo.ai.complete({ prompt: 'hi' });
+        octo.net.stream('https://api.example.com/events', () => {});
+      });
+    `,
+    'side.html': '<!doctype html><html><body><p>ok</p></body></html>',
+  });
+  expect(okCheck.ok, okCheck.error).toBe(true);
+
+  const evalCheck = validatePluginStatic(rawManifest(), {
+    'index.js': `window.eval('1');`,
+  });
+  expect(evalCheck.ok).toBe(false);
+
+  const fnCheck = validatePluginStatic(rawManifest(), {
+    'index.js': `Function('return 2')();`,
+  });
+  expect(fnCheck.ok).toBe(false);
+
+  const htmlCheck = validatePluginStatic(rawManifest({ permissions: ['ui:window'] }), {
+    'index.js': `octo.ui.window.open({ file: 'panel.html' });`,
+    'panel.html': '<!doctype html><html><body><img src="x" onmouseover="alert(1)"></body></html>',
+  });
+  expect(htmlCheck.ok).toBe(false);
 });

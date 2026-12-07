@@ -234,13 +234,19 @@ test('словари всех 11 языков имеют единый набор
     const dict = JSON.parse(fs.readFileSync(path.join(localesDir, file), 'utf8'));
     const keys = Object.keys(dict).sort();
     expect(keys, `ключи в ${file}`).toEqual(enKeys);
+    const issues = [];
     for (const [k, v] of Object.entries(dict)) {
-      expect(typeof v, `${file}:${k}`).toBe('string');
-      expect(v, `кириллица в ${file}:${k}`).not.toMatch(/[А-Яа-яЁё]/);
-      const expectedPh = (k.match(/\{\d+\}/g) || []).sort().join(',');
-      const actualPh = (v.match(/\{\d+\}/g) || []).sort().join(',');
-      expect(actualPh, `плейсхолдеры в ${file}:${k}`).toBe(expectedPh);
+      if (typeof v !== 'string') issues.push(`тип ${file}:${k}`);
+      else if (/[А-Яа-яЁё]/.test(v)) issues.push(`кириллица в ${file}:${k}`);
+      else {
+        const expectedPh = (k.match(/\{\d+\}/g) || []).sort().join(',');
+        const actualPh = (v.match(/\{\d+\}/g) || []).sort().join(',');
+        if (actualPh !== expectedPh) {
+          issues.push(`плейсхолдеры в ${file}:${k}: ${actualPh} !== ${expectedPh}`);
+        }
+      }
     }
+    expect(issues, `ошибки словаря ${file}`).toEqual([]);
   }
 });
 

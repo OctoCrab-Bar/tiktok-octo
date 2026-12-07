@@ -8,7 +8,7 @@ body.ctx-menu-host {
   height: 100%;
   overflow: hidden;
   background: transparent !important;
-  font-family: var(--ui-font, 'Inter', system-ui, sans-serif);
+  font-family: var(--ui-font, 'Onest', 'Inter', system-ui, sans-serif);
   user-select: none;
 }
 
@@ -24,7 +24,7 @@ body.ctx-menu-host {
   max-width: 290px;
   padding: 6px;
   border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 75%, transparent);
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--md-surface-container, #2b263d);
   color: var(--md-on-surface, #ddd2e0);
   box-shadow: var(--md-elev-2, 0 8px 24px rgba(0, 0, 0, 0.42));
@@ -42,7 +42,7 @@ body.ctx-menu-host {
   width: 100%;
   padding: 8px 12px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: transparent;
   color: var(--md-on-surface, #ddd2e0);
   font: inherit;
@@ -53,7 +53,9 @@ body.ctx-menu-host {
   cursor: pointer;
   transition:
     background 0.12s var(--md-spring-effects-fast, ease),
-    color 0.12s var(--md-spring-effects-fast, ease);
+    color 0.12s var(--md-spring-effects-fast, ease),
+    border-radius 0.2s var(--md-shape-ease, ease),
+    transform 0.28s var(--md-spring-spatial-fast, ease);
 }
 
 .ctx-item:hover:not(:disabled),
@@ -68,8 +70,10 @@ body.ctx-menu-host {
 }
 
 .ctx-item:active:not(:disabled) {
+  border-radius: 16px;
   background: var(--md-primary-container, #4b4363);
   color: var(--md-on-primary-container, #e8def8);
+  transform: scale(0.98);
 }
 
 .ctx-item:disabled {

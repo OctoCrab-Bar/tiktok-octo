@@ -1,0 +1,241 @@
+{
+  "id": "app.octo.discord-rpc",
+  "name": "Discord Rich Presence",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "minAppVersion": "2.5.1",
+  "description": "Локальный статус в Discord: «Смотрит TikTok» с переключателем приватности (скрывать или показывать автора и название), автоматические статусы по разделам и плееру, таймкод, счётчик видео и набор готовых и своих статусов.",
+  "author": {
+    "name": "Churros",
+    "url": "https://github.com/octomood"
+  },
+  "license": "GPL-3.0-only",
+  "homepage": "https://github.com/octomood/tiktok-octo/tree/main/plugins/discord-rpc",
+  "source": "https://github.com/octomood/tiktok-octo/tree/main/plugins/discord-rpc",
+  "main": "index.js",
+  "icon": "icon.svg",
+  "permissions": ["presence:discord", "page:script", "playback", "ui:window"],
+  "settings": [
+    {
+      "key": "enabled",
+      "type": "boolean",
+      "title": "Включить Discord Rich Presence",
+      "description": "Передавать локальный статус активности запущенному клиенту Discord.",
+      "default": true
+    },
+    {
+      "key": "client_id",
+      "type": "string",
+      "title": "Discord Application ID (необязательно)",
+      "description": "По умолчанию уже встроен ID приложения «TikTok Octo» — всё работает сразу из коробки. Задайте свой ID из Discord Developer Portal, только если хотите другое название или свои иконки.",
+      "placeholder": "1579098868203917384",
+      "maxLength": 32,
+      "default": "1579098868203917384"
+    },
+    {
+      "key": "open_center",
+      "type": "action",
+      "title": "Центр статусов и живое превью",
+      "description": "Открывает окно с живой карточкой Discord, быстрым переключателем приватности и всеми статусами.",
+      "buttonLabel": "Открыть центр статусов"
+    },
+    {
+      "key": "privacy_section",
+      "type": "section",
+      "title": "Приватность",
+      "description": "Управляет тем, какие детали просмотра видны друзьям в Discord."
+    },
+    {
+      "key": "hide_media_details",
+      "type": "boolean",
+      "title": "Скрывать автора и название ролика",
+      "description": "Когда включено, в Discord отображается только «Смотрит TikTok» и общий раздел без ника автора, описания и поисковых запросов.",
+      "default": true
+    },
+    {
+      "key": "privacy_level",
+      "type": "select",
+      "title": "Уровень приватности",
+      "description": "Обычный показывает раздел и плеер; строгий оставляет только «Смотрит TikTok»; максимальный скрывает даже раздел и состояние.",
+      "options": [
+        { "value": "standard", "label": "Обычный (раздел и плеер видны)" },
+        { "value": "strict", "label": "Строгий (только «Смотрит TikTok», без чата/поиска)" },
+        { "value": "ghost", "label": "Максимальный (только «В TikTok Octo»)" }
+      ],
+      "default": "standard"
+    },
+    {
+      "key": "show_buttons",
+      "type": "boolean",
+      "title": "Кнопка «Открыть в TikTok» в Discord",
+      "description": "Добавляет ссылку на текущий ролик или профиль в карточку профиля Discord.",
+      "default": false,
+      "showIf": { "key": "hide_media_details", "equals": false }
+    },
+    {
+      "key": "status_section",
+      "type": "section",
+      "title": "Режим и набор статусов",
+      "description": "Автоматический статус по странице TikTok, готовые пресеты или собственный шаблон."
+    },
+    {
+      "key": "status_mode",
+      "type": "select",
+      "title": "Статус",
+      "description": "Выберите автоматическое определение или один из тематических статусов.",
+      "options": [
+        { "value": "auto", "label": "Авто (по разделу TikTok и плееру)" },
+        { "value": "watching", "label": "Смотрит TikTok" },
+        { "value": "browsing", "label": "Листает ленту" },
+        { "value": "chilling", "label": "Залипает в ленте" },
+        { "value": "music", "label": "Слушает треки в TikTok" },
+        { "value": "hunting", "label": "Ищет мемы и тренды" },
+        { "value": "night", "label": "Ночной скроллинг" },
+        { "value": "creating", "label": "Собирает идеи для монтажа" },
+        { "value": "friends", "label": "Кидает видео друзьям" },
+        { "value": "marathon", "label": "Марафон рекомендаций" },
+        { "value": "afk", "label": "Перерыв (TikTok на фоне)" },
+        { "value": "custom", "label": "Свой статус (шаблон)" }
+      ],
+      "default": "auto"
+    },
+    {
+      "key": "custom_details",
+      "type": "string",
+      "title": "Верхняя строка своего статуса",
+      "description": "Переменные: {author}, {title}, {music}, {section}, {count}, {speed}, {state}.",
+      "placeholder": "Смотрит TikTok · {section}",
+      "maxLength": 128,
+      "default": "Смотрит TikTok · {section}",
+      "showIf": { "key": "status_mode", "equals": "custom" }
+    },
+    {
+      "key": "custom_state",
+      "type": "string",
+      "title": "Нижняя строка своего статуса",
+      "description": "Переменные: {author}, {title}, {music}, {section}, {count}, {speed}, {state}.",
+      "placeholder": "Роликов за сессию: {count}",
+      "maxLength": 128,
+      "default": "Роликов за сессию: {count} · {state}",
+      "showIf": { "key": "status_mode", "equals": "custom" }
+    },
+    {
+      "key": "activity_type",
+      "type": "select",
+      "title": "Тип активности в Discord",
+      "description": "Как отображается заголовок карточки в профиле Discord.",
+      "options": [
+        { "value": "watching", "label": "Смотрит (Watching)" },
+        { "value": "playing", "label": "Играет (Playing)" },
+        { "value": "listening", "label": "Слушает (Listening)" }
+      ],
+      "default": "watching"
+    },
+    {
+      "key": "player_section",
+      "type": "section",
+      "title": "Плеер, таймер и дополнительные статусы",
+      "description": "Детали воспроизведения, счётчик роликов и поведение при сворачивании окна."
+    },
+    {
+      "key": "timestamp_mode",
+      "type": "select",
+      "title": "Таймер в Discord",
+      "description": "Показывать прогресс-бар текущего видео или общее время сессии.",
+      "options": [
+        { "value": "video", "label": "Таймкод ролика (если известен), иначе сессия" },
+        { "value": "session", "label": "Только время сессии" },
+        { "value": "none", "label": "Без таймера" }
+      ],
+      "default": "video"
+    },
+    {
+      "key": "show_pause_status",
+      "type": "boolean",
+      "title": "Показывать статус «На паузе»",
+      "description": "Отмечать в Discord, когда текущее видео поставлено на паузу.",
+      "default": true
+    },
+    {
+      "key": "show_pip_status",
+      "type": "boolean",
+      "title": "Показывать режим мини-плеера (PiP)",
+      "description": "Отдельный статус, когда видео открыто в плавающем окне PiP.",
+      "default": true
+    },
+    {
+      "key": "show_fullscreen_status",
+      "type": "boolean",
+      "title": "Отмечать полноэкранный режим",
+      "description": "Добавляет пометку «Полный экран» при просмотре во весь экран.",
+      "default": true
+    },
+    {
+      "key": "show_chat_status",
+      "type": "boolean",
+      "title": "Отдельный статус для чата",
+      "description": "Показывать «В личных сообщениях», когда открыт боковой чат или /messages.",
+      "default": true
+    },
+    {
+      "key": "show_speed_mute",
+      "type": "boolean",
+      "title": "Показывать скорость и без звука",
+      "description": "Добавляет ускорение (например, 1.5×) и пометку «без звука».",
+      "default": true
+    },
+    {
+      "key": "show_session_counter",
+      "type": "boolean",
+      "title": "Счётчик видео за сессию",
+      "description": "Показывает, сколько роликов просмотрено за текущий запуск.",
+      "default": true
+    },
+    {
+      "key": "idle_mode",
+      "type": "select",
+      "title": "Когда окно TikTok не в фокусе",
+      "description": "Что делать со статусом, если вы переключились в другое окно.",
+      "options": [
+        { "value": "keep", "label": "Оставлять текущий статус" },
+        { "value": "away", "label": "Менять на «Отошёл / окно на фоне»" },
+        { "value": "clear", "label": "Скрывать статус из Discord" }
+      ],
+      "default": "keep"
+    },
+    {
+      "key": "assets_section",
+      "type": "section",
+      "title": "Изображения (необязательно)",
+      "description": "Ключи ассетов из вашего приложения в Discord Developer Portal или HTTPS-ссылки."
+    },
+    {
+      "key": "large_image",
+      "type": "string",
+      "title": "Большая картинка (ключ или HTTPS URL)",
+      "description": "Имя ассета из Discord Developer Portal или прямая https:// ссылка на иконку.",
+      "placeholder": "tiktok_octo",
+      "maxLength": 512,
+      "default": ""
+    },
+    {
+      "key": "small_image",
+      "type": "string",
+      "title": "Малая картинка (ключ или HTTPS URL)",
+      "description": "Небольшой значок в углу большой картинки.",
+      "placeholder": "play",
+      "maxLength": 512,
+      "default": ""
+    },
+    {
+      "key": "use_video_poster",
+      "type": "boolean",
+      "title": "Обложка ролика как большая картинка",
+      "description": "Если у ролика доступна обложка (poster), подставлять её вместо стандартной картинки.",
+      "default": false,
+      "showIf": { "key": "hide_media_details", "equals": false }
+    }
+  ],
+  "changelog": "Первый выпуск: локальный Discord Rich Presence через IPC, переключатель приватности (скрывать/показывать автора и название), 3 уровня приватности, авто-статусы по разделам и плееру, 10 готовых пресетов и свой шаблон, таймкод ролика, счётчик видео за сессию и центр статусов в стиле MD3.",
+  "categories": ["social", "status", "discord"]
+}

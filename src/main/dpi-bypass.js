@@ -1,6 +1,7 @@
 'use strict';
 
 const dns = require('node:dns');
+const http2 = require('node:http2');
 const https = require('node:https');
 const net = require('node:net');
 const logger = require('./logger');
@@ -40,9 +41,64 @@ const DOH_ENDPOINTS = [
   (host) => `https://8.8.8.8/resolve?name=${encodeURIComponent(host)}&type=A`,
   (host) => `https://9.9.9.9:5053/dns-query?name=${encodeURIComponent(host)}&type=A`,
 ];
+const DNS_PRESETS = [
+  { id: 'off', label: 'Выключен', url: '', sniProxy: false, allHosts: false },
+  {
+    id: 'malw',
+    label: 'dns.malw.link (SNI-прокси)',
+    url: 'https://dns.malw.link/dns-query',
+    sniProxy: true,
+    allHosts: false,
+  },
+  {
+    id: 'malw-cf',
+    label: 'dns.malw.link (Cloudflare Gateway)',
+    url: 'https://5u35p8m9i7.cloudflare-gateway.com/dns-query',
+    sniProxy: true,
+    allHosts: false,
+  },
+  {
+    id: 'comss',
+    label: 'Comss.one DNS',
+    url: 'https://dns.comss.one/dns-query',
+    sniProxy: false,
+    allHosts: true,
+  },
+  {
+    id: 'adguard',
+    label: 'AdGuard DNS',
+    url: 'https://dns.adguard-dns.com/dns-query',
+    sniProxy: false,
+    allHosts: true,
+  },
+  {
+    id: 'quad9',
+    label: 'Quad9 DNS',
+    url: 'https://dns.quad9.net/dns-query',
+    sniProxy: false,
+    allHosts: true,
+  },
+  {
+    id: 'google',
+    label: 'Google DNS (8.8.8.8)',
+    url: 'https://8.8.8.8/dns-query',
+    sniProxy: false,
+    allHosts: true,
+  },
+  {
+    id: 'cloudflare',
+    label: 'Cloudflare DNS (1.1.1.1)',
+    url: 'https://cloudflare-dns.com/dns-query',
+    sniProxy: false,
+    allHosts: true,
+  },
+  { id: 'custom', label: 'Свой DoH…', url: '', sniProxy: false, allHosts: false },
+];
 
 let server = null;
 let port = 0;
+let dnsPreset = 'off';
+let dnsCustomUrl = '';
 const sockets = new Set();
 const dnsCache = new Map();
 
@@ -458,37 +514,307 @@ function fetchDohJson(url) {
   });
 }
 
+function isTikTokDomain(host) {
+  return host === 'tiktok.com' || host.endsWith('.tiktok.com');
+}
+
+function findDnsPreset(id) {
+  const key = String(id || '').trim();
+  return DNS_PRESETS.find((item) => item.id === key) || DNS_PRESETS[0];
+}
+
+function parseDohUrl(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return { ok: true, url: '' };
+  let parsed;
+  try {
+    parsed = new URL(text);
+  } catch {
+    return { ok: false, url: '' };
+  }
+  const allowHttp = process.env.OCTO_E2E === '1';
+  if (parsed.protocol !== 'https:' && !(allowHttp && parsed.protocol === 'http:')) {
+    return { ok: false, url: '' };
+  }
+  if (parsed.username || parsed.password || !parsed.hostname) {
+    return { ok: false, url: '' };
+  }
+  if (!allowHttp && isPrivateHost(parsed.hostname)) {
+    return { ok: false, url: '' };
+  }
+  return { ok: true, url: parsed.toString() };
+}
+
+function setDnsConfig({ preset, customUrl } = {}) {
+  const nextPreset = preset !== undefined ? findDnsPreset(preset).id : dnsPreset;
+  const parsedCustom = customUrl !== undefined ? parseDohUrl(customUrl) : null;
+  const nextCustom = parsedCustom && parsedCustom.ok ? parsedCustom.url : dnsCustomUrl;
+  if (nextPreset === dnsPreset && nextCustom === dnsCustomUrl) return;
+  dnsPreset = nextPreset;
+  dnsCustomUrl = nextCustom;
+  dnsCache.clear();
+  logger.info('dpi', 'DoH config updated', {
+    preset: nextPreset,
+    hasCustom: Boolean(nextCustom),
+  });
+}
+
+function setMalwDns(enabled) {
+  setDnsConfig({ preset: enabled ? 'malw' : 'off' });
+}
+
+function isMalwDnsEnabled() {
+  return dnsPreset === 'malw';
+}
+
+function buildDnsQuery(host) {
+  if (!host || host.length > 253) return null;
+  const rawLabels = host.split('.');
+  const labelBuffers = [];
+  for (const label of rawLabels) {
+    if (!label || label.length > 63) return null;
+    const encoded = Buffer.from(label, 'ascii');
+    if (encoded.length !== label.length || encoded.length > 63) return null;
+    labelBuffers.push(Buffer.from([encoded.length]), encoded);
+  }
+  const header = Buffer.from([
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  ]);
+  const footer = Buffer.from([0x00, 0x00, 0x01, 0x00, 0x01]);
+  return Buffer.concat([header, ...labelBuffers, footer]);
+}
+
+function skipDnsName(buf, start) {
+  let offset = start;
+  for (let steps = 0; steps < buf.length && offset < buf.length; steps += 1) {
+    const len = buf[offset];
+    if (len === 0) return offset + 1;
+    if ((len & 0xc0) === 0xc0) {
+      return offset + 2 <= buf.length ? offset + 2 : -1;
+    }
+    if ((len & 0xc0) !== 0) return -1;
+    offset += 1 + len;
+  }
+  return -1;
+}
+
+function parseDnsARecord(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  if ((buf.readUInt16BE(2) & 0x0f) !== 0) return null;
+
+  const qdCount = buf.readUInt16BE(4);
+  const anCount = buf.readUInt16BE(6);
+  let offset = 12;
+
+  for (let i = 0; i < qdCount; i += 1) {
+    offset = skipDnsName(buf, offset);
+    if (offset < 0 || offset + 4 > buf.length) return null;
+    offset += 4;
+  }
+
+  for (let i = 0; i < anCount; i += 1) {
+    offset = skipDnsName(buf, offset);
+    if (offset < 0 || offset + 10 > buf.length) return null;
+    const type = buf.readUInt16BE(offset);
+    const klass = buf.readUInt16BE(offset + 2);
+    const ttlRaw = buf.readUInt32BE(offset + 4);
+    const rdLength = buf.readUInt16BE(offset + 8);
+    offset += 10;
+    if (offset + rdLength > buf.length) return null;
+
+    if (type === 1 && klass === 1 && rdLength === 4) {
+      const candidate = `${buf[offset]}.${buf[offset + 1]}.${buf[offset + 2]}.${buf[offset + 3]}`;
+      const ip = canonicalizeIp(candidate);
+      if (ip && !isPrivateHost(ip)) {
+        const ttl = Math.min(300, Math.max(30, ttlRaw || 60));
+        return { ip, expiresAt: Date.now() + ttl * 1000 };
+      }
+    }
+    offset += rdLength;
+  }
+  return null;
+}
+
+function setCachedDns(key, entry) {
+  if (dnsCache.size >= DOH_CACHE_MAX) {
+    const oldest = dnsCache.keys().next().value;
+    if (oldest) dnsCache.delete(oldest);
+  }
+  dnsCache.set(key, entry);
+}
+
+async function resolvePublicJsonDoh(host) {
+  const cached = dnsCache.get(host);
+  if (cached && cached.expiresAt > Date.now()) return cached;
+  if (cached) dnsCache.delete(host);
+
+  const customUrl = process.env.OCTO_DOH_URL;
+  const urls = customUrl
+    ? [`${customUrl}?name=${encodeURIComponent(host)}&type=A`]
+    : DOH_ENDPOINTS.map((build) => build(host));
+
+  for (const url of urls) {
+    const resolved = await fetchDohJson(url);
+    if (resolved) {
+      if (!isPrivateHost(resolved.ip)) setCachedDns(host, resolved);
+      return resolved;
+    }
+  }
+  return null;
+}
+
+function sendDohH2Request(authority, connectOpts, parsed, query) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const client = http2.connect(authority, connectOpts);
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        client.close();
+      } catch {
+        client.destroy();
+      }
+      resolve(value);
+    };
+
+    const timer = setTimeout(() => {
+      client.destroy();
+      finish(null);
+    }, DOH_TIMEOUT_MS);
+
+    client.on('error', () => finish(null));
+
+    const pathWithQuery = `${parsed.pathname || '/dns-query'}${parsed.search || ''}`;
+    let req;
+    try {
+      req = client.request({
+        ':method': 'POST',
+        ':path': pathWithQuery,
+        ':authority': parsed.host,
+        'content-type': 'application/dns-message',
+        accept: 'application/dns-message',
+        'content-length': String(query.length),
+      });
+    } catch {
+      finish(null);
+      return;
+    }
+
+    req.setTimeout(DOH_TIMEOUT_MS, () => {
+      req.close();
+      finish(null);
+    });
+    req.on('error', () => finish(null));
+
+    let status = 0;
+    req.on('response', (headers) => {
+      status = Number(headers[':status']) || 0;
+    });
+
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size <= 32 * 1024) chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (status !== 200) {
+        finish(null);
+        return;
+      }
+      finish(parseDnsARecord(Buffer.concat(chunks)));
+    });
+
+    req.end(query);
+  });
+}
+
+async function fetchDohH2(urlString, host) {
+  const query = buildDnsQuery(host);
+  if (!query) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(urlString);
+  } catch {
+    return null;
+  }
+
+  const direct = await sendDohH2Request(parsed.origin, {}, parsed, query);
+  if (direct) return direct;
+
+  // Если системный DNS блокирует имя самого DoH-сервера, пробуем разрешить его
+  // через публичный JSON DoH и подключиться напрямую по IP с тем же SNI.
+  const directIp = canonicalizeIp(parsed.hostname);
+  if (!directIp && parsed.protocol === 'https:' && process.env.OCTO_E2E !== '1') {
+    const resolved = await resolvePublicJsonDoh(parsed.hostname);
+    if (resolved && !isPrivateHost(resolved.ip)) {
+      const hostFmt = resolved.ip.includes(':') ? `[${resolved.ip}]` : resolved.ip;
+      const portPart = parsed.port ? `:${parsed.port}` : '';
+      return sendDohH2Request(
+        `https://${hostFmt}${portPart}`,
+        { servername: parsed.hostname },
+        parsed,
+        query,
+      );
+    }
+  }
+  return null;
+}
+
+function activeDohTarget(cleanHost) {
+  const preset = findDnsPreset(dnsPreset);
+  if (preset.id === 'off') return '';
+  if (preset.id === 'custom') {
+    if (!isTikTokDomain(cleanHost)) return '';
+    return process.env.OCTO_MALW_DOH_URL || dnsCustomUrl;
+  }
+  if (!preset.allHosts && !isTikTokDomain(cleanHost)) return '';
+  if (process.env.OCTO_MALW_DOH_URL && isTikTokDomain(cleanHost)) {
+    return process.env.OCTO_MALW_DOH_URL;
+  }
+  return preset.url;
+}
+
 /**
  * Резолвит хост через DoH напрямую по IP, чтобы обойти подмену DNS провайдера.
+ * При выбранном пресете или своём DoH сначала обращается к нему (RFC 8484).
  * При неудаче или в E2E-тестах возвращает исходный хост для системного DNS.
  */
 async function resolveTargetHost(host) {
   const clean = stripHost(host);
   const directIp = canonicalizeIp(clean);
   if (!clean || directIp || isPrivateHost(clean)) return directIp || clean;
-  if (process.env.OCTO_E2E === '1' && !process.env.OCTO_DOH_URL) return clean;
 
-  const key = clean;
-  const cached = dnsCache.get(key);
+  const isE2e = process.env.OCTO_E2E === '1';
+  const customDohUrl = activeDohTarget(clean);
+  const allowCustomDoh =
+    Boolean(customDohUrl) && (!isE2e || Boolean(process.env.OCTO_MALW_DOH_URL));
+  const allowPublicDoh = !isE2e || Boolean(process.env.OCTO_DOH_URL);
+  if (!allowCustomDoh && !allowPublicDoh) return clean;
+
+  const cacheKey = allowCustomDoh ? `doh:${dnsPreset}:${clean}` : clean;
+  const cached = dnsCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.ip;
-  if (cached) dnsCache.delete(key);
+  if (cached) dnsCache.delete(cacheKey);
 
-  const customUrl = process.env.OCTO_DOH_URL;
-  const urls = customUrl
-    ? [`${customUrl}?name=${encodeURIComponent(key)}&type=A`]
-    : DOH_ENDPOINTS.map((build) => build(key));
-
-  for (const url of urls) {
-    const resolved = await fetchDohJson(url);
-    if (resolved) {
-      if (isPrivateHost(resolved.ip)) return resolved.ip;
-      if (dnsCache.size >= DOH_CACHE_MAX) {
-        const oldest = dnsCache.keys().next().value;
-        if (oldest) dnsCache.delete(oldest);
-      }
-      dnsCache.set(key, resolved);
+  if (allowCustomDoh) {
+    const resolved = await fetchDohH2(customDohUrl, clean);
+    if (resolved && !isPrivateHost(resolved.ip)) {
+      setCachedDns(cacheKey, resolved);
       return resolved.ip;
     }
+    logger.throttled('dpi-custom-doh-fallback', 15_000, 'WARN', 'dpi', 'custom DoH fallback', {
+      preset: dnsPreset,
+      host: clean,
+    });
+  }
+
+  if (allowPublicDoh) {
+    const resolved = await resolvePublicJsonDoh(clean);
+    if (resolved) return resolved.ip;
   }
 
   return clean;
@@ -793,17 +1119,24 @@ function isActive() {
 }
 
 module.exports = {
+  DNS_PRESETS,
+  findDnsPreset,
+  parseDohUrl,
   start,
   stop,
   activeRules,
   isActive,
+  setDnsConfig,
+  setMalwDns,
+  isMalwDnsEnabled,
+  buildDnsQuery,
+  parseDnsARecord,
+  fetchDohH2,
   isPrivateHost,
   allowedTarget,
   findClientHelloSni,
   buildTlsPieces,
   canonicalizeIp,
-  isPrivateHost,
-  allowedTarget,
   resolveTargetHost,
   lookupPublicIp,
 };

@@ -15,16 +15,18 @@
   const ICON_PRESETS = [
     {
       id: 'home',
+      category: 'nav',
       label: 'Дом',
       paths: [
         ['path', 'M3 10.5 12 3l9 7.5'],
         ['path', 'M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5'],
       ],
     },
-    { id: 'arrow-left', label: 'Назад', paths: [['path', 'm15 18-6-6 6-6']] },
-    { id: 'arrow-right', label: 'Вперёд', paths: [['path', 'm9 18 6-6-6-6']] },
+    { id: 'arrow-left', category: 'nav', label: 'Назад', paths: [['path', 'm15 18-6-6 6-6']] },
+    { id: 'arrow-right', category: 'nav', label: 'Вперёд', paths: [['path', 'm9 18 6-6-6-6']] },
     {
       id: 'refresh',
+      category: 'nav',
       label: 'Обновить',
       paths: [
         ['path', 'M21 12a9 9 0 1 1-2.64-6.36'],
@@ -33,6 +35,7 @@
     },
     {
       id: 'star',
+      category: 'style',
       label: 'Звезда',
       paths: [
         ['path', 'm12 2.5 2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9z'],
@@ -40,6 +43,7 @@
     },
     {
       id: 'heart',
+      category: 'style',
       label: 'Сердце',
       paths: [
         [
@@ -50,12 +54,19 @@
     },
     {
       id: 'sparkle',
+      category: 'style',
       label: 'Искра',
       paths: [['path', 'm12 3 2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z']],
     },
-    { id: 'bolt', label: 'Молния', paths: [['path', 'M13 2 4 14h7l-1 8 10-12h-7z']] },
+    {
+      id: 'bolt',
+      category: 'tools',
+      label: 'Молния',
+      paths: [['path', 'M13 2 4 14h7l-1 8 10-12h-7z']],
+    },
     {
       id: 'flame',
+      category: 'style',
       label: 'Огонь',
       paths: [
         [
@@ -66,6 +77,7 @@
     },
     {
       id: 'crown',
+      category: 'style',
       label: 'Корона',
       paths: [
         ['path', 'm3 18 1.5-10 4.5 4 3-6 3 6 4.5-4L21 18z'],
@@ -74,6 +86,7 @@
     },
     {
       id: 'music',
+      category: 'media',
       label: 'Музыка',
       paths: [
         ['path', 'M9 18V5l11-2v13'],
@@ -83,6 +96,7 @@
     },
     {
       id: 'video',
+      category: 'media',
       label: 'Видео',
       paths: [
         ['rect', { x: 2.5, y: 5.5, width: 14, height: 13, rx: 2.5 }],
@@ -91,6 +105,7 @@
     },
     {
       id: 'camera',
+      category: 'media',
       label: 'Камера',
       paths: [
         [
@@ -102,11 +117,13 @@
     },
     {
       id: 'message',
+      category: 'tools',
       label: 'Чат',
       paths: [['path', 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z']],
     },
     {
       id: 'bell',
+      category: 'tools',
       label: 'Колокол',
       paths: [
         ['path', 'M6 8a6 6 0 0 1 12 0c0 7 3 8.5 3 8.5H3s3-1.5 3-8.5'],
@@ -115,6 +132,7 @@
     },
     {
       id: 'settings',
+      category: 'tools',
       label: 'Шестерёнка',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 3 }],
@@ -126,11 +144,13 @@
     },
     {
       id: 'sliders',
+      category: 'tools',
       label: 'Слайдеры',
       paths: [['path', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6']],
     },
     {
       id: 'palette',
+      category: 'style',
       label: 'Палитра',
       paths: [
         [
@@ -145,6 +165,7 @@
     },
     {
       id: 'brush',
+      category: 'style',
       label: 'Кисть',
       paths: [
         ['path', 'm9.06 11.9 8.07-8.06a2.85 2.85 0 1 1 4.03 4.03l-8.06 8.08'],
@@ -154,9 +175,15 @@
         ],
       ],
     },
-    { id: 'code', label: 'Код', paths: [['path', 'm8 6-6 6 6 6M16 6l6 6-6 6']] },
+    {
+      id: 'code',
+      category: 'tools',
+      label: 'Код',
+      paths: [['path', 'm8 6-6 6 6 6M16 6l6 6-6 6']],
+    },
     {
       id: 'puzzle',
+      category: 'tools',
       label: 'Пазл',
       paths: [
         [
@@ -167,6 +194,7 @@
     },
     {
       id: 'pin',
+      category: 'nav',
       label: 'Булавка',
       paths: [
         ['path', 'M12 17v5'],
@@ -178,6 +206,7 @@
     },
     {
       id: 'eye',
+      category: 'tools',
       label: 'Глаз',
       paths: [
         ['path', 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z'],
@@ -186,11 +215,13 @@
     },
     {
       id: 'shield',
+      category: 'tools',
       label: 'Щит',
       paths: [['path', 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z']],
     },
     {
       id: 'search',
+      category: 'nav',
       label: 'Лупа',
       paths: [
         ['circle', { cx: 11, cy: 11, r: 7 }],
@@ -199,6 +230,7 @@
     },
     {
       id: 'globe',
+      category: 'nav',
       label: 'Глобус',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 9 }],
@@ -211,6 +243,7 @@
     },
     {
       id: 'compass',
+      category: 'nav',
       label: 'Компас',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 9 }],
@@ -219,11 +252,13 @@
     },
     {
       id: 'moon',
+      category: 'style',
       label: 'Луна',
       paths: [['path', 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z']],
     },
     {
       id: 'sun',
+      category: 'style',
       label: 'Солнце',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 4 }],
@@ -235,6 +270,7 @@
     },
     {
       id: 'smile',
+      category: 'style',
       label: 'Смайл',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 9 }],
@@ -244,6 +280,7 @@
     },
     {
       id: 'folder',
+      category: 'nav',
       label: 'Папка',
       paths: [
         ['path', 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z'],
@@ -251,6 +288,7 @@
     },
     {
       id: 'download',
+      category: 'tools',
       label: 'Загрузка',
       paths: [
         ['path', 'M12 3v12'],
@@ -260,11 +298,13 @@
     },
     {
       id: 'bookmark',
+      category: 'nav',
       label: 'Закладка',
       paths: [['path', 'M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z']],
     },
     {
       id: 'clock',
+      category: 'tools',
       label: 'Часы',
       paths: [
         ['circle', { cx: 12, cy: 12, r: 9 }],
@@ -273,6 +313,7 @@
     },
     {
       id: 'maximize',
+      category: 'nav',
       label: 'Экран',
       paths: [
         [
@@ -283,6 +324,7 @@
     },
     {
       id: 'link',
+      category: 'nav',
       label: 'Ссылка',
       paths: [
         ['path', 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'],
@@ -291,6 +333,7 @@
     },
     {
       id: 'qr',
+      category: 'tools',
       label: 'QR-код',
       paths: [
         ['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1 }],
@@ -301,11 +344,13 @@
     },
     {
       id: 'play',
+      category: 'media',
       label: 'Плей',
       paths: [['path', 'M6 4.5 19 12 6 19.5z']],
     },
     {
       id: 'skip-back',
+      category: 'media',
       label: 'Пред. видео',
       paths: [
         ['path', 'M19 19 9 12l10-7z'],
@@ -314,6 +359,7 @@
     },
     {
       id: 'skip-next',
+      category: 'media',
       label: 'След. видео',
       paths: [
         ['path', 'M5 5l10 7-10 7z'],
@@ -322,20 +368,302 @@
     },
     {
       id: 'power',
+      category: 'tools',
       label: 'Закрыть',
       paths: [
         ['path', 'M12 2v10'],
         ['path', 'M18.4 6.6a9 9 0 1 1-12.8 0'],
       ],
     },
+    {
+      id: 'bot',
+      category: 'tools',
+      label: 'Бот',
+      paths: [
+        ['path', 'M12 8V4H8'],
+        ['rect', { x: 4, y: 8, width: 16, height: 12, rx: 2 }],
+        ['path', 'M2 14h2M20 14h2M9 13v2M15 13v2'],
+      ],
+    },
+    {
+      id: 'layers',
+      category: 'nav',
+      label: 'Вкладки',
+      paths: [
+        ['path', 'm12 2 9 5-9 5-9-5 9-5z'],
+        ['path', 'm3 12 9 5 9-5'],
+        ['path', 'm3 17 9 5 9-5'],
+      ],
+    },
+    {
+      id: 'scissors',
+      category: 'tools',
+      label: 'Ножницы',
+      paths: [
+        ['circle', { cx: 6, cy: 6, r: 3 }],
+        ['circle', { cx: 6, cy: 18, r: 3 }],
+        ['path', 'M20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12'],
+      ],
+    },
+    {
+      id: 'copy',
+      category: 'tools',
+      label: 'Копия',
+      paths: [
+        ['rect', { x: 9, y: 9, width: 12, height: 12, rx: 2 }],
+        ['path', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
+      ],
+    },
+    {
+      id: 'trash',
+      category: 'tools',
+      label: 'Корзина',
+      paths: [
+        ['path', 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2'],
+        ['path', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'],
+      ],
+    },
+    {
+      id: 'plus',
+      category: 'tools',
+      label: 'Плюс',
+      paths: [['path', 'M12 5v14M5 12h14']],
+    },
+    {
+      id: 'minus',
+      category: 'tools',
+      label: 'Минус',
+      paths: [['path', 'M5 12h14']],
+    },
+    {
+      id: 'check',
+      category: 'tools',
+      label: 'Галочка',
+      paths: [['path', 'm5 13 4 4L19 7']],
+    },
+    {
+      id: 'x',
+      category: 'tools',
+      label: 'Крестик',
+      paths: [['path', 'M18 6 6 18M6 6l12 12']],
+    },
+    {
+      id: 'lock',
+      category: 'tools',
+      label: 'Замок',
+      paths: [
+        ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+        ['path', 'M8 11V7a4 4 0 0 1 8 0v4'],
+      ],
+    },
+    {
+      id: 'unlock',
+      category: 'tools',
+      label: 'Открыт',
+      paths: [
+        ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
+        ['path', 'M8 11V7a4 4 0 0 1 7.6-1.7'],
+      ],
+    },
+    {
+      id: 'volume',
+      category: 'media',
+      label: 'Громкость',
+      paths: [
+        ['path', 'M11 5 6 9H2v6h4l5 4z'],
+        ['path', 'M15.5 8.5a5 5 0 0 1 0 7'],
+        ['path', 'M18.5 6a8.5 8.5 0 0 1 0 12'],
+      ],
+    },
+    {
+      id: 'volume-mute',
+      category: 'media',
+      label: 'Без звука',
+      paths: [
+        ['path', 'M11 5 6 9H2v6h4l5 4z'],
+        ['path', 'm22 9-6 6M16 9l6 6'],
+      ],
+    },
+    {
+      id: 'headphones',
+      category: 'media',
+      label: 'Наушники',
+      paths: [
+        ['path', 'M3 18v-6a9 9 0 0 1 18 0v6'],
+        [
+          'path',
+          'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z',
+        ],
+      ],
+    },
+    {
+      id: 'tv',
+      category: 'media',
+      label: 'ТВ',
+      paths: [
+        ['rect', { x: 2, y: 7, width: 20, height: 14, rx: 2 }],
+        ['path', 'm17 2-5 5-5-5'],
+      ],
+    },
+    {
+      id: 'smartphone',
+      category: 'media',
+      label: 'Телефон',
+      paths: [
+        ['rect', { x: 6, y: 2, width: 12, height: 20, rx: 2 }],
+        ['path', 'M12 18h.01'],
+      ],
+    },
+    {
+      id: 'wand',
+      category: 'style',
+      label: 'Магия',
+      paths: [
+        ['path', 'm15 4-1 4-4 1 4 1 1 4 1-4 4-1-4-1-1-4z'],
+        ['path', 'm3 21 9-9'],
+      ],
+    },
+    {
+      id: 'filter',
+      category: 'tools',
+      label: 'Фильтр',
+      paths: [['path', 'M3 4h18l-7 8.5V19l-4 2v-8.5z']],
+    },
+    {
+      id: 'tag',
+      category: 'nav',
+      label: 'Тег',
+      paths: [
+        ['path', 'M12 2H4a2 2 0 0 0-2 2v8l8.6 8.6a2 2 0 0 0 2.8 0l7.2-7.2a2 2 0 0 0 0-2.8z'],
+        ['circle', { cx: 7, cy: 7, r: 1 }],
+      ],
+    },
+    {
+      id: 'award',
+      category: 'style',
+      label: 'Награда',
+      paths: [
+        ['circle', { cx: 12, cy: 8, r: 6 }],
+        ['path', 'M15.477 12.89 17 22l-5-3-5 3 1.523-9.11'],
+      ],
+    },
+    {
+      id: 'rocket',
+      category: 'style',
+      label: 'Ракета',
+      paths: [
+        [
+          'path',
+          'M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z',
+        ],
+        [
+          'path',
+          'm12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z',
+        ],
+      ],
+    },
+    {
+      id: 'ghost',
+      category: 'style',
+      label: 'Призрак',
+      paths: [
+        ['path', 'M9 10h.01M15 10h.01'],
+        ['path', 'M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z'],
+      ],
+    },
+    {
+      id: 'coffee',
+      category: 'style',
+      label: 'Кофе',
+      paths: [
+        ['path', 'M17 8h1a4 4 0 1 1 0 8h-1'],
+        ['path', 'M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z'],
+        ['path', 'M6 2v3M10 2v3M14 2v3'],
+      ],
+    },
+    {
+      id: 'terminal',
+      category: 'tools',
+      label: 'Терминал',
+      paths: [['path', 'm4 17 6-6-6-6M12 19h8']],
+    },
+    {
+      id: 'database',
+      category: 'tools',
+      label: 'База',
+      paths: [
+        ['ellipse', { cx: 12, cy: 5, rx: 8, ry: 3 }],
+        ['path', 'M4 5v14c0 1.66 3.58 3 8 3s8-1.34 8-3V5'],
+        ['path', 'M4 12c0 1.66 3.58 3 8 3s8-1.34 8-3'],
+      ],
+    },
+    {
+      id: 'wifi',
+      category: 'nav',
+      label: 'Сеть',
+      paths: [
+        ['path', 'M5 12.55a11 11 0 0 1 14.08 0'],
+        ['path', 'M8.5 16.05a6 6 0 0 1 7 0'],
+        ['path', 'M12 20h.01'],
+      ],
+    },
+    {
+      id: 'cloud',
+      category: 'nav',
+      label: 'Облако',
+      paths: [['path', 'M17.5 19H7a5 5 0 0 1-.5-9.98A7 7 0 0 1 20 11.5a4 4 0 0 1-2.5 7.5z']],
+    },
+    {
+      id: 'share',
+      category: 'nav',
+      label: 'Поделиться',
+      paths: [
+        ['circle', { cx: 18, cy: 5, r: 3 }],
+        ['circle', { cx: 6, cy: 12, r: 3 }],
+        ['circle', { cx: 18, cy: 19, r: 3 }],
+        ['path', 'm8.59 13.51 6.83 3.98M15.41 6.51l-6.82 3.98'],
+      ],
+    },
+    {
+      id: 'hash',
+      category: 'nav',
+      label: 'Хэштег',
+      paths: [['path', 'M4 9h16M4 15h16M10 3 8 21M16 3l-2 18']],
+    },
   ];
 
   const ICON_PRESET_MAP = new Map(ICON_PRESETS.map((item) => [item.id, item]));
-  const EMOJI_PRESETS = ['🐙', '✨', '⚡', '❤️', '🔥', '⭐', '🎵', '🎬', '📌', '⚙️', '🎨', '💬'];
+  const EMOJI_PRESETS = [
+    '🐙',
+    '✨',
+    '⚡',
+    '❤️',
+    '🔥',
+    '⭐',
+    '🎵',
+    '🎬',
+    '📌',
+    '⚙️',
+    '🎨',
+    '💬',
+    '🤖',
+    '🚀',
+    '💎',
+    '🌙',
+    '🌈',
+    '🎯',
+    '📸',
+    '🔖',
+    '🛡️',
+    '🎧',
+    '👑',
+    '🫧',
+  ];
 
   const FONT_STACKS = {
+    onest: "'Onest', var(--ui-font-fallback)",
     'google-sans-medium':
-      "'Google Sans Medium', 'Google Sans', 'Google Sans Flex', var(--ui-font-fallback)",
+      "'Google Sans', 'Google Sans Flex', 'Google Sans Medium', var(--ui-font-fallback)",
     inter: 'var(--ui-font-fallback)',
     system:
       "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
@@ -367,6 +695,7 @@
     btnStickers: 'Кнопка «Картинки в чат»',
     btnPluginsActive: 'Кнопка «Активные плагины»',
     btnChat: 'Кнопка «Сообщения сбоку»',
+    btnAgent: 'Кнопка «Окти (ИИ-агент)»',
     btnPanel: 'Кнопка «Настройки»',
     btnMin: 'Кнопка «Свернуть»',
     btnMax: 'Кнопка «Развернуть»',
@@ -1804,6 +2133,112 @@
 
   const APPLIED_IDS = new Set();
 
+  function setStylePropIfChanged(style, prop, value) {
+    if (value) {
+      if (style.getPropertyValue(prop) !== value) style.setProperty(prop, value);
+    } else if (style.getPropertyValue(prop)) {
+      style.removeProperty(prop);
+    }
+  }
+
+  function resolveShadowCss(cfg) {
+    switch (cfg.shadow) {
+      case 'soft':
+        return '0 4px 12px rgba(0, 0, 0, 0.24)';
+      case 'elevated':
+        return '0 10px 26px rgba(0, 0, 0, 0.38)';
+      case 'glow': {
+        const glowColor = cfg.borderColor || cfg.bgColor || 'var(--md-primary)';
+        return `0 0 14px color-mix(in srgb, ${glowColor} 65%, transparent), 0 0 4px ${glowColor}`;
+      }
+      case 'inset':
+        return 'inset 0 2px 7px rgba(0, 0, 0, 0.42)';
+      default:
+        return '';
+    }
+  }
+
+  function applyVisualStyles(id, styleTarget, cfg) {
+    if (!styleTarget) return;
+    const style = styleTarget.style;
+
+    applyComponentFont(id, styleTarget, cfg);
+
+    setStylePropIfChanged(style, 'color', cfg.fgColor || '');
+
+    if (cfg.bgGradientColor) {
+      const angle = Number.isFinite(Number(cfg.bgGradientAngle))
+        ? Number(cfg.bgGradientAngle)
+        : 135;
+      const fromColor = cfg.bgColor || 'var(--md-surface-container)';
+      setStylePropIfChanged(
+        style,
+        'background',
+        `linear-gradient(${angle}deg, ${fromColor}, ${cfg.bgGradientColor})`,
+      );
+    } else {
+      setStylePropIfChanged(style, 'background', cfg.bgColor || '');
+    }
+
+    const hasCustomBorder = Boolean(cfg.borderColor || cfg.borderWidth > 0 || cfg.borderStyle);
+    setStylePropIfChanged(style, 'border-color', cfg.borderColor || '');
+    setStylePropIfChanged(
+      style,
+      '--octo-comp-border-w',
+      cfg.borderWidth > 0 ? `${cfg.borderWidth}px` : '',
+    );
+    setStylePropIfChanged(style, '--octo-comp-border-s', cfg.borderStyle || '');
+    styleTarget.classList.toggle('has-custom-border', hasCustomBorder);
+
+    setStylePropIfChanged(style, 'box-shadow', resolveShadowCss(cfg));
+
+    if (cfg.backdropBlur > 0) {
+      const blurVal = `blur(${cfg.backdropBlur}px) saturate(140%)`;
+      setStylePropIfChanged(style, 'backdrop-filter', blurVal);
+      setStylePropIfChanged(style, '-webkit-backdrop-filter', blurVal);
+    } else {
+      setStylePropIfChanged(style, 'backdrop-filter', '');
+      setStylePropIfChanged(style, '-webkit-backdrop-filter', '');
+    }
+
+    if (cfg.hoverEffect) {
+      setAttrIfChanged(styleTarget, 'data-octo-hover', cfg.hoverEffect);
+    } else {
+      removeAttrIfPresent(styleTarget, 'data-octo-hover');
+    }
+
+    setStylePropIfChanged(style, 'font-size', cfg.fontSize > 0 ? `${cfg.fontSize}px` : '');
+    setStylePropIfChanged(style, 'font-weight', cfg.fontWeight || '');
+    setStylePropIfChanged(style, 'text-transform', cfg.textTransform || '');
+    setStylePropIfChanged(
+      style,
+      'letter-spacing',
+      typeof cfg.letterSpacing === 'number' && cfg.letterSpacing !== 0
+        ? `${cfg.letterSpacing}px`
+        : '',
+    );
+    setStylePropIfChanged(
+      style,
+      'border-radius',
+      typeof cfg.radius === 'number' && cfg.radius >= 0 ? `${cfg.radius}px` : '',
+    );
+    setStylePropIfChanged(
+      style,
+      'padding-inline',
+      typeof cfg.paddingX === 'number' && cfg.paddingX >= 0 ? `${cfg.paddingX}px` : '',
+    );
+    setStylePropIfChanged(
+      style,
+      'padding-block',
+      typeof cfg.paddingY === 'number' && cfg.paddingY >= 0 ? `${cfg.paddingY}px` : '',
+    );
+    setStylePropIfChanged(
+      style,
+      'opacity',
+      cfg.opacity && cfg.opacity < 100 ? String(cfg.opacity / 100) : '',
+    );
+  }
+
   function applySingleConfig(id, cfg, target) {
     const orig = captureOriginals(id, target);
     const { styleTarget, hideTarget } = visualHostOf(target);
@@ -1817,39 +2252,10 @@
     const supportsIcon = catalogMeta ? catalogMeta.supportsIcon : hasIconSupport(id, target);
     if (supportsIcon) applyComponentIcon(id, target, cfg);
 
-    applyComponentFont(id, styleTarget, cfg);
-
-    if (cfg.fgColor) styleTarget.style.color = cfg.fgColor;
-    else styleTarget.style.removeProperty('color');
-
-    if (cfg.bgColor) styleTarget.style.background = cfg.bgColor;
-    else styleTarget.style.removeProperty('background');
-
-    if (cfg.borderColor) {
-      styleTarget.style.borderColor = cfg.borderColor;
-      styleTarget.classList.add('has-custom-border');
-    } else {
-      styleTarget.style.removeProperty('border-color');
-      styleTarget.classList.remove('has-custom-border');
-    }
-
-    if (cfg.fontSize > 0) styleTarget.style.fontSize = `${cfg.fontSize}px`;
-    else styleTarget.style.removeProperty('font-size');
-
-    if (cfg.fontWeight) styleTarget.style.fontWeight = cfg.fontWeight;
-    else styleTarget.style.removeProperty('font-weight');
+    applyVisualStyles(id, styleTarget, cfg);
 
     if (cfg.iconSize > 0) target.style.setProperty('--octo-comp-icon-size', `${cfg.iconSize}px`);
     else target.style.removeProperty('--octo-comp-icon-size');
-
-    if (typeof cfg.radius === 'number' && cfg.radius >= 0) {
-      styleTarget.style.borderRadius = `${cfg.radius}px`;
-    } else {
-      styleTarget.style.removeProperty('border-radius');
-    }
-
-    if (cfg.opacity && cfg.opacity < 100) styleTarget.style.opacity = String(cfg.opacity / 100);
-    else styleTarget.style.removeProperty('opacity');
 
     if (id === 'titlebar') {
       const rootStyle = document.documentElement.style;
@@ -1867,12 +2273,15 @@
       '#toolsGroup',
       '#pluginToolsGroup',
       '#customToolsGroup',
+      '#winControls',
     ]) {
       const group = document.querySelector(sel);
       if (!group) continue;
-      const buttons = Array.from(group.children).filter((child) => child.tagName === 'BUTTON');
-      const anyVisible = buttons.some(
-        (btn) => !btn.hidden && !btn.classList.contains('is-comp-hidden'),
+      const items = Array.from(group.children).filter(
+        (child) => child.tagName === 'BUTTON' || child.classList.contains('octo-topbar-sep'),
+      );
+      const anyVisible = items.some(
+        (item) => !item.hidden && !item.classList.contains('is-comp-hidden'),
       );
       group.classList.toggle('is-group-empty', !anyVisible);
     }
@@ -1883,6 +2292,11 @@
   function applyAll(customMap) {
     const map = customMap && typeof customMap === 'object' ? customMap : {};
     const isChild = Boolean(detectChildWindowKey());
+
+    if (!Object.keys(map).length && APPLIED_IDS.size === 0) {
+      if (!isChild) lastAppliedKey = '';
+      return;
+    }
 
     if (!isChild) {
       collectCatalog(false);
@@ -1944,10 +2358,20 @@
         runApply();
       });
     };
+    const syncChildObserver = () => {
+      if (Object.keys(latestMap).length > 0) {
+        if (!observer && document.body) {
+          observer = new MutationObserver(scheduleApply);
+          observer.observe(document.body, { childList: true, subtree: true });
+        }
+      } else if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+    };
     const startChildSync = () => {
-      runApply();
-      observer = new MutationObserver(scheduleApply);
-      observer.observe(document.body, { childList: true, subtree: true });
+      if (Object.keys(latestMap).length > 0) runApply();
+      syncChildObserver();
     };
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', startChildSync);
@@ -1958,6 +2382,7 @@
       window.octo.onUiCustom((nextMap) => {
         latestMap = nextMap && typeof nextMap === 'object' ? nextMap : {};
         runApply();
+        syncChildObserver();
       });
     }
   }
@@ -1973,6 +2398,7 @@
     collectCatalog,
     resolveTargets,
     applyAll,
+    applyVisualStyles,
     applyComponentFont,
     syncTopbarGroupVisibility,
     getPageTitle,
