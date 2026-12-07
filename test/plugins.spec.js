@@ -707,16 +707,19 @@ octo.onActivate(async () => {
 
     const listRow = manager.locator('.plugin-row').filter({ hasText: 'Flexible plugin' });
     await expect(listRow).toHaveCount(1);
-    const listRowBox = await listRow.boundingBox();
-    expect(listRowBox?.height).toBeLessThan(72);
+    await expect(listRow).toBeVisible();
+    await expect.poll(async () => (await listRow.boundingBox())?.height ?? 999).toBeLessThan(72);
     await listRow.locator('.plugin-row-btn').click();
 
     await manager.locator('[data-detail-tab="permissions"]').click();
     const detail = manager.locator('#pluginDetail');
     const permSwitch = (perm) => detail.locator(`[data-perm-toggle][data-perm="${perm}"]`);
     await expect(detail.locator('[data-perm-toggle]')).toHaveCount(24);
-    const firstRowBox = await detail.locator('.permission-toggle-row').first().boundingBox();
-    expect(firstRowBox?.height).toBeLessThan(110);
+    const firstPermRow = detail.locator('.permission-toggle-row').first();
+    await expect(firstPermRow).toBeVisible();
+    await expect
+      .poll(async () => (await firstPermRow.boundingBox())?.height ?? 999)
+      .toBeLessThan(110);
     await expect(permSwitch('page:css')).toHaveAttribute('aria-checked', 'true');
     await expect(permSwitch('page:script')).toHaveAttribute('aria-checked', 'true');
     await expect(permSwitch('clipboard')).toHaveAttribute('aria-checked', 'false');
