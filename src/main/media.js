@@ -1,6 +1,6 @@
 'use strict';
 
-const { ctx } = require('./app-context');
+const { ctx, activeContents } = require('./app-context');
 const { evalInPage } = require('./page-eval');
 
 /**
@@ -22,15 +22,41 @@ const { evalInPage } = require('./page-eval');
 const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
   const vw = window.innerWidth || 0;
   const vh = window.innerHeight || 0;
+  const isNodeVisible = (node) => {
+    if (!node || !node.isConnected) return false;
+    if (typeof node.checkVisibility === 'function') {
+      try {
+        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          return false;
+        }
+      } catch {
+        /* fallback к getComputedStyle ниже */
+      }
+    }
+    const style = getComputedStyle(node);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+  };
+  let activeModal = null;
+  let bestModalArea = 0;
+  for (const cand of document.querySelectorAll('[class*="DivBrowserModeContainer"], [role="dialog"], [aria-modal="true"]')) {
+    if (!isNodeVisible(cand) || cand.id?.startsWith('octo-')) continue;
+    if (!cand.querySelector('video')) continue;
+    const mr = cand.getBoundingClientRect();
+    const mw = Math.max(0, Math.min(mr.right, vw) - Math.max(mr.left, 0));
+    const mh = Math.max(0, Math.min(mr.bottom, vh) - Math.max(mr.top, 0));
+    const area = mw * mh;
+    if (mw > 200 && mh > 200 && area >= bestModalArea) {
+      bestModalArea = area;
+      activeModal = cand;
+    }
+  }
   const entries = [];
   for (const video of videos) {
     if (!video || !video.isConnected) continue;
+    if (activeModal && !activeModal.contains(video)) continue;
     const rect = video.getBoundingClientRect();
     if (rect.width <= 40 || rect.height <= 40) continue;
-    const style = getComputedStyle(video);
-    if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
-      continue;
-    }
+    if (!isNodeVisible(video)) continue;
     const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
     const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
     entries.push({ video, area: w * h });
@@ -44,7 +70,7 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
   }
   if (!allowFallback) return null;
   const list = entries.map((item) => item.video);
-  return list.find((video) => !video.paused && !video.ended) || list[0] || [...videos][0] || null;
+  return list.find((video) => !video.paused && !video.ended) || list[0] || (!activeModal && [...videos][0]) || null;
 }`;
 
 const PAGE_SCRIPT = `(() => {
@@ -229,7 +255,9 @@ const PAGE_SCRIPT = `(() => {
   const visible = (video) => {
     if (!video || !video.isConnected) return false;
     const rect = video.getBoundingClientRect();
-    return rect.width > 80 && rect.height > 80;
+    if (rect.width <= 80 || rect.height <= 80) return false;
+    const style = getComputedStyle(video);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
   };
 
   // Лента держит в DOM соседние ролики: размер у всех большой, поэтому
@@ -256,19 +284,21 @@ const PAGE_SCRIPT = `(() => {
   /**
    * Оставить звук одному ролику. После смены видео TikTok иногда продолжает
    * играть предыдущий <video>: на экране уже другой кадр, а звучит старый.
-   * Если на экране нет активного ролика или играет только один, не
-   * вмешиваемся — иначе можно поставить на паузу новый ролик во время скролла.
+   * Если открыта модалка (репосты, профиль, диалог), гасим также фоновые
+   * превью-видео за ней, даже если они геометрически в пределах окна.
    */
   const solePlayer = (allVideos = videos()) => {
     const playing = allVideos.filter((video) => !video.paused && !video.ended);
     if (playing.length < 2) return null;
-    const screen = playing.find(onScreen) || null;
+    const screen = ACTIVE_VIDEO_FN(playing, false) || playing.find(onScreen) || null;
     if (!screen) return null;
+    const modal = screen.closest('[class*="DivBrowserModeContainer"], [role="dialog"], [aria-modal="true"]');
     let paused = false;
     for (const video of playing) {
       if (video === screen) continue;
-      // Два ролика на экране или новый ролик уже въезжает в кадр — не мешаем.
-      if (onScreen(video) || inViewport(video)) continue;
+      // Вне активной модалки ставим на паузу даже «видимые по координатам» превью сетки.
+      if (!modal && (onScreen(video) || inViewport(video))) continue;
+      if (modal && modal.contains(video) && (onScreen(video) || inViewport(video))) continue;
       try {
         video.pause();
         paused = true;
@@ -364,12 +394,19 @@ const PAGE_SCRIPT = `(() => {
       if (video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
         const position = Number(video.currentTime) || 0;
         const seekable = video.seekable;
+        let nextPos = position;
         if (seekable && seekable.length > 0) {
           const end = seekable.end(seekable.length - 1);
-          video.currentTime = Number.isFinite(end) && end > 0 ? Math.min(position, end) : position;
-        } else {
-          video.currentTime = position;
+          const start = typeof seekable.start === 'function' ? seekable.start(0) : 0;
+          if (Number.isFinite(end) && end > start + 0.05) {
+            // Крошечный сдвиг (~2 мс) заставляет MSE-декодер реально сбросить старую текстуру,
+            // когда переприсваивание того же currentTime игнорируется конвейером.
+            nextPos = position + 0.01 < end ? position + 0.002 : Math.max(start, position - 0.002);
+          } else {
+            nextPos = Number.isFinite(end) && end > 0 ? Math.min(position, end) : position;
+          }
         }
+        video.currentTime = nextPos;
       }
       kick(video);
       if (!video.paused && !video.ended) video.play().catch(() => {});
@@ -824,6 +861,14 @@ const PAGE_SCRIPT = `(() => {
     }
   };
 
+  const onLoadedMetadata = (event) => {
+    const video = event.target;
+    if (!(video instanceof HTMLVideoElement) || video !== state.video) return;
+    state.frames = framesOf(video);
+    state.framesAt = Date.now();
+    state.frameAttempts = 0;
+  };
+
   // Первый кадр нового ролика иногда не доезжает до экрана: просим
   // композитор пересобрать слой только если за 180 мс кадры так и не пошли,
   // чтобы не дёргать здоровый видеослой на каждом старте.
@@ -850,6 +895,7 @@ const PAGE_SCRIPT = `(() => {
     document.addEventListener('error', onError, true);
     document.addEventListener('play', onPlay, true);
     document.addEventListener('pause', onPause, true);
+    document.addEventListener('loadedmetadata', onLoadedMetadata, true);
     document.addEventListener('playing', onPlaying, true);
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('click', onClick, true);
@@ -869,6 +915,7 @@ const PAGE_SCRIPT = `(() => {
     document.removeEventListener('error', onError, true);
     document.removeEventListener('play', onPlay, true);
     document.removeEventListener('pause', onPause, true);
+    document.removeEventListener('loadedmetadata', onLoadedMetadata, true);
     document.removeEventListener('playing', onPlaying, true);
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('click', onClick, true);
@@ -1003,7 +1050,7 @@ const RESUME_SCRIPT = `window.__octoMedia && window.__octoMedia.resume()`;
 const REPAINT_SCRIPT = `window.__octoMedia && window.__octoMedia.repaint()`;
 
 function contents() {
-  const wc = ctx.view?.webContents;
+  const wc = activeContents() || ctx.view?.webContents;
   return wc && !wc.isDestroyed() ? wc : null;
 }
 

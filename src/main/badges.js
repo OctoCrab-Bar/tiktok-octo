@@ -1341,22 +1341,32 @@ function badgesScript() {
 
   let timer = null;
   let dirtyWhileHidden = false;
+  const isScanPaused = () =>
+    document.visibilityState === 'hidden' ||
+    Boolean(document.fullscreenElement) ||
+    Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
   const schedule = () => {
     if (timer) return;
-    if (document.visibilityState === 'hidden') {
+    if (isScanPaused()) {
       dirtyWhileHidden = true;
       return;
     }
     timer = setTimeout(() => {
       timer = null;
+      if (isScanPaused()) {
+        dirtyWhileHidden = true;
+        return;
+      }
       dirtyWhileHidden = false;
       scan();
     }, 220);
   };
   const onVisibility = () => {
-    if (document.visibilityState !== 'hidden' && dirtyWhileHidden) schedule();
+    if (!isScanPaused() && dirtyWhileHidden) schedule();
   };
   document.addEventListener('visibilitychange', onVisibility);
+  document.addEventListener('fullscreenchange', onVisibility, true);
+  document.addEventListener('octo-pip-change', onVisibility);
 
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
@@ -1426,6 +1436,8 @@ function badgesScript() {
     stop() {
       observer.disconnect();
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('fullscreenchange', onVisibility, true);
+      document.removeEventListener('octo-pip-change', onVisibility);
       document.removeEventListener('keydown', onKeyDown, true);
       document.removeEventListener('pointerdown', onPointerDown, true);
       if (timer) clearTimeout(timer);

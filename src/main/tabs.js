@@ -724,6 +724,7 @@ function open(rawUrl, options = {}) {
   const wc = view.webContents;
   wc.setZoomFactor(readState().zoomFactor ?? 1);
   if (mainWc.isAudioMuted()) wc.setAudioMuted(true);
+  require('./document-pip').install(wc);
 
   const syncMeta = () => {
     if (wc.isDestroyed()) return;
@@ -835,6 +836,8 @@ function open(rawUrl, options = {}) {
     chatEnhancements.apply(wc);
     autoTheme.sync(wc).catch(() => {});
     player.applyToContents(wc);
+    require('./media').apply();
+    require('./fullscreen-nav').apply();
     require('./library').syncSeekMarkers(wc);
     require('./plugins').onPageReady(
       { url: wc.getURL(), title: wc.getTitle(), tabId: entry.id },
@@ -882,6 +885,7 @@ function open(rawUrl, options = {}) {
   });
   wc.on('enter-html-full-screen', () => {
     if (activeId !== entry.id) return;
+    require('./fullscreen-nav').onEnterFullscreen();
     ctx.htmlFullscreen = true;
     require('./app-context').setPanelOpen(false, { persist: false });
     layoutSoon();
@@ -889,6 +893,7 @@ function open(rawUrl, options = {}) {
   });
   wc.on('leave-html-full-screen', () => {
     if (activeId !== entry.id) return;
+    if (require('./fullscreen-nav').onLeaveFullscreen()) return;
     ctx.htmlFullscreen = false;
     layoutSoon();
     pushState();

@@ -10,6 +10,7 @@ const {
   setPanelOpen,
   toast,
   chatWidthLimit,
+  syncChatEngineViewport,
 } = require('./app-context');
 const { REGION_PRELOAD, CHAT_W, isTikTokUrl } = require('./shared');
 const { readState, writeState } = require('./store');
@@ -75,7 +76,38 @@ const signalToken = crypto.randomBytes(8).toString('hex');
 // шрифт, скроллбары и скрытие промо даёт общий косметический слой — его
 // применяем к панели так же, как к основному окну (см. applyChatStyles).
 const PANEL_CSS = `
-  [class*="DivSideNavContainer"],
+  [class*="DivSideNavContainer"]:not(
+    [data-octo-md3-chat-layout="sidebar"],
+    [data-octo-md3-chat-layout="list"],
+    [data-octo-md3-chat-layout="main"],
+    [data-octo-md3-chat-layout="frame"],
+    [data-e2e="chat-list-item"],
+    [data-e2e="message-input-area"],
+    [class*="SessionList" i],
+    [class*="ConversationList" i],
+    [class*="DivConversationList" i],
+    [class*="ChatList" i],
+    [class*="MessageList" i],
+    [class*="InboxList" i],
+    [class*="DivInboxList" i],
+    [class*="DivChatMain" i],
+    [class*="DivChatBox" i],
+    [class*="IMProvider" i],
+    [class*="ChatSideNavContainer" i],
+    [class*="InboxSideNavContainer" i],
+    [class*="MessageSideNavContainer" i],
+    [class*="IMSideNavContainer" i],
+    [data-octo-md3-chat-layout="sidebar"] *,
+    [data-octo-md3-chat-layout="list"] *,
+    [data-octo-md3-chat-layout="main"] *,
+    [data-octo-md3-chat-layout="frame"] *,
+    [class*="SessionList" i] *,
+    [class*="ConversationList" i] *,
+    [class*="ChatList" i] *,
+    [class*="MessageList" i] *,
+    [class*="InboxList" i] *,
+    :has([data-octo-md3-chat-layout="sidebar"], [data-octo-md3-chat-layout="list"], [data-octo-md3-chat-layout="main"], [data-octo-md3-chat-layout="frame"], [data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivInboxList" i], [class*="DivChatMain" i], [class*="DivChatBox" i], [class*="IMProvider" i])
+  ),
   [class*="DivHeaderContainer"],
   [data-e2e="tiktok-logo"],
   body footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
@@ -85,7 +117,7 @@ const PANEL_CSS = `
   [class*="FooterContainer" i]:not([class*="Chat" i]):not([class*="Message" i]) {
     display: none !important;
   }
-  [class*="DivBodyContainer"] {
+  [class*="DivBodyContainer"]:not([data-octo-md3-chat-clear]):not([data-octo-chat-keep-inset="1"]) {
     margin: 0 !important;
     padding: 0 !important;
   }
@@ -1122,6 +1154,12 @@ function ensureView() {
 
   wc.on('dom-ready', () => {
     logger.debug('chat', 'dom-ready', { url: logger.sanitizeUrl(wc.getURL()) });
+    if (ctx.chatCustomUi !== false && ctx.chatOpen) {
+      const b = view.getBounds();
+      if (b.width < 980) {
+        syncChatEngineViewport(view, { emulate: true, height: b.height, force: true });
+      }
+    }
     applyChatStyles(wc);
     chatBridge.apply(wc);
     require('./plugins').onChatReady(wc);
@@ -1219,6 +1257,12 @@ function ensureView() {
     panelCssKeys.delete(wc);
     cosmetics.resetFrameState(wc);
     chatEnhancements.resetFrameState(wc);
+    if (ctx.chatCustomUi !== false && ctx.chatOpen) {
+      const b = view.getBounds();
+      if (b.width < 980) {
+        syncChatEngineViewport(view, { emulate: true, height: b.height, force: true });
+      }
+    }
     logger.info('chat', 'did-navigate', {
       url: logger.sanitizeUrl(url),
       status: httpResponseCode,
@@ -1483,6 +1527,7 @@ function dispose() {
 
 function resetView() {
   close({ focus: false, destroy: true });
+  chatBridge.clearProfileCache();
   if (ctx.chatView) {
     try {
       if (ctx.win && !ctx.win.isDestroyed()) ctx.win.contentView.removeChildView(ctx.chatView);

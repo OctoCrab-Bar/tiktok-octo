@@ -208,6 +208,32 @@
     }
   }
 
+  function formatConvTime(ms, fallbackLabel = '') {
+    if (fallbackLabel) return fallbackLabel;
+    if (!ms) return '';
+    try {
+      const d = new Date(ms);
+      if (Number.isNaN(d.getTime())) return '';
+      const now = new Date();
+      const key = dateDayKey(ms);
+      if (key === dateDayKey(now.getTime())) {
+        const lang = window.octoI18n?.current?.().lang || 'ru';
+        return d.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' });
+      }
+      const yest = new Date(now.getTime() - 86400000);
+      if (key === dateDayKey(yest.getTime())) {
+        return tr('Вчера');
+      }
+      const lang = window.octoI18n?.current?.().lang || 'ru';
+      if (d.getFullYear() === now.getFullYear()) {
+        return d.toLocaleDateString(lang, { day: 'numeric', month: 'short' });
+      }
+      return d.toLocaleDateString(lang, { day: '2-digit', month: '2-digit', year: 'numeric' });
+    } catch {
+      return '';
+    }
+  }
+
   function dateDayKey(ms) {
     if (!ms) return '';
     const d = new Date(ms);
@@ -533,7 +559,7 @@
       const time = document.createElement('span');
       time.className = 'chat-conv-time';
       time.setAttribute('data-i18n-skip', '');
-      time.textContent = formatTime(conv.lastTime, conv.timeLabel);
+      time.textContent = formatConvTime(conv.lastTime, conv.timeLabel);
       timeWrap.appendChild(time);
 
       top.append(nameWrap, timeWrap);
@@ -561,11 +587,20 @@
       btn.addEventListener('click', () => {
         state.compactOpenThread = true;
         syncLayoutMode();
-        api.selectConversation({
-          id: conv.id,
-          domIndex: conv.domIndex,
-          title: conv.title,
-        });
+        Promise.resolve(
+          api.selectConversation({
+            id: conv.id,
+            domIndex: conv.domIndex,
+            title: conv.title,
+          }),
+        )
+          .then((res) => {
+            if (!res?.ok && !state.snapshot.activeConvId) {
+              state.compactOpenThread = false;
+              syncLayoutMode();
+            }
+          })
+          .catch(() => {});
       });
 
       frag.appendChild(btn);

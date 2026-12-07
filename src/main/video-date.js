@@ -1281,21 +1281,29 @@ function feedDateScript(locale = 'ru') {
 
     let timer = null;
     let dirtyWhileHidden = false;
+    const isScanPaused = () =>
+      document.visibilityState === 'hidden' ||
+      Boolean(document.fullscreenElement) ||
+      Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
     const schedule = () => {
       if (timer) return;
-      if (document.visibilityState === 'hidden') {
+      if (isScanPaused()) {
         dirtyWhileHidden = true;
         return;
       }
       timer = setTimeout(() => {
         timer = null;
+        if (isScanPaused()) {
+          dirtyWhileHidden = true;
+          return;
+        }
         dirtyWhileHidden = false;
         scan();
       }, 400);
     };
 
     const onVisibility = () => {
-      if (document.visibilityState !== 'hidden' && dirtyWhileHidden) schedule();
+      if (!isScanPaused() && dirtyWhileHidden) schedule();
     };
     let lastMediaUrl = location.href;
     const onMediaEvent = (event) => {
@@ -1307,6 +1315,8 @@ function feedDateScript(locale = 'ru') {
       schedule();
     };
     document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('fullscreenchange', onVisibility, true);
+    document.addEventListener('octo-pip-change', onVisibility);
     document.addEventListener('play', onMediaEvent, true);
     document.addEventListener('emptied', onMediaEvent, true);
     document.addEventListener('loadedmetadata', onMediaEvent, true);
@@ -1344,7 +1354,7 @@ function feedDateScript(locale = 'ru') {
     if (observeRoot) observer.observe(observeRoot, { childList: true, subtree: true });
 
     const refreshInterval = setInterval(() => {
-      if (document.visibilityState !== 'hidden') scan();
+      if (!isScanPaused()) scan();
     }, 60_000);
 
     window.__octoVideoDate = {
@@ -1365,6 +1375,8 @@ function feedDateScript(locale = 'ru') {
       stop() {
         observer.disconnect();
         document.removeEventListener('visibilitychange', onVisibility);
+        document.removeEventListener('fullscreenchange', onVisibility, true);
+        document.removeEventListener('octo-pip-change', onVisibility);
         document.removeEventListener('play', onMediaEvent, true);
         document.removeEventListener('emptied', onMediaEvent, true);
         document.removeEventListener('loadedmetadata', onMediaEvent, true);

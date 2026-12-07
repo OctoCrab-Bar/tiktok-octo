@@ -1,7 +1,7 @@
 'use strict';
 
 const { ipcMain } = require('electron');
-const { ctx, layout, pushState } = require('./app-context');
+const { ctx, activeContents, layout, pushState } = require('./app-context');
 const { evalInPage } = require('./page-eval');
 const i18n = require('./i18n');
 
@@ -24,7 +24,7 @@ let leaveTimer = null;
 let reenterTimer = null;
 
 function contents() {
-  const wc = ctx.view?.webContents;
+  const wc = activeContents() || ctx.view?.webContents;
   return wc && !wc.isDestroyed() ? wc : null;
 }
 
@@ -163,11 +163,10 @@ function pageScript(textLabels) {
           justify-content: center !important;
           cursor: pointer !important;
           color: var(--octo-md-on-surface, #f3edf7) !important;
-          background: color-mix(in srgb, var(--octo-md-surface-container-high, #2b2738) 86%, transparent) !important;
+          background: var(--octo-md-surface-container-high, rgba(43, 39, 56, 0.94)) !important;
           box-shadow:
             0 4px 16px rgba(0, 0, 0, 0.4),
             inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant, rgba(255, 255, 255, 0.22)) 60%, transparent) !important;
-          backdrop-filter: blur(10px) !important;
           transition:
             background-color 150ms cubic-bezier(0.2, 0, 0, 1),
             border-radius 180ms cubic-bezier(0.2, 0, 0, 1),
@@ -725,7 +724,7 @@ function pageScript(textLabels) {
         mountNav(fsEl);
         showNavTemporarily();
         if (!state.followTimer) {
-          state.followTimer = setInterval(autoFollow, 600);
+          state.followTimer = setInterval(autoFollow, 900);
         }
       } else {
         removeNav();

@@ -107,6 +107,7 @@
     }
     paintHue();
     if (document.visibilityState === 'hidden') return;
+    if (document.body?.classList.contains('is-pip')) return;
     if (lowSpecActive || (motionQuery && motionQuery.matches)) return;
     hueTimer = setInterval(paintHue, stepMsForSpeed());
   }

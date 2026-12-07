@@ -504,6 +504,57 @@ function chatWidthLimit(available = contentWidth()) {
 
 let viewHidden = false;
 let lastViewVisible = null;
+const chatEmulationState = new WeakMap();
+
+/**
+ * Держит десктопный viewport для скрытого движка `chatView` в режиме кастомного
+ * чата, чтобы TikTok не прятал список переписок в узкой 420px-панели.
+ */
+function syncChatEngineViewport(chat, { emulate = false, height = 900, force = false } = {}) {
+  const wc = chat?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  const targetH = Math.max(900, Math.round(Number(height) || 900));
+  const targetW = 1040;
+  const prev = chatEmulationState.get(wc);
+  if (emulate) {
+    if (!force && prev && prev.emulate && prev.width === targetW && prev.height === targetH) {
+      return;
+    }
+    try {
+      if (typeof wc.enableDeviceEmulation === 'function') {
+        wc.enableDeviceEmulation({
+          screenPosition: 'desktop',
+          screenSize: { width: targetW, height: targetH },
+          viewPosition: { x: 0, y: 0 },
+          deviceScaleFactor: 0,
+          viewSize: { width: targetW, height: targetH },
+          scale: 1,
+        });
+        chatEmulationState.set(wc, { emulate: true, width: targetW, height: targetH });
+        logger.debug('chat', 'engine viewport emulation enabled', {
+          width: targetW,
+          height: targetH,
+        });
+      }
+    } catch (err) {
+      logger.warn('chat', 'enableDeviceEmulation failed', {
+        err: String(err?.message || err).slice(0, 120),
+      });
+    }
+  } else if (force || (prev && prev.emulate)) {
+    try {
+      if (typeof wc.disableDeviceEmulation === 'function') {
+        wc.disableDeviceEmulation();
+      }
+      chatEmulationState.delete(wc);
+      if (prev && prev.emulate) {
+        logger.debug('chat', 'engine viewport emulation disabled');
+      }
+    } catch {
+      /* webContents закрывается */
+    }
+  }
+}
 
 function getTabs() {
   try {
@@ -718,6 +769,11 @@ function layout() {
       if (showEngine) {
         const previous = chat.getBounds();
         chat.setBounds(chatRect);
+        const emulateViewport = Boolean(useCustomChat && chatRect.width < 980);
+        syncChatEngineViewport(chat, {
+          emulate: emulateViewport,
+          height: chatRect.height,
+        });
         // Размер поменялся без участия окна: страница сообщений может остаться
         // в старой раскладке, пока не дёрнуть край окна. Пусть пересоберёт сама.
         if (
@@ -726,6 +782,8 @@ function layout() {
         ) {
           ctx.chatRelayout(chat);
         }
+      } else {
+        syncChatEngineViewport(chat, { emulate: false });
       }
     }
 
@@ -1607,6 +1665,7 @@ module.exports = {
   setUiScale,
   clampUiScale,
   syncViewVisibility,
+  syncChatEngineViewport,
   activeView,
   activeContents,
   contentWidth,

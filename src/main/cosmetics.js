@@ -645,6 +645,7 @@ const NATIVE_NAV_FLUSH_MARK = 'data-octo-native-nav-flush';
 const NATIVE_NAV_WIDE_MARK = 'data-octo-native-nav-wide';
 const NATIVE_NAV_POS_MARK = 'data-octo-native-nav-pos';
 const NATIVE_NAV_GRID_MARK = 'data-octo-native-nav-grid';
+const NATIVE_NAV_CHAT_KEEP_INSET_MARK = 'data-octo-chat-keep-inset';
 const ORPHAN_TIP_MARK = 'data-octo-orphaned-tip';
 
 // Нативное левое меню TikTok скрываем полностью — его заменяет собственное
@@ -686,9 +687,11 @@ const NATIVE_NAV_HIDE_CSS = `
   [${NATIVE_NAV_MARK}="1"] {
     display: none !important;
   }
-  [class*="DivBodyContainer"],
-  [class*="DivLayoutContainer"],
-  [class*="DivMainContainer"],
+  :is(
+    [class*="DivBodyContainer"],
+    [class*="DivLayoutContainer"],
+    [class*="DivMainContainer"]
+  ):not([data-octo-md3-chat-clear]):not([${NATIVE_NAV_CHAT_KEEP_INSET_MARK}="1"]),
   [${NATIVE_NAV_FLUSH_MARK}="1"] {
     margin-inline-start: 0 !important;
     padding-inline-start: 0 !important;
@@ -810,6 +813,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
   const WIDE = '${NATIVE_NAV_WIDE_MARK}';
   const POS = '${NATIVE_NAV_POS_MARK}';
   const GRID = '${NATIVE_NAV_GRID_MARK}';
+  const KEEP_CHAT_INSET = '${NATIVE_NAV_CHAT_KEEP_INSET_MARK}';
   const ORPHAN_TIP = '${ORPHAN_TIP_MARK}';
   // Сам чат: список переписок, поле ввода, обёртки IM. Внутри них пункты ленты
   // не ищем — это ссылки в сообщениях, а не меню.
@@ -993,6 +997,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
 
   const scan = () => {
     if (scanning) return;
+    if (!document.documentElement) return;
     scanning = true;
     lastScanAt = Date.now();
     try {
@@ -1122,8 +1127,30 @@ const NATIVE_NAV_HIDE_JS = `(() => {
           if (!activeMarked.has(node)) delAttr(node, MARK);
         });
         clearFlushAttrs();
+        const hasFixedChatPanel = Array.from(
+          document.querySelectorAll('div, nav, aside, section'),
+        ).some((el) => {
+          if (isOctoEl(el) || el.getAttribute(MARK) === '1' || !isVisibleBox(el)) return false;
+          if (el.closest('header, [role="banner"], [role="dialog"], [role="menu"]')) return false;
+          const st = getComputedStyle(el);
+          if (st.position !== 'fixed' && st.position !== 'absolute') return false;
+          const r = el.getBoundingClientRect();
+          if (startEdge(r) > 120 || r.width < 36 || r.width > 460 || r.height < 200) return false;
+          return !el.matches('[class*="DivChatMain" i], [class*="ChatArea" i]');
+        });
+        document
+          .querySelectorAll(
+            '[class*="DivBodyContainer"], [class*="DivLayoutContainer"], [class*="DivMainContainer"]',
+          )
+          .forEach((node) => {
+            if (hasFixedChatPanel) setAttr(node, KEEP_CHAT_INSET, '1');
+            else delAttr(node, KEEP_CHAT_INSET);
+          });
         return;
       }
+      document
+        .querySelectorAll('[' + KEEP_CHAT_INSET + ']')
+        .forEach((node) => delAttr(node, KEEP_CHAT_INSET));
 
       let contentRoots = Array.from(document.querySelectorAll(ROOT_SELECTOR)).filter((el) => {
         if (
@@ -1397,8 +1424,12 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       '], [data-octo-md3-surface="sidenav"], [class*="SideNav"], [class*="Sidebar"], [class*="Layout"], [class*="MainContainer"], [class*="BodyContainer"], [role="tooltip"], [class*="TUXTooltip"], [class*="TUXPopover"], [data-floating-ui-portal]';
     const SKIP_ADDED_TAGS = new Set(['SVG', 'PATH', 'VIDEO', 'IMG', 'CANVAS']);
     let timer = null;
+    const isUiOccluded = () =>
+      document.visibilityState === 'hidden' ||
+      Boolean(document.fullscreenElement) ||
+      Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
     const schedule = () => {
-      if (document.visibilityState === 'hidden') {
+      if (isUiOccluded()) {
         dirtyWhileHidden = true;
         return;
       }
@@ -1407,7 +1438,7 @@ const NATIVE_NAV_HIDE_JS = `(() => {
       const delay = elapsed < 400 ? Math.max(180, 400 - elapsed) : 180;
       timer = setTimeout(() => {
         timer = null;
-        if (document.visibilityState === 'hidden') {
+        if (isUiOccluded()) {
           dirtyWhileHidden = true;
           return;
         }
@@ -1463,12 +1494,15 @@ const NATIVE_NAV_HIDE_JS = `(() => {
         attributeFilter: ['class', 'style', 'data-octo-md3-chat-layout'],
       });
     }
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'hidden' && dirtyWhileHidden) {
+    const onOccludeResume = () => {
+      if (!isUiOccluded() && dirtyWhileHidden) {
         dirtyWhileHidden = false;
         schedule();
       }
-    });
+    };
+    document.addEventListener('visibilitychange', onOccludeResume);
+    document.addEventListener('fullscreenchange', onOccludeResume, true);
+    document.addEventListener('octo-pip-change', onOccludeResume);
     window.addEventListener('resize', schedule, { passive: true });
     window.addEventListener('popstate', schedule, { passive: true });
     window.__octoNativeNavHide = { scan };
@@ -1813,7 +1847,9 @@ const COMMENTS_PANEL_CLEANUP_JS = `(() => {
     window.__octoCommentsPanel.stop();
     return;
   }
-  document.documentElement.removeAttribute('${COMMENTS_PANEL_MARK}');
+  if (document.documentElement) {
+    document.documentElement.removeAttribute('${COMMENTS_PANEL_MARK}');
+  }
 })()`;
 
 const RAINBOW_HUE_ATTR = 'data-octo-rainbow';
@@ -1880,13 +1916,17 @@ function rainbowScript(config = getThemeRainbow()) {
   };
 
   let timer = null;
+  const isRainbowPaused = () =>
+    document.visibilityState === 'hidden' ||
+    Boolean(document.fullscreenElement) ||
+    Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
   const sync = () => {
     if (timer) {
       clearInterval(timer);
       timer = null;
     }
     paint();
-    if (document.visibilityState === 'hidden') return;
+    if (isRainbowPaused()) return;
     if (mq && mq.matches) return;
     timer = setInterval(paint, stepMsForSpeed());
   };
@@ -1903,6 +1943,8 @@ function rainbowScript(config = getThemeRainbow()) {
   };
 
   document.addEventListener('visibilitychange', onVisibility);
+  document.addEventListener('fullscreenchange', onVisibility, true);
+  document.addEventListener('octo-pip-change', onVisibility);
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
   if (mq && typeof mq.addEventListener === 'function') {
     mq.addEventListener('change', onMotion);
@@ -1922,6 +1964,8 @@ function rainbowScript(config = getThemeRainbow()) {
       clearTimeout(scrollTimer);
       scrolling = false;
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('fullscreenchange', onVisibility, true);
+      document.removeEventListener('octo-pip-change', onVisibility);
       window.removeEventListener('scroll', onScroll, { capture: true });
       if (mq && typeof mq.removeEventListener === 'function') {
         mq.removeEventListener('change', onMotion);

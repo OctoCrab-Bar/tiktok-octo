@@ -33,6 +33,7 @@ const ACTION_ATTR = 'data-octo-md3-action';
 const SURFACE_ATTR = 'data-octo-md3-surface';
 const FG_ATTR = 'data-octo-md3-fg';
 const CHAT_LAYOUT_ATTR = 'data-octo-md3-chat-layout';
+const CHAT_CLEAR_ATTR = 'data-octo-md3-chat-clear';
 const PROBE_ATTR = 'data-octo-md3-probe';
 const RIPPLE_ATTR = 'data-octo-md3-ripple';
 
@@ -1605,13 +1606,12 @@ const COMPONENT_CSS = `
   }
 
   /* --- Плеер, прогресс-бар и нижняя панель управления ---------------------- */
-  [${SURFACE_ATTR}="player-controls-wrap"] {
-    opacity: 1 !important;
-  }
-
-  [${SURFACE_ATTR}="player-seekbar"],
-  [class*="DivSeekBar"],
-  [class*="DivProgressBar"] {
+  :is(
+    [${SURFACE_ATTR}="player-controls-wrap"],
+    [${SURFACE_ATTR}="player-seekbar"],
+    [class*="DivSeekBar"],
+    [class*="DivProgressBar"]
+  ):not(:fullscreen *):not(:-webkit-full-screen *) {
     opacity: 1 !important;
   }
 
@@ -1841,11 +1841,6 @@ const COMPONENT_CSS = `
     opacity: 1 !important;
   }
 
-  [class*="DivVideoControlBottom"],
-  [class*="DivPlayerControls"],
-  [class*="DivBottomControls"],
-  [class*="DivMediaControl"],
-  [class*="DivControlBottom"],
   [${SURFACE_ATTR}="player-controls"] {
     opacity: 1 !important;
     background-color: color-mix(in srgb, var(--octo-md-surface-container) 92%, transparent) !important;
@@ -1853,25 +1848,11 @@ const COMPONENT_CSS = `
     color: var(--octo-md-on-surface) !important;
   }
 
-  :is(
-    [class*="DivVideoControlBottom"],
-    [class*="DivPlayerControls"],
-    [class*="DivBottomControls"],
-    [class*="DivMediaControl"],
-    [class*="DivControlBottom"],
-    [${SURFACE_ATTR}="player-controls"]
-  ) :where(div, span, p, label, time, button, [role="button"], svg):not([role="menu"]):not([role="menu"] *):not([role="listbox"]):not([role="listbox"] *):not([role="tooltip"]):not([role="tooltip"] *):not([class*="Popover" i]):not([class*="Popover" i] *):not([class*="Tooltip" i]):not([class*="Tooltip" i] *):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"] *):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"] *) {
+  [${SURFACE_ATTR}="player-controls"] :where(div, span, p, label, time, button, [role="button"], svg):not([role="menu"]):not([role="menu"] *):not([role="listbox"]):not([role="listbox"] *):not([role="tooltip"]):not([role="tooltip"] *):not([class*="Popover" i]):not([class*="Popover" i] *):not([class*="Tooltip" i]):not([class*="Tooltip" i] *):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"] *):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"] *) {
     opacity: 1 !important;
   }
 
-  :is(
-    [class*="DivVideoControlBottom"],
-    [class*="DivPlayerControls"],
-    [class*="DivBottomControls"],
-    [class*="DivMediaControl"],
-    [class*="DivControlBottom"],
-    [${SURFACE_ATTR}="player-controls"]
-  ) :where(div, span, p, label, time, a, strong, button, [role="button"], svg, g, path, circle, rect, line, polyline, polygon, ellipse, use):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-off"] *):not([${ACCENT_ATTR}="switch-thumb"]):not([${ACCENT_ATTR}="switch-track"]):not([${ACCENT_ATTR}="progress"]):not([${SURFACE_ATTR}="player-seekbar"]):not([${SURFACE_ATTR}="player-seekbar"] *):not([${SURFACE_ATTR}="player-seekbar-thumb"]):not([${SURFACE_ATTR}="player-volume-slider"]):not([${SURFACE_ATTR}="player-volume-slider"] *):not([${SURFACE_ATTR}="player-volume-thumb"]):not([data-e2e="cinema-playback-panel-volume"]):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"]):not([data-cinema-playback-panel="volume"] *):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not([${PROBE_ATTR}] *) {
+  [${SURFACE_ATTR}="player-controls"] :where(div, span, p, label, time, a, strong, button, [role="button"], svg, g, path, circle, rect, line, polyline, polygon, ellipse, use):not([${ACCENT_ATTR}="switch"]):not([${ACCENT_ATTR}="switch"] *):not([${ACCENT_ATTR}="switch-off"]):not([${ACCENT_ATTR}="switch-off"] *):not([${ACCENT_ATTR}="switch-thumb"]):not([${ACCENT_ATTR}="switch-track"]):not([${ACCENT_ATTR}="progress"]):not([${SURFACE_ATTR}="player-seekbar"]):not([${SURFACE_ATTR}="player-seekbar"] *):not([${SURFACE_ATTR}="player-seekbar-thumb"]):not([${SURFACE_ATTR}="player-volume-slider"]):not([${SURFACE_ATTR}="player-volume-slider"] *):not([${SURFACE_ATTR}="player-volume-thumb"]):not([data-e2e="cinema-playback-panel-volume"]):not([data-e2e="cinema-playback-panel-volume"] *):not([data-cinema-playback-panel="volume"]):not([data-cinema-playback-panel="volume"] *):not([class*="Badge" i]):not([${ACCENT_ATTR}="badge"]):not([${ICON_ATTR}="active"]):not([${ICON_ATTR}="active"] *):not([${ACTION_ATTR}="active"]):not([${ACTION_ATTR}="active"] *):not([${PROBE_ATTR}]):not([${PROBE_ATTR}] *) {
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -1917,12 +1898,16 @@ const COMPONENT_CSS = `
   :fullscreen,
   :fullscreen [class*="DivVideoWrapper"],
   :fullscreen [class*="DivBasicPlayerWrapper"],
+  :fullscreen [${SURFACE_ATTR}="video-stage"],
   :fullscreen video,
   :-webkit-full-screen,
   :-webkit-full-screen [class*="DivVideoWrapper"],
   :-webkit-full-screen [class*="DivBasicPlayerWrapper"],
+  :-webkit-full-screen [${SURFACE_ATTR}="video-stage"],
   :-webkit-full-screen video {
     border-radius: 0 !important;
+    box-shadow: none !important;
+    isolation: auto !important;
   }
 
   [class*="DivUserCard"],
@@ -2174,6 +2159,24 @@ const COMPONENT_CSS = `
     min-width: 0 !important;
     background-color: var(--octo-md-surface) !important;
     color: var(--octo-md-on-surface) !important;
+  }
+
+  html[${MD3_ATTR}] [${CHAT_CLEAR_ATTR}="1"],
+  [${CHAT_CLEAR_ATTR}="1"] {
+    margin-inline-start: var(--octo-md-chat-clear, 0px) !important;
+    width: auto !important;
+    max-width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
+  }
+
+  html[${MD3_ATTR}] [${CHAT_CLEAR_ATTR}="pos"],
+  [${CHAT_CLEAR_ATTR}="pos"] {
+    inset-inline-start: var(--octo-md-chat-clear, 0px) !important;
+    width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+    max-width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+    min-width: 0 !important;
+    box-sizing: border-box !important;
   }
 
   [class*="DivConversationList"],
@@ -3031,6 +3034,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     const SURFACE = '${SURFACE_ATTR}';
     const FG = '${FG_ATTR}';
     const CHAT_LAYOUT = '${CHAT_LAYOUT_ATTR}';
+    const CHAT_CLEAR = '${CHAT_CLEAR_ATTR}';
     const PROBE = '${PROBE_ATTR}';
     let MODE = '${mode}';
     let AMOLED = ${useAmoled ? 'true' : 'false'};
@@ -3432,6 +3436,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const c = parseRgb(value);
       return Boolean(
         c &&
+          c.a >= 0.35 &&
           c.g >= 55 &&
           c.b >= 55 &&
           c.r <= c.g * 0.68 &&
@@ -4084,6 +4089,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     let lastLayoutFallbackAt = 0;
     let layoutFallbackTimer = 0;
+    const clearChatClear = (el) => {
+      if (!el) return;
+      delAttrIfSet(el, CHAT_CLEAR);
+      el.style.removeProperty('--octo-md-chat-clear');
+      delete el.dataset.octoChatClearBase;
+      delete el.dataset.octoChatClearDelta;
+    };
+
     const syncMessagesLayout = () => {
       if (layoutFallbackTimer) {
         clearTimeout(layoutFallbackTimer);
@@ -4094,10 +4107,17 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (document.querySelector('[' + CHAT_LAYOUT + ']')) {
           document.querySelectorAll('[' + CHAT_LAYOUT + ']').forEach((el) => delAttrIfSet(el, CHAT_LAYOUT));
         }
+        if (document.querySelector('[' + CHAT_CLEAR + ']')) {
+          document.querySelectorAll('[' + CHAT_CLEAR + ']').forEach(clearChatClear);
+        }
         return;
       }
 
       const nextLayout = new Map();
+      const isRtl = document.documentElement
+        ? getComputedStyle(document.documentElement).direction === 'rtl'
+        : false;
+      const startEdge = (r, width) => (isRtl ? width - r.right : r.left);
       const mediaOrInputSelector =
         'iframe, img, video, canvas, input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"], button, a[href], [data-e2e="tiktok-logo"], [data-e2e^="nav-"]';
       const chatPaneSelector =
@@ -4267,9 +4287,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       const elapsedFallback = Date.now() - lastLayoutFallbackAt;
-      if (!workspace && elapsedFallback < 1200) {
-        layoutFallbackTimer = setTimeout(syncMessagesLayout, Math.max(50, 1200 - elapsedFallback));
-      } else if (!workspace && elapsedFallback >= 1200) {
+      if (!workspace && elapsedFallback < 250) {
+        layoutFallbackTimer = setTimeout(syncMessagesLayout, Math.max(50, 250 - elapsedFallback));
+      } else if (!workspace && elapsedFallback >= 250) {
         lastLayoutFallbackAt = Date.now();
         for (const candidate of document.querySelectorAll('div, section, aside, ul')) {
           if (
@@ -4321,11 +4341,38 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         }
       }
 
+      const hasFixedLeftRail = Array.from(
+        document.querySelectorAll('div, nav, aside, section'),
+      ).some((el) => {
+        if (
+          isOctoEl(el) ||
+          !isElVisible(el) ||
+          el.matches(chatPaneSelector) ||
+          el.closest('header, [role="banner"], [role="dialog"], [role="menu"]') ||
+          el.querySelector(chatPaneSelector)
+        ) {
+          return false;
+        }
+        const st = getComputedStyle(el);
+        if (st.position !== 'fixed' && st.position !== 'absolute') return false;
+        const r = el.getBoundingClientRect();
+        if (startEdge(r, vw) > 24 || r.width < 36 || r.width > 120 || r.height < 200) {
+          return false;
+        }
+        if (el.querySelector('[data-e2e="chat-list-item"], [data-e2e="dm-new-conversation-item"]')) {
+          return false;
+        }
+        return Boolean(el.querySelector('button, [role="button"], a[href], svg'));
+      });
+
+      let columnRoot = null;
+      let rightPane = null;
+      let isFrame = false;
+
       if (workspace) {
         const wsRect = workspace.getBoundingClientRect();
-        const isFrame = workspace.tagName === 'IFRAME';
-        let columnRoot = workspace;
-        let rightPane = null;
+        isFrame = workspace.tagName === 'IFRAME';
+        columnRoot = workspace;
         if (!isFrame) {
           let probe = workspace;
           while (probe && probe !== document.body && probe !== document.documentElement) {
@@ -4356,6 +4403,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
         const rootTarget = isFrame ? workspace : columnRoot;
         const rootRect = rootTarget.getBoundingClientRect();
+        const rootStyle = getComputedStyle(rootTarget);
+        const rootOutOfFlow = rootStyle.position === 'fixed' || rootStyle.position === 'absolute';
         const alreadyManaged =
           workspace.getAttribute(CHAT_LAYOUT) === 'frame' ||
           Boolean(
@@ -4371,8 +4420,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                 '="sidebar"]',
             ),
           );
-        let constrainedAncestor = !hasVisibleSideNav && rootRect.left >= 12;
-        if (!constrainedAncestor && !hasVisibleSideNav) {
+        let constrainedAncestor = !hasVisibleSideNav && !hasFixedLeftRail && !rootOutOfFlow && rootRect.left >= 12;
+        if (!constrainedAncestor && !hasVisibleSideNav && !hasFixedLeftRail && !rootOutOfFlow) {
           let probe = rootTarget.parentElement;
           while (probe && probe !== document.body && probe !== document.documentElement) {
             const pr = probe.getBoundingClientRect();
@@ -4446,7 +4495,41 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           if (isFrame) {
             nextLayout.set(workspace, 'frame');
           } else {
-            if (window.innerWidth >= 820 && rootRect.width >= 240 && rootRect.width < 460 && rightPane) {
+            const colParent = columnRoot.parentElement;
+            const colParentStyle = colParent ? getComputedStyle(colParent) : null;
+            const rightPaneStyle = rightPane ? getComputedStyle(rightPane) : null;
+            const inHorizFlex = Boolean(
+              colParentStyle &&
+                (colParentStyle.display === 'flex' || colParentStyle.display === 'inline-flex') &&
+                !String(colParentStyle.flexDirection || '').startsWith('column') &&
+                !rootOutOfFlow &&
+                rightPaneStyle &&
+                rightPaneStyle.position !== 'fixed' &&
+                rightPaneStyle.position !== 'absolute',
+            );
+            let hasWiderChild = columnRoot.scrollWidth > 352;
+            if (!hasWiderChild && inHorizFlex) {
+              for (const child of columnRoot.querySelectorAll('div, section, aside, ul')) {
+                if (!isElVisible(child)) continue;
+                const cr = child.getBoundingClientRect();
+                if (cr.width < 120 || cr.height < 120) continue;
+                const overflows = isRtl
+                  ? cr.left < rootRect.right - 352
+                  : cr.right > rootRect.left + 352;
+                if (overflows) {
+                  hasWiderChild = true;
+                  break;
+                }
+              }
+            }
+            if (
+              inHorizFlex &&
+              !hasWiderChild &&
+              window.innerWidth >= 820 &&
+              rootRect.width >= 240 &&
+              rootRect.width < 460 &&
+              rightPane
+            ) {
               const wasSidebar = columnRoot.getAttribute(CHAT_LAYOUT) === 'sidebar';
               const needSidebar = rootRect.width < 348 || (wasSidebar && rootRect.width <= 350);
               nextLayout.set(columnRoot, needSidebar ? 'sidebar' : 'list');
@@ -4459,7 +4542,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             }
           }
 
-          if (!hasVisibleSideNav) {
+          if (!hasVisibleSideNav && !hasFixedLeftRail && !rootOutOfFlow) {
             let node = rootTarget.parentElement;
             while (node && node !== document.body && node !== document.documentElement) {
               const prevLayout = node.getAttribute(CHAT_LAYOUT);
@@ -4482,7 +4565,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             }
           }
 
-          if (isFrame || anyHidden || anyFlushed || constrainedAncestor) {
+          if (isFrame || (!hasFixedLeftRail && !rootOutOfFlow && (anyHidden || anyFlushed || constrainedAncestor))) {
             for (const el of ancestors) {
               nextLayout.set(el, nextLayout.get(el) === 'flush' ? 'host-flush' : 'host');
             }
@@ -4494,6 +4577,108 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (!nextLayout.has(el)) delAttrIfSet(el, CHAT_LAYOUT);
       });
       for (const [el, val] of nextLayout) setAttrIfDiff(el, CHAT_LAYOUT, val);
+
+      let clearedMain = null;
+      if (!isFrame) {
+        let listBox = columnRoot && !columnRoot.matches(chatPaneSelector) ? columnRoot : null;
+        if (!listBox) {
+          const listCand = document.querySelector(
+            '[data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="SessionList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="InboxList" i]',
+          );
+          if (listCand && isElVisible(listCand)) {
+            const lr = listCand.getBoundingClientRect();
+            if (lr.width >= 180 && lr.width <= 480 && lr.height >= 200) listBox = listCand;
+          }
+        }
+        if (listBox) {
+          let mainBox =
+            rightPane &&
+            rightPane !== listBox &&
+            !rightPane.contains(listBox) &&
+            !listBox.contains(rightPane)
+              ? rightPane
+              : null;
+          if (!mainBox) {
+            const explicitMain = document.querySelector(
+              '[' + CHAT_LAYOUT + '="main"], ' + chatPaneSelector,
+            );
+            if (
+              explicitMain &&
+              isElVisible(explicitMain) &&
+              explicitMain !== listBox &&
+              !explicitMain.contains(listBox) &&
+              !listBox.contains(explicitMain)
+            ) {
+              mainBox = explicitMain;
+            }
+          }
+          if (!mainBox) {
+            const threadAnchor = document.querySelector(
+              '[data-e2e="dm-new-message-list"], [data-e2e="message-input-area"]',
+            );
+            let cur = threadAnchor;
+            let best = null;
+            while (
+              cur &&
+              cur !== document.body &&
+              cur !== document.documentElement &&
+              cur.id !== 'app' &&
+              cur.id !== 'root'
+            ) {
+              if (cur === listBox || cur.contains(listBox)) break;
+              const cr = cur.getBoundingClientRect();
+              if (cr.height >= 200 && cr.width >= 200) best = cur;
+              cur = cur.parentElement;
+            }
+            if (best && !listBox.contains(best)) mainBox = best;
+          }
+
+          if (mainBox) {
+            const listRect = listBox.getBoundingClientRect();
+            let effectiveListEnd = isRtl ? listRect.left : listRect.right;
+            for (const sub of listBox.querySelectorAll('div, section, aside, ul')) {
+              if (!isElVisible(sub)) continue;
+              const sr = sub.getBoundingClientRect();
+              if (sr.width < 180 || sr.height < 200) continue;
+              if (isRtl) {
+                if (sr.left < effectiveListEnd && sr.left >= vw * 0.35) effectiveListEnd = sr.left;
+              } else if (sr.right > effectiveListEnd && sr.right <= vw * 0.65) {
+                effectiveListEnd = sr.right;
+              }
+            }
+
+            const mainStyle = getComputedStyle(mainBox);
+            const isPos = mainStyle.position === 'fixed' || mainStyle.position === 'absolute';
+            const prevDelta = Number(mainBox.dataset.octoChatClearDelta) || 0;
+            let baseInset = Number(mainBox.dataset.octoChatClearBase);
+            if (!Number.isFinite(baseInset)) {
+              if (isPos) {
+                baseInset = parseFloat(isRtl ? mainStyle.right : mainStyle.left) || 0;
+              } else {
+                baseInset = parseFloat(isRtl ? mainStyle.marginRight : mainStyle.marginLeft) || 0;
+              }
+            }
+            const mainRect = mainBox.getBoundingClientRect();
+            const rawMainStart = isRtl ? mainRect.right + prevDelta : mainRect.left - prevDelta;
+            const overlap = isRtl
+              ? Math.ceil(rawMainStart - effectiveListEnd)
+              : Math.ceil(effectiveListEnd - rawMainStart);
+            const freeSpace = isRtl ? effectiveListEnd : vw - effectiveListEnd;
+
+            if (overlap > 2 && overlap <= 520 && freeSpace >= 260) {
+              mainBox.dataset.octoChatClearBase = String(baseInset);
+              mainBox.dataset.octoChatClearDelta = String(overlap);
+              mainBox.style.setProperty('--octo-md-chat-clear', baseInset + overlap + 'px');
+              setAttrIfDiff(mainBox, CHAT_CLEAR, isPos ? 'pos' : '1');
+              clearedMain = mainBox;
+            }
+          }
+        }
+      }
+
+      document.querySelectorAll('[' + CHAT_CLEAR + ']').forEach((el) => {
+        if (el !== clearedMain) clearChatClear(el);
+      });
     };
 
     const MANAGED_SURFACES = new Set([
@@ -4589,6 +4774,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       };
 
       // Выдвижные шторки («Ещё», «Уведомления») помечаем первыми, чтобы вкладки и чипы внутри знали про drawer.
+      const DRAWER_CHAT_GUARD =
+        CHAT_GUARD_SELECTOR +
+        ', [data-e2e="dm-new-conversation-list"], [data-e2e="dm-new-conversation-item"], [class*="DivConversationItem" i], [class*="ConversationItem" i], [class*="SessionItem" i], [class*="ChatItem" i]';
+      const DRAWER_CHAT_INNER =
+        '[data-e2e="chat-list-item"], [data-e2e="dm-new-conversation-item"], [data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="SessionList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="InboxList" i], [class*="DivConversationItem" i], [class*="ConversationItem" i], [class*="SessionItem" i]';
+      const onMsgTop = isMessagesTopPage();
       const drawerCandidates = root.querySelectorAll(
         '[class*="DivSideNavContainer"] div, [class*="DivSideNavContainer"] section, [' +
           SURFACE +
@@ -4599,8 +4790,19 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const el of drawerCandidates) {
         if (
           isOctoEl(el) ||
-          el.matches('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [data-e2e="search-transfer-list"], [role="tooltip"]') ||
-          el.querySelector('[' + SURFACE + '="sidenav"], [data-e2e="tiktok-logo"], [data-e2e="search-box"], [data-e2e="nav-foryou"], [data-e2e="nav-explore"], a[href="/live"]')
+          el.matches(
+            '[class*="DivSideNavContainer"], [' +
+              SURFACE +
+              '="sidenav"], [data-e2e="search-transfer-list"], [role="tooltip"], ' +
+              DRAWER_CHAT_GUARD,
+          ) ||
+          el.closest(CHAT_GUARD_SELECTOR) ||
+          el.querySelector(
+            '[' +
+              SURFACE +
+              '="sidenav"], [data-e2e="tiktok-logo"], [data-e2e="search-box"], [data-e2e="nav-foryou"], [data-e2e="nav-explore"], a[href="/live"], ' +
+              DRAWER_CHAT_INNER,
+          )
         ) {
           continue;
         }
@@ -4620,6 +4822,22 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           (style.position === 'fixed' || style.position === 'absolute') &&
           el.querySelector('a, button, [role="button"], [role="menuitem"]')
         ) {
+          if (onMsgTop && !el.matches('[role="menu"], [role="dialog"]')) {
+            let listRows = 0;
+            for (const cand of el.querySelectorAll('div, li, a, [role="listitem"], [role="option"]')) {
+              const cr = cand.getBoundingClientRect();
+              if (
+                cr.width >= 160 &&
+                cr.height >= 40 &&
+                cr.height <= 140 &&
+                (cand.querySelector('img') || (cand.textContent || '').trim())
+              ) {
+                listRows += 1;
+                if (listRows >= 3) break;
+              }
+            }
+            if (listRows >= 3) continue;
+          }
           nextSurface.set(el, 'drawer');
         }
       }
@@ -5533,7 +5751,11 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (
           el.getAttribute('aria-pressed') === 'true' ||
           /(Following|Followed|Secondary|Outline)/i.test(el.className || '') ||
-          el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')
+          el.closest(
+            '[class*="DivSideNavContainer"], [' +
+              SURFACE +
+              '="sidenav"], [class*="DivCommentItemContainer"], [class*="DivReplyItem"]',
+          )
         ) {
           accentWrites.del.add(el);
         }
@@ -5683,7 +5905,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         return;
       }
 
-      if (el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]') && el.matches('a, button, [role="button"]')) {
+      if (
+        el.closest(
+          '[class*="DivSideNavContainer"], [' +
+            SURFACE +
+            '="sidenav"], [class*="DivCommentItemContainer"], [class*="DivReplyItem"]',
+        ) &&
+        el.matches('a, button, [role="button"]')
+      ) {
         return;
       }
       if (el.matches('button, [role="button"], a') && !el.matches(':disabled, [aria-disabled="true"]')) {
@@ -5855,12 +6084,15 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     const activeSeekbars = new Set();
     const seekbarState = new WeakMap();
     const SEEK_FRAME_MS = 32;
+    const SEEK_FS_FRAME_MS = 72;
     let seekSeq = 0;
     let seekRafId = 0;
+    let seekDelayTimer = 0;
     let seekLastTime = performance.now();
     let seekLastDrawAt = 0;
     let seekWakeBound = false;
     let seekScrollTimer = null;
+    const isOctoPipActive = () => Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
     let activeSeekDrag = null;
     let suppressSeekClick = null;
     let seekCommitTimer = null;
@@ -6281,17 +6513,17 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     const drawSeekbar = (sb, dt, reduced, themeColors, vh) => {
+      if (isOctoPipActive()) return { keep: true, animating: false };
       const meta = seekbarState.get(sb);
       if (!meta || !meta.canvas.isConnected) return { keep: false, animating: false };
-      const rect = sb.getBoundingClientRect();
-      if (rect.width < 40 || rect.bottom < -20 || rect.top > vh + 20) {
-        return { keep: true, animating: false };
-      }
-
       if (meta.drawnOnce && typeof sb.checkVisibility === 'function') {
         if (!sb.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
           return { keep: true, animating: false };
         }
+      }
+      const rect = sb.getBoundingClientRect();
+      if (rect.width < 40 || rect.bottom < -20 || rect.top > vh + 20) {
+        return { keep: true, animating: false };
       }
 
       const dragging = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
@@ -6305,6 +6537,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         sb.matches(':hover') ||
         sb.matches(':active') ||
         Boolean(sb.closest('[' + SURFACE + '="player-controls-wrap"]:hover'));
+      const inFullscreen = Boolean(document.fullscreenElement);
+      const continuousAnim = !reduced && isPlaying && (!inFullscreen || hovered || dragging);
       const progress = readSeekProgress(sb, video, meta, rect);
       const width = Math.round(rect.width);
       const { primary, onSurface } = themeColors;
@@ -6312,11 +6546,11 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       renderSeekMarkers(sb, meta, video, width, Number(video?.duration) || 0);
 
       const sameColors = meta.lastPrimary === primary && meta.lastOnSurface === onSurface;
-      const sameProgress = Math.abs(progress - meta.lastProgress) < 0.0004;
+      const sameProgress = Math.abs(progress - meta.lastProgress) < (inFullscreen ? 0.001 : 0.0004);
       const sameStatic =
         meta.drawnOnce &&
         !meta.dirty &&
-        (!isPlaying || reduced) &&
+        !continuousAnim &&
         hovered === meta.lastHovered &&
         width === meta.lastWidth &&
         sameProgress &&
@@ -6326,7 +6560,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       const height = 20;
-      const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+      const dpr = inFullscreen ? 1 : Math.min(2, Math.max(1, window.devicePixelRatio || 1));
       const targetW = Math.round(width * dpr);
       const targetH = Math.round(height * dpr);
       if (meta.canvas.width !== targetW || meta.canvas.height !== targetH) {
@@ -6391,8 +6625,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         } else {
           const twoPiOverL = (Math.PI * 2) / wavelength;
           const yAt = (x) => midY + amp * Math.sin((x - meta.phase) * twoPiOverL);
+          const waveStep = inFullscreen ? 3 : 1.5;
           ctx.moveTo(pad, yAt(pad));
-          for (let x = pad + 1.5; x < activeEnd; x += 1.5) {
+          for (let x = pad + waveStep; x < activeEnd; x += waveStep) {
             ctx.lineTo(x, yAt(x));
           }
           ctx.lineTo(activeEnd, yAt(activeEnd));
@@ -6421,7 +6656,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       meta.lastPrimary = primary;
       meta.lastOnSurface = onSurface;
 
-      return { keep: true, animating: isPlaying && !reduced };
+      return { keep: true, animating: continuousAnim };
     };
 
     const seekMotionReduce =
@@ -6432,6 +6667,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     let seekThemeCacheAt = 0;
 
     const readSeekThemeColors = (now) => {
+      if (!document.documentElement) {
+        return { primary: '#9ac1fc', onSurface: '#f2ecf8' };
+      }
       const rainbow = Boolean(document.documentElement?.hasAttribute('${RAINBOW_ATTR}'));
       const ttl = rainbow ? 500 : 10000;
       if (seekThemeCache && now - seekThemeCacheAt < ttl) {
@@ -6448,7 +6686,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     const tickSeekbars = (now) => {
       seekRafId = 0;
-      if (document.visibilityState === 'hidden' || !activeSeekbars.size) return;
+      if (seekDelayTimer) {
+        clearTimeout(seekDelayTimer);
+        seekDelayTimer = 0;
+      }
+      if (document.visibilityState === 'hidden' || isOctoPipActive() || !activeSeekbars.size) {
+        return;
+      }
       let anyDirty = false;
       for (const sb of activeSeekbars) {
         if (seekbarState.get(sb)?.dirty) {
@@ -6456,8 +6700,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           break;
         }
       }
-      if (!anyDirty && now - seekLastDrawAt < SEEK_FRAME_MS) {
-        seekRafId = requestAnimationFrame(tickSeekbars);
+      const frameMs = document.fullscreenElement ? SEEK_FS_FRAME_MS : SEEK_FRAME_MS;
+      const elapsed = now - seekLastDrawAt;
+      if (!anyDirty && elapsed < frameMs) {
+        seekDelayTimer = setTimeout(() => {
+          seekDelayTimer = 0;
+          scheduleSeekLoop(false);
+        }, Math.max(8, frameMs - elapsed));
         return;
       }
       seekLastDrawAt = now;
@@ -6484,8 +6733,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           anyAnimating = true;
         }
       }
-      if (anyAnimating && activeSeekbars.size > 0) {
-        seekRafId = requestAnimationFrame(tickSeekbars);
+      if (anyAnimating && activeSeekbars.size > 0 && !isOctoPipActive()) {
+        const nextDelay = document.fullscreenElement ? SEEK_FS_FRAME_MS : SEEK_FRAME_MS;
+        seekDelayTimer = setTimeout(() => {
+          seekDelayTimer = 0;
+          if (!seekRafId && activeSeekbars.size && document.visibilityState !== 'hidden' && !isOctoPipActive()) {
+            seekRafId = requestAnimationFrame(tickSeekbars);
+          }
+        }, Math.max(8, nextDelay - 12));
       }
     };
 
@@ -6496,7 +6751,18 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           if (meta) meta.dirty = true;
         }
       }
-      if (seekRafId || !activeSeekbars.size || document.visibilityState === 'hidden') return;
+      if (
+        seekRafId ||
+        !activeSeekbars.size ||
+        document.visibilityState === 'hidden' ||
+        isOctoPipActive()
+      ) {
+        return;
+      }
+      if (seekDelayTimer) {
+        clearTimeout(seekDelayTimer);
+        seekDelayTimer = 0;
+      }
       seekLastTime = performance.now();
       seekRafId = requestAnimationFrame(tickSeekbars);
     };
@@ -6512,8 +6778,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           }
         }
       }
-      if (!activeSeekbars.size) return;
-      if (event?.type === 'timeupdate' && seekRafId) return;
+      if (!activeSeekbars.size || isOctoPipActive()) return;
+      if (event?.type === 'timeupdate' && (seekRafId || seekDelayTimer)) return;
       scheduleSeekLoop(true);
     };
 
@@ -6835,6 +7101,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         cancelAnimationFrame(seekRafId);
         seekRafId = 0;
       }
+      if (seekDelayTimer) {
+        clearTimeout(seekDelayTimer);
+        seekDelayTimer = 0;
+      }
       clearTimeout(seekCommitTimer);
       seekCommitTimer = null;
       suppressSeekClick = null;
@@ -6901,6 +7171,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
       for (const video of root.querySelectorAll('video')) {
         if (isOctoEl(video) || video.closest('[role="dialog"], [aria-modal="true"]')) continue;
+        if (typeof video.checkVisibility === 'function') {
+          try {
+            if (!video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          } catch {
+            /* fallback к размерам */
+          }
+        }
         const vr = video.getBoundingClientRect();
         if (vr.width < 120 || vr.height < 120) continue;
         const stageHost =
@@ -6929,13 +7206,40 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (outerHost) playerScopes.add(outerHost);
       }
 
+      const hasVisiblePlayerControls = (bar) => {
+        const barStyle = getComputedStyle(bar);
+        if (barStyle.display === 'none' || barStyle.visibility === 'hidden') return false;
+        const isVisibleNode = (el) => {
+          if (isOctoEl(el)) return false;
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden') return false;
+          const r = el.getBoundingClientRect();
+          return r.width >= 2 && r.height >= 2;
+        };
+        for (const ctrl of bar.querySelectorAll(
+          'button, [role="button"], [role="switch"], [role="slider"], input, svg',
+        )) {
+          if (isVisibleNode(ctrl)) return true;
+        }
+        const walker = document.createTreeWalker(bar, NodeFilter.SHOW_TEXT);
+        let textNode = walker.nextNode();
+        while (textNode) {
+          if (textNode.nodeValue && textNode.nodeValue.trim()) {
+            const parent = textNode.parentElement;
+            if (parent && isVisibleNode(parent)) return true;
+          }
+          textNode = walker.nextNode();
+        }
+        return false;
+      };
+
       const globalBars = new Set();
       for (const bar of root.querySelectorAll(
         '[class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [data-e2e="anchoring-playback-chrome"] [role="toolbar"]',
       )) {
         if (isOctoEl(bar) || bar.querySelector('video')) continue;
         const br = bar.getBoundingClientRect();
-        if (br.width >= 120 && br.height >= 16 && br.height <= 140) {
+        if (br.width >= 120 && br.height >= 16 && br.height <= 140 && hasVisiblePlayerControls(bar)) {
           markPlayerSurface(bar, 'player-controls');
           globalBars.add(bar);
         }
@@ -7362,6 +7666,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       '[data-e2e*="comment-icon"], [data-e2e*="share-icon"], [data-e2e*="more"], [data-e2e*="follow"], [data-e2e*="arrow"], [data-e2e*="feed-navigation"]';
 
     const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), mediaRects = null) => {
+      if (!document.documentElement) return;
       const rootStyle = getComputedStyle(document.documentElement);
       const primaryRgb = parseCssColor(rootStyle.getPropertyValue('--octo-md-primary'));
       const onSurfaceRgb = parseCssColor(rootStyle.getPropertyValue('--octo-md-on-surface'));
@@ -7911,8 +8216,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     let fullScanPending = true;
     const pendingFragments = new Set();
     const runScan = () => {
-      if (scrolling) {
-        scheduleScan();
+      if (scrolling || isOctoPipActive()) {
+        dirtyWhileHidden = true;
+        if (scrolling && !isOctoPipActive()) scheduleScan();
         return;
       }
       dirtyWhileHidden = document.visibilityState === 'hidden';
@@ -7933,6 +8239,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
     };
     const scheduleScan = (forceImmediate = false) => {
+      if (isOctoPipActive() && !forceImmediate) {
+        dirtyWhileHidden = true;
+        return;
+      }
       if (forceImmediate) {
         shadowDirty = true;
         fullScanPending = true;
@@ -7944,9 +8254,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
       if (timer) return;
       const hidden = document.visibilityState === 'hidden';
+      const inFullscreen = Boolean(document.fullscreenElement);
       const elapsed = Date.now() - lastScanAt;
-      const minGap = hidden ? 2000 : LOW_SPEC ? 1500 : 800;
-      const minDelay = hidden ? 1000 : LOW_SPEC ? 600 : 220;
+      const minGap = hidden || inFullscreen ? 2400 : LOW_SPEC ? 1500 : 800;
+      const minDelay = hidden || inFullscreen ? 1200 : LOW_SPEC ? 600 : 220;
       const delay = elapsed < minGap ? Math.max(minDelay, minGap - elapsed) : minDelay;
       timer = setTimeout(() => {
         timer = null;
@@ -7963,13 +8274,31 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     const onVisibility = () => {
-      if (document.visibilityState !== 'hidden') {
+      if (document.visibilityState !== 'hidden' && !isOctoPipActive()) {
         if (dirtyWhileHidden) {
           dirtyWhileHidden = false;
           scheduleScan(true);
         }
         scheduleSeekLoop(true);
       }
+    };
+    const onFullscreenOrPipChange = () => {
+      if (isOctoPipActive()) {
+        if (seekRafId) {
+          cancelAnimationFrame(seekRafId);
+          seekRafId = 0;
+        }
+        if (seekDelayTimer) {
+          clearTimeout(seekDelayTimer);
+          seekDelayTimer = 0;
+        }
+        return;
+      }
+      if (document.visibilityState !== 'hidden' && dirtyWhileHidden && !document.fullscreenElement) {
+        dirtyWhileHidden = false;
+        scheduleScan(true);
+      }
+      if (activeSeekbars.size) scheduleSeekLoop(true);
     };
     const onPopState = () => {
       invalidateMsgContextCache();
@@ -8070,6 +8399,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         window.removeEventListener('resize', onViewportResize);
         window.removeEventListener('scroll', onScroll, { capture: true });
         document.removeEventListener('visibilitychange', onVisibility);
+        document.removeEventListener('fullscreenchange', onFullscreenOrPipChange, true);
+        document.removeEventListener('octo-pip-change', onFullscreenOrPipChange);
         document.removeEventListener('pointerover', onPointerMove, true);
         document.removeEventListener('pointermove', onPointerMove, true);
         document.removeEventListener('pointerout', onPointerMove, true);
@@ -8115,6 +8446,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           .querySelectorAll('[data-octo-md3-creator-pos]')
           .forEach((el) => el.removeAttribute('data-octo-md3-creator-pos'));
         document.querySelectorAll('[' + CHAT_LAYOUT + ']').forEach((el) => el.removeAttribute(CHAT_LAYOUT));
+        document.querySelectorAll('[' + CHAT_CLEAR + ']').forEach(clearChatClear);
         delete window.__octoMd3;
       },
     };
@@ -8123,6 +8455,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     window.addEventListener('resize', onViewportResize, { passive: true });
     window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('fullscreenchange', onFullscreenOrPipChange, true);
+    document.addEventListener('octo-pip-change', onFullscreenOrPipChange);
     document.addEventListener('pointerover', onPointerMove, true);
     document.addEventListener('pointermove', onPointerMove, true);
     document.addEventListener('pointerout', onPointerMove, true);
@@ -8163,10 +8497,19 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         '[' + SURFACE + '="live-chat-input"], [' + SURFACE + '="comment-input"], [contenteditable], textarea, input';
 
       state.domObserver = new MutationObserver((mutations) => {
+        if (isOctoPipActive()) {
+          dirtyWhileHidden = true;
+          return;
+        }
+        const fsEl = document.fullscreenElement;
         let shouldSchedule = false;
         const msgAttrCtx = isMessagesContext();
         for (const mutation of mutations) {
           const t = mutation.target;
+          if (fsEl && t instanceof Node && !fsEl.contains(t)) {
+            dirtyWhileHidden = true;
+            continue;
+          }
           if (t instanceof Element) {
             if (
               isOctoEl(t) ||
@@ -8346,6 +8689,12 @@ const CLEANUP_JS = `(() => {
   document
     .querySelectorAll('[${CHAT_LAYOUT_ATTR}]')
     .forEach((el) => el.removeAttribute('${CHAT_LAYOUT_ATTR}'));
+  document.querySelectorAll('[${CHAT_CLEAR_ATTR}]').forEach((el) => {
+    el.removeAttribute('${CHAT_CLEAR_ATTR}');
+    el.style.removeProperty('--octo-md-chat-clear');
+    delete el.dataset.octoChatClearBase;
+    delete el.dataset.octoChatClearDelta;
+  });
   document
     .querySelectorAll('[${PROBE_ATTR}]')
     .forEach((el) => el.removeAttribute('${PROBE_ATTR}'));

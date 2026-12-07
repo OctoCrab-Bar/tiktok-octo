@@ -2191,6 +2191,97 @@ test('MD3 на странице сообщений: подложки не миг
         winWidth: await site.evaluate(() => window.innerWidth),
       });
 
+    // 9.15. Фиксированный левый рельс (72px) и фиксированная плавающая карточка списка
+    // переписок (left: 72px, width: 320px) не помечаются как drawer, не обнуляют
+    // отступ у DivBodyContainer и не перекрывают правый тред сообщений.
+    await site.evaluate(() => {
+      document.body.innerHTML = `
+        <div id="fixedChatRail" style="position:fixed;left:0;top:0;bottom:0;width:72px;background:rgb(18,27,32);">
+          <button type="button" id="railGear">S</button>
+        </div>
+        <div id="fixedChatCard" style="position:fixed;left:72px;top:16px;bottom:16px;width:320px;background:rgb(22,22,26);">
+          <div style="padding:12px;">Сообщения</div>
+          <div class="row" style="height:56px;display:flex;align-items:center;"><button type="button">Ame Chan</button></div>
+          <div class="row" style="height:56px;display:flex;align-items:center;"><button type="button">H.Chandler</button></div>
+          <div class="row" style="height:56px;display:flex;align-items:center;"><button type="button">Dani</button></div>
+        </div>
+        <div class="DivBodyContainer" id="fixedBodyWrap" style="margin-left:72px;height:440px;">
+          <div class="DivChatMain" id="fixedThreadMain" style="height:100%;padding:12px;">
+            <div data-e2e="dm-new-message-list">Паш</div>
+            <div data-e2e="message-input-area"><div role="textbox" contenteditable="true">Сообщение</div></div>
+          </div>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const card = document.getElementById('fixedChatCard');
+          const main = document.getElementById('fixedThreadMain');
+          const cr = card.getBoundingClientRect();
+          const mr = main.getBoundingClientRect();
+          return {
+            cardSurface: card.getAttribute('data-octo-md3-surface'),
+            nonOverlapping: mr.left >= cr.right - 1 && mr.right <= window.innerWidth + 1,
+          };
+        }),
+      )
+      .toEqual({
+        cardSurface: null,
+        nonOverlapping: true,
+      });
+    const fixedDims = await site.evaluate(() => {
+      const cr = document.getElementById('fixedChatCard').getBoundingClientRect();
+      const mr = document.getElementById('fixedThreadMain').getBoundingClientRect();
+      return {
+        listRight: Math.round(cr.right),
+        mainLeft: Math.round(mr.left),
+        mainRight: Math.round(mr.right),
+        winWidth: window.innerWidth,
+      };
+    });
+    expect(fixedDims.mainLeft).toBeGreaterThanOrEqual(fixedDims.listRight - 1);
+    expect(fixedDims.mainRight).toBeLessThanOrEqual(fixedDims.winWidth + 1);
+
+    // 9.16. Составная левая колонка (72px рельс + 320px список = 392px) рядом с DivChatMain
+    // не сжимается до 348px и не перекрывает переписку.
+    await site.evaluate(() => {
+      document.body.innerHTML = `
+        <div id="compShell" style="display:flex;width:100vw;height:440px;">
+          <div id="compLeftCol" style="width:392px;display:flex;flex:0 0 392px;height:100%;">
+            <div id="compRail" style="width:72px;height:100%;">R</div>
+            <div class="ConversationList" id="compList" style="width:320px;height:100%;">
+              <div data-e2e="chat-list-item" style="height:56px;">Ame Chan</div>
+              <div data-e2e="chat-list-item" style="height:56px;">Dani</div>
+            </div>
+          </div>
+          <div class="DivChatMain" id="compMain" style="flex:1;height:100%;">Переписка</div>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const left = document.getElementById('compLeftCol');
+          const list = document.getElementById('compList');
+          const main = document.getElementById('compMain');
+          return {
+            leftLayout: left.getAttribute('data-octo-md3-chat-layout'),
+            leftWidth: Math.round(left.getBoundingClientRect().width),
+            listRight: Math.round(list.getBoundingClientRect().right),
+            mainLeft: Math.round(main.getBoundingClientRect().left),
+          };
+        }),
+      )
+      .toEqual({
+        leftLayout: 'list',
+        leftWidth: 392,
+        listRight: 392,
+        mainLeft: 392,
+      });
+
     // 10. Контраст текста и иконок: --const-text-primary, нижняя панель плеера
     // вне DivBasicPlayerWrapper (пауза, 1.0x, CC-контур, звук, <use>, Animation),
     // плашка над автором и ИИ-метка с opacity-подложкой, устойчивые к повторному скану.
@@ -2213,6 +2304,7 @@ test('MD3 на странице сообщений: подложки не миг
               <span id="aiLabelText" style="color:#161823;">Содержит контент, созданный ИИ</span>
             </div>
           </div>
+          <div class="DivVideoControlBottom" id="emptyBottomBar" style="position:absolute;left:16px;top:16px;width:200px;height:28px;"><div></div></div>
           <div class="DivVideoControlBottom" id="outerBar" style="position:absolute;left:0;right:0;bottom:0;height:48px;display:flex;align-items:center;gap:12px;padding:0 16px;">
             <button type="button" id="outerPauseBtn" style="width:28px;height:28px;">
               <svg id="outerPauseSvg" width="20" height="20" viewBox="0 0 20 20"><rect id="outerPauseRect" x="4" y="3" width="4" height="14" fill="var(--const-text-primary)"/></svg>
@@ -2257,6 +2349,13 @@ test('MD3 на странице сообщений: подложки не миг
           volFill: getComputedStyle(document.getElementById('outerVolPath')).fill,
           cardText: getComputedStyle(document.getElementById('darkCardText')).color,
           lightPillText: getComputedStyle(document.getElementById('lightPillText')).color,
+          outerBarSurface: document
+            .getElementById('outerBar')
+            .getAttribute('data-octo-md3-surface'),
+          emptyBarSurface: document
+            .getElementById('emptyBottomBar')
+            .getAttribute('data-octo-md3-surface'),
+          emptyBarBg: getComputedStyle(document.getElementById('emptyBottomBar')).backgroundColor,
         })),
       )
       .toEqual({
@@ -2273,6 +2372,9 @@ test('MD3 на странице сообщений: подложки не миг
         volFill: 'rgb(221, 210, 224)',
         cardText: 'rgb(221, 210, 224)',
         lightPillText: 'rgb(37, 32, 53)',
+        outerBarSurface: 'player-controls',
+        emptyBarSurface: null,
+        emptyBarBg: 'rgba(0, 0, 0, 0)',
       });
 
     // Повторное сканирование после мутации DOM не сбрасывает иконки нижней панели.
@@ -2375,6 +2477,9 @@ test('MD3 на странице сообщений: подложки не миг
         </div>
         <aside id="rxComments" style="position:fixed;right:0;top:0;width:320px;height:420px;background:#161823;">
           <div class="DivCommentItemContainer">
+            <div role="button" id="rxCommentMoreBtn" style="width:24px;height:24px;background:rgba(116, 216, 182, 0.08);">
+              <svg width="20" height="20"><circle cx="4" cy="10" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="16" cy="10" r="1.5"/></svg>
+            </div>
             <button type="button" data-e2e="comment-like-icon" id="rxCommentLikeBtn" style="color:rgb(254, 44, 85);">
               <svg id="rxCommentLikeSvg" width="16" height="16" viewBox="0 0 16 16" fill="currentColor"><path id="rxCommentLikePath" d="M8 14L2 8a4 4 0 016-5 4 4 0 016 5z"/></svg>
             </button>
@@ -2407,6 +2512,9 @@ test('MD3 на странице сообщений: подложки не миг
             .getElementById('rxCommentLikeSvg')
             ?.getAttribute('data-octo-md3-icon'),
           commentLikeFill: getComputedStyle(document.getElementById('rxCommentLikePath')).fill,
+          commentMoreAccent: document
+            .getElementById('rxCommentMoreBtn')
+            ?.getAttribute('data-octo-md3-accent'),
           modalFavIcon: document
             .getElementById('rxModalFavSvg')
             ?.getAttribute('data-octo-md3-icon'),
@@ -2424,6 +2532,7 @@ test('MD3 на странице сообщений: подложки не миг
         commentPathFill: 'rgb(255, 255, 255)',
         commentLikeIcon: 'active',
         commentLikeFill: 'rgb(140, 132, 169)',
+        commentMoreAccent: null,
         modalFavIcon: 'active',
         modalFavFill: 'rgb(140, 132, 169)',
       });

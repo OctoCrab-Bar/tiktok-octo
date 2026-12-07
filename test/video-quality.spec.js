@@ -59,8 +59,10 @@ test('аппаратное декодирование: состояние до �
     app = await launch(offDir);
     const disabled = await app.evaluate(({ app: electronApp }) => ({
       disabled: electronApp.commandLine.hasSwitch('disable-accelerated-video-decode'),
+      noGmbFrames: electronApp.commandLine.hasSwitch('disable-gpu-memory-buffer-video-frames'),
     }));
     expect(disabled.disabled).toBe(true);
+    expect(disabled.noGmbFrames).toBe(true);
   } finally {
     if (app) await app.close();
     fs.rmSync(onDir, { recursive: true, force: true });

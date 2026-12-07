@@ -14,6 +14,13 @@ const TIKTOK_MEDIA_HOSTS = [
   'tiktokcdn-eu.com',
   'tiktokeu-cdn.com',
   'tiktokcdn-in.com',
+  'tiktokcdn-sg.com',
+  'tiktokcdn-alisg.com',
+  'tiktokcdn-row.com',
+  'tiktokcdn-va.com',
+  'tiktokcdn-jp.com',
+  'tiktokcdn-kr.com',
+  'tiktokcdn-ak.com',
   'ttwstatic.com',
   'tiktok.com',
   'tiktokv.com',
@@ -22,6 +29,7 @@ const TIKTOK_MEDIA_HOSTS = [
   'muscdn.com',
   'byteimg.com',
   'ibyteimg.com',
+  'bytecdn.cn',
 ];
 
 function isPrivateOrLocalHost(host) {
@@ -85,6 +93,13 @@ function createChatBridgeCore(allowLocal = false) {
     'tiktokcdn-eu.com',
     'tiktokeu-cdn.com',
     'tiktokcdn-in.com',
+    'tiktokcdn-sg.com',
+    'tiktokcdn-alisg.com',
+    'tiktokcdn-row.com',
+    'tiktokcdn-va.com',
+    'tiktokcdn-jp.com',
+    'tiktokcdn-kr.com',
+    'tiktokcdn-ak.com',
     'ttwstatic.com',
     'tiktok.com',
     'tiktokv.com',
@@ -93,6 +108,7 @@ function createChatBridgeCore(allowLocal = false) {
     'muscdn.com',
     'byteimg.com',
     'ibyteimg.com',
+    'bytecdn.cn',
   ];
 
   const TIKTOK_EMOJI_MAP = {
@@ -410,6 +426,8 @@ function createChatBridgeCore(allowLocal = false) {
       const t = String(s || '').trim();
       return !t || t === 'TikTok' || (peerUid && t === peerUid) || /^@?\d{5,}$/.test(t);
     };
+    const embeddedUser =
+      raw.peerUser || raw.toUser || raw.otherUser || raw.user || raw.profile || null;
     const titleCandidates = [
       raw.title,
       raw.name,
@@ -417,6 +435,9 @@ function createChatBridgeCore(allowLocal = false) {
       core.name,
       core.nickname,
       raw.peerName,
+      embeddedUser?.nickname,
+      embeddedUser?.nickName,
+      embeddedUser?.name,
       profile?.nickname,
       profile?.name,
     ]
@@ -430,6 +451,8 @@ function createChatBridgeCore(allowLocal = false) {
         raw.uniqueId ||
         raw.secUidName ||
         core.uniqueId ||
+        embeddedUser?.uniqueId ||
+        embeddedUser?.unique_id ||
         profile?.uniqueId ||
         profile?.unique_id ||
         '',
@@ -443,6 +466,7 @@ function createChatBridgeCore(allowLocal = false) {
       pickFirstUrl(core.icon) ||
       pickFirstUrl(core.avatar) ||
       pickFirstUrl(raw.peerUser) ||
+      pickFirstUrl(embeddedUser) ||
       pickFirstUrl(profile) ||
       '';
     const lastMsg = raw.lastMessage || raw.lastMsg || null;
@@ -459,7 +483,7 @@ function createChatBridgeCore(allowLocal = false) {
           0,
       ) || 0;
     const TIME_LABEL_RE =
-      /^(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d+\s*(?:с|м|мин|ч|д|нед|s|m|min|h|d|w)|вчера|сегодня|yesterday|today|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)$/i;
+      /^(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d+\s*(?:с|м|мин|ч|д|нед|s|m|min|h|d|w)|вчера|сегодня|yesterday|today|今日|昨日|오늘|어제|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)$/i;
     const rawTimeLabel = String(raw.timeLabel || '')
       .trim()
       .slice(0, 40);
@@ -960,49 +984,125 @@ function createChatBridgeCore(allowLocal = false) {
       if (c.title) byTitle.set(c.title.toLowerCase(), c);
     }
 
+    const isGenericTitle = (t, uid) => {
+      const s = String(t || '').trim();
+      return !s || s === 'TikTok' || (uid && s === String(uid)) || /^@?\d{5,}$/.test(s);
+    };
+
+    const mergeDomWithIm = (d, match) => {
+      const uidHint = match.peerUid || d.peerUid;
+      const resolvedTitle = !isGenericTitle(d.title, uidHint)
+        ? d.title
+        : !isGenericTitle(match.title, uidHint)
+          ? match.title
+          : d.title || match.title;
+      return {
+        ...match,
+        title: resolvedTitle,
+        handle: d.handle || match.handle,
+        avatarUrl: d.avatarUrl || match.avatarUrl,
+        lastText: d.lastText || match.lastText,
+        timeLabel: d.timeLabel || match.timeLabel,
+        unreadCount: Math.max(d.unreadCount, match.unreadCount),
+        isActive: d.isActive || match.isActive,
+        domIndex: d.domIndex >= 0 ? d.domIndex : match.domIndex,
+      };
+    };
+
     const merged = [];
     const consumedIm = new Set();
+    const unmatchedDomIndices = [];
 
     for (const d of normDom) {
       let match =
-        (d.id && byId.get(d.id)) ||
+        (d.id && !d.id.startsWith('dom:') && byId.get(d.id)) ||
         (d.peerUid && byPeer.get(d.peerUid)) ||
-        (d.title && byTitle.get(d.title.toLowerCase())) ||
+        (d.title && !isGenericTitle(d.title, d.peerUid) && byTitle.get(d.title.toLowerCase())) ||
         null;
       if (match && consumedIm.has(match)) match = null;
       if (match) {
         consumedIm.add(match);
-        const isGenericTitle = (t, uid) => {
-          const s = String(t || '').trim();
-          return !s || s === 'TikTok' || (uid && s === String(uid)) || /^\d{5,}$/.test(s);
-        };
-        const uidHint = match.peerUid || d.peerUid;
-        const resolvedTitle = !isGenericTitle(d.title, uidHint)
-          ? d.title
-          : !isGenericTitle(match.title, uidHint)
-            ? match.title
-            : d.title || match.title;
-        merged.push({
-          ...match,
-          title: resolvedTitle,
-          handle: d.handle || match.handle,
-          avatarUrl: d.avatarUrl || match.avatarUrl,
-          lastText: d.lastText || match.lastText,
-          timeLabel: d.timeLabel || match.timeLabel,
-          unreadCount: Math.max(d.unreadCount, match.unreadCount),
-          isActive: d.isActive || match.isActive,
-          domIndex: d.domIndex >= 0 ? d.domIndex : match.domIndex,
-        });
+        merged.push(mergeDomWithIm(d, match));
       } else {
+        unmatchedDomIndices.push(merged.length);
         merged.push(d);
       }
     }
 
-    const remainingIm = normIm
-      .filter((c) => !consumedIm.has(c))
-      .sort(
-        (a, b) => Number(b.isPinned) - Number(a.isPinned) || (b.lastTime || 0) - (a.lastTime || 0),
-      );
+    const sortedIm = [...normIm].sort(
+      (a, b) => Number(b.isPinned) - Number(a.isPinned) || (b.lastTime || 0) - (a.lastTime || 0),
+    );
+
+    if (unmatchedDomIndices.length && sortedIm.length) {
+      let anchorMatches = 0;
+      for (const idx of unmatchedDomIndices) {
+        const d = merged[idx];
+        if (!d || !d.id.startsWith('dom:')) continue;
+        const rawSnip = String(d.lastText || '').trim();
+        if (!rawSnip || rawSnip.startsWith('__OCTO_PREVIEW_') || rawSnip.length < 2) continue;
+        const rawLower = rawSnip.toLowerCase();
+        const trimmedPrefix = rawLower.replace(/(?:\.\.\.|…)+$/, '').trim();
+        let bestCand = null;
+        let bestDist = Infinity;
+        for (let si = 0; si < sortedIm.length; si += 1) {
+          const cand = sortedIm[si];
+          if (consumedIm.has(cand) || !isGenericTitle(cand.title, cand.peerUid)) continue;
+          const imText = String(cand.lastText || '')
+            .trim()
+            .toLowerCase();
+          if (!imText) continue;
+          const exact = imText === rawLower;
+          const prefix = trimmedPrefix.length >= 3 && imText.startsWith(trimmedPrefix);
+          if (exact || prefix) {
+            const dist = d.domIndex >= 0 ? Math.abs(si - d.domIndex) : si;
+            if (dist < bestDist) {
+              bestDist = dist;
+              bestCand = cand;
+            }
+          }
+        }
+        if (bestCand) {
+          consumedIm.add(bestCand);
+          merged[idx] = mergeDomWithIm(d, bestCand);
+          anchorMatches += 1;
+        }
+      }
+
+      const hasExplicitDomId = normDom.some((d) => d.id && !d.id.startsWith('dom:'));
+      let timeAnchor = false;
+      if (!hasExplicitDomId && anchorMatches === 0 && normDom.length <= sortedIm.length) {
+        for (const d of normDom) {
+          if (d.domIndex < 0 || d.domIndex >= sortedIm.length) continue;
+          const cand = sortedIm[d.domIndex];
+          if (cand && d.timeLabel && cand.lastTime) {
+            const dt = new Date(cand.lastTime);
+            const hhmm = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+            if (d.timeLabel === hhmm) {
+              timeAnchor = true;
+              break;
+            }
+          }
+        }
+      }
+
+      if (
+        !hasExplicitDomId &&
+        normDom.length <= sortedIm.length &&
+        (anchorMatches > 0 || timeAnchor)
+      ) {
+        for (const idx of unmatchedDomIndices) {
+          const d = merged[idx];
+          if (!d || !d.id.startsWith('dom:')) continue;
+          if (d.domIndex < 0 || d.domIndex >= sortedIm.length) continue;
+          const cand = sortedIm[d.domIndex];
+          if (!cand || consumedIm.has(cand) || !isGenericTitle(cand.title, cand.peerUid)) continue;
+          consumedIm.add(cand);
+          merged[idx] = mergeDomWithIm(d, cand);
+        }
+      }
+    }
+
+    const remainingIm = sortedIm.filter((c) => !consumedIm.has(c));
 
     const combined = merged.length ? [...merged, ...remainingIm] : remainingIm;
 

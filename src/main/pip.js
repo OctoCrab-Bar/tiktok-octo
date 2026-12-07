@@ -3,8 +3,10 @@
 const { screen } = require('electron');
 const {
   ctx,
+  activeContents,
   layout,
   pushState,
+  sendToWindow,
   toast,
   setPanelOpen,
   setPaletteOpen,
@@ -65,7 +67,8 @@ function save(patch) {
 }
 
 function contents() {
-  return ctx.view?.webContents ?? null;
+  const wc = activeContents() || ctx.view?.webContents;
+  return wc && !wc.isDestroyed() ? wc : null;
 }
 
 /** executeJavaScript может ждать did-stop-loading — ограничиваем ожидание. */
@@ -146,9 +149,15 @@ async function pollStatus() {
 
   if (!moved && !playingChanged) return;
   const now = Date.now();
-  if (moved && now - lastStatusPush < 300) return;
+  if (moved && !playingChanged && now - lastStatusPush < 300) return;
   lastStatusPush = now;
-  pushState();
+  sendToWindow('octo:state', {
+    pipStatus: {
+      pipTime: time,
+      pipDuration: duration,
+      playing: !paused,
+    },
+  });
 }
 
 function startStatus() {
@@ -588,6 +597,8 @@ function pageScript(auto) {
       const activate = () => {
         if (state.active) return;
         state.active = true;
+        document.documentElement.setAttribute('data-octo-pip', '1');
+        document.dispatchEvent(new Event('octo-pip-change'));
 
         state.htmlOverflow = document.documentElement.style.getPropertyValue('overflow');
         document.documentElement.style.setProperty('overflow', 'hidden', 'important');
@@ -614,6 +625,8 @@ function pageScript(auto) {
         document.removeEventListener('ended', onEnded, true);
 
         restoreVideo(false);
+        document.documentElement.removeAttribute('data-octo-pip');
+        document.dispatchEvent(new Event('octo-pip-change'));
         const stage = document.getElementById(STAGE_ID);
         if (stage) stage.remove();
 

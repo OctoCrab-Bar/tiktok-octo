@@ -41,6 +41,9 @@ if (process.platform === 'linux') {
     );
   } else {
     app.commandLine.appendSwitch('disable-accelerated-video-decode');
+    // На Linux софт-декодирование по умолчанию кладёт кадры в GPU-пул DMA-BUF/SharedImage,
+    // из-за чего в сетках и модалках возможен возврат текстуры от предыдущего ролика.
+    app.commandLine.appendSwitch('disable-gpu-memory-buffer-video-frames');
   }
 }
 
@@ -188,7 +191,7 @@ if (!gotLock) {
       arch: process.arch,
       packaged: app.isPackaged && !process.defaultApp,
       e2e: process.env.OCTO_E2E === '1',
-      hwVideo: process.argv.includes('--hw') || process.env.OCTO_HW_VIDEO === '1',
+      hwVideo: videoQuality.settingEnabled(),
     });
 
     if (cliMode) {

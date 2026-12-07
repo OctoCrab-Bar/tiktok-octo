@@ -40,6 +40,8 @@ let ipcInstalled = false;
 let protocolInstalled = false;
 const attachedWcs = new WeakSet();
 const mediaCache = new Map();
+const profileCache = new Map();
+const PROFILE_CACHE_MAX = 1000;
 let cachedBridgeScript = '';
 let cachedBridgeScriptKey = '';
 
@@ -92,6 +94,61 @@ function withTimeout(promise, ms, onError) {
   });
 }
 
+function safeMediaHost(rawUrl) {
+  try {
+    return new URL(rawUrl).hostname || '';
+  } catch {
+    return '';
+  }
+}
+
+function sniffRasterImageMime(bytes) {
+  if (!bytes || bytes.length < 12) return '';
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes[0] === 0x47 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x38 &&
+    (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+    bytes[5] === 0x61
+  ) {
+    return 'image/gif';
+  }
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  if (bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70) {
+    const brand = String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]).toLowerCase();
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (brand === 'heic' || brand === 'heix' || brand === 'mif1') return 'image/heic';
+  }
+  return '';
+}
+
 function installProtocol() {
   if (protocolInstalled) return;
   protocolInstalled = true;
@@ -105,6 +162,16 @@ function installProtocol() {
         const targetUrl = parsed.searchParams.get('u') || '';
         const allowLocal = process.env.OCTO_E2E === '1';
         if (!isAllowedMediaUrl(targetUrl, allowLocal)) {
+          logger.throttled(
+            'chat-media-403',
+            5000,
+            'WARN',
+            'chat-bridge',
+            'media proxy blocked host',
+            {
+              host: safeMediaHost(targetUrl),
+            },
+          );
           return new Response(new Uint8Array(0), { status: 403 });
         }
 
@@ -142,17 +209,56 @@ function installProtocol() {
             signal: controller.signal,
           });
           if (!res || !res.ok) {
+            logger.throttled(
+              'chat-media-http',
+              5000,
+              'WARN',
+              'chat-bridge',
+              'media proxy http error',
+              {
+                status: res?.status || 502,
+                host: safeMediaHost(targetUrl),
+              },
+            );
             return new Response(new Uint8Array(0), { status: res?.status || 502 });
           }
           const finalUrl = res.url || targetUrl;
           if (!isAllowedMediaUrl(finalUrl, allowLocal)) {
+            logger.throttled(
+              'chat-media-403',
+              5000,
+              'WARN',
+              'chat-bridge',
+              'media proxy redirect blocked',
+              {
+                host: safeMediaHost(finalUrl),
+              },
+            );
             return new Response(new Uint8Array(0), { status: 403 });
           }
-          const contentType = String(res.headers?.get('content-type') || '')
+          const rawContentType = String(res.headers?.get('content-type') || '')
             .split(';')[0]
             .trim()
             .toLowerCase();
-          if (!contentType.startsWith('image/')) {
+          const canSniff =
+            !rawContentType ||
+            rawContentType === 'application/octet-stream' ||
+            rawContentType === 'binary/octet-stream';
+          if (
+            rawContentType === 'image/svg+xml' ||
+            (!rawContentType.startsWith('image/') && !canSniff)
+          ) {
+            logger.throttled(
+              'chat-media-415',
+              5000,
+              'WARN',
+              'chat-bridge',
+              'media proxy unsupported mime',
+              {
+                mime: rawContentType || 'empty',
+                host: safeMediaHost(finalUrl),
+              },
+            );
             return new Response(new Uint8Array(0), { status: 415 });
           }
 
@@ -161,6 +267,23 @@ function installProtocol() {
             return new Response(new Uint8Array(0), { status: 413 });
           }
           const bytes = new Uint8Array(arr);
+          const contentType = rawContentType.startsWith('image/')
+            ? rawContentType
+            : sniffRasterImageMime(bytes);
+          if (!contentType) {
+            logger.throttled(
+              'chat-media-415',
+              5000,
+              'WARN',
+              'chat-bridge',
+              'media proxy non-image payload',
+              {
+                mime: rawContentType || 'empty',
+                host: safeMediaHost(finalUrl),
+              },
+            );
+            return new Response(new Uint8Array(0), { status: 415 });
+          }
           if (bytes.byteLength <= MEDIA_CACHE_ITEM_MAX_BYTES) {
             if (mediaCache.size >= MEDIA_CACHE_MAX) {
               const oldest = mediaCache.keys().next().value;
@@ -195,16 +318,96 @@ function installProtocol() {
   }
 }
 
+function isGenericProfileTitle(title, peerUid = '') {
+  const s = String(title || '').trim();
+  return !s || s === 'TikTok' || (peerUid && s === String(peerUid)) || /^@?\d{5,}$/.test(s);
+}
+
+function writeProfileEntry(key, info) {
+  if (!key) return;
+  const prev = profileCache.get(key) || {};
+  const next = {
+    title: !isGenericProfileTitle(info.title, info.peerUid)
+      ? String(info.title).trim().slice(0, 120)
+      : prev.title || '',
+    handle: String(info.handle || prev.handle || '')
+      .replace(/^@+/, '')
+      .trim()
+      .slice(0, 80),
+    avatarUrl: String(info.avatarUrl || prev.avatarUrl || '')
+      .trim()
+      .slice(0, 512),
+  };
+  if (!next.title && !next.handle && !next.avatarUrl) return;
+  if (!profileCache.has(key) && profileCache.size >= PROFILE_CACHE_MAX) {
+    const oldest = profileCache.keys().next().value;
+    if (oldest !== undefined) profileCache.delete(oldest);
+  }
+  profileCache.set(key, next);
+}
+
+function rememberProfile(convId, peerUid, info) {
+  if (!info || typeof info !== 'object') return;
+  const normalized = {
+    peerUid: String(peerUid || info.peerUid || '').trim(),
+    title: String(info.title || '').trim(),
+    handle: String(info.handle || '').trim(),
+    avatarUrl: String(info.avatarUrl || '').trim(),
+  };
+  if (convId && !String(convId).startsWith('dom:')) {
+    writeProfileEntry(`conv:${convId}`, normalized);
+  }
+  if (normalized.peerUid) {
+    writeProfileEntry(`peer:${normalized.peerUid}`, normalized);
+  }
+}
+
+function clearProfileCache() {
+  profileCache.clear();
+}
+
 function buildSnapshot() {
   const core = createChatBridgeCore(process.env.OCTO_E2E === '1');
   const streaksSummary = ctx.streaks || { count: 0, atRiskCount: 0, items: [] };
   const streakItems = Array.isArray(streaksSummary.items) ? streaksSummary.items : [];
-  const mergedConvs = core.mergeConversations(
-    rawPageState.conversations,
+  const rawMerged = core.mergeConversations(
     [],
+    rawPageState.conversations,
     streakItems,
     rawPageState.selfUid,
   );
+
+  let activeConvId = rawPageState.activeConvId || '';
+  if (!activeConvId) {
+    const activeConv = rawMerged.find((c) => c.isActive);
+    if (activeConv) activeConvId = activeConv.id;
+  }
+
+  const hdr = rawPageState.activeHeader ? { ...rawPageState.activeHeader } : null;
+  const mergedConvs = rawMerged.map((c) => {
+    const cachedConv = c.id ? profileCache.get(`conv:${c.id}`) : null;
+    const cachedPeer = c.peerUid ? profileCache.get(`peer:${c.peerUid}`) : null;
+    const activeMatch = hdr && activeConvId && c.id === activeConvId ? hdr : null;
+    const nextHandle =
+      c.handle || activeMatch?.handle || cachedConv?.handle || cachedPeer?.handle || '';
+    const nextAvatar =
+      c.avatarUrl || activeMatch?.avatarUrl || cachedConv?.avatarUrl || cachedPeer?.avatarUrl || '';
+    let nextTitle = c.title;
+    if (isGenericProfileTitle(nextTitle, c.peerUid)) {
+      const candidates = [
+        activeMatch?.title,
+        cachedConv?.title,
+        cachedPeer?.title,
+        nextHandle ? `@${nextHandle}` : '',
+      ];
+      const better = candidates.find((cand) => !isGenericProfileTitle(cand, c.peerUid));
+      if (better) nextTitle = better;
+    }
+    if (nextTitle !== c.title || nextHandle !== c.handle || nextAvatar !== c.avatarUrl) {
+      return { ...c, title: nextTitle, handle: nextHandle, avatarUrl: nextAvatar };
+    }
+    return c;
+  });
 
   let parsedReplies = [];
   try {
@@ -232,20 +435,16 @@ function buildSnapshot() {
     slashCommands = [];
   }
 
-  let activeConvId = rawPageState.activeConvId || '';
-  if (!activeConvId) {
-    const activeConv = mergedConvs.find((c) => c.isActive);
-    if (activeConv) activeConvId = activeConv.id;
-  }
-
-  let activeHeader = rawPageState.activeHeader ? { ...rawPageState.activeHeader } : null;
+  let activeHeader = hdr;
   if (activeConvId) {
     const activeConv = mergedConvs.find((c) => c.id === activeConvId);
     if (activeConv) {
       activeHeader = {
         id: activeConv.id,
         peerUid: activeConv.peerUid || activeHeader?.peerUid || '',
-        title: activeHeader?.title || activeConv.title,
+        title: !isGenericProfileTitle(activeHeader?.title, activeConv.peerUid)
+          ? activeHeader.title
+          : activeConv.title,
         handle: activeHeader?.handle || activeConv.handle,
         avatarUrl: activeHeader?.avatarUrl || activeConv.avatarUrl,
         streak: activeConv.streak || null,
@@ -362,6 +561,16 @@ function acceptPayload(payload, frameCount = 1) {
   };
 
   const convHas = rawPageState.conversations.length > 0;
+  for (const conv of rawPageState.conversations) {
+    if (conv && typeof conv === 'object') rememberProfile(conv.id, conv.peerUid, conv);
+  }
+  if (rawPageState.activeHeader) {
+    rememberProfile(
+      rawPageState.activeConvId,
+      rawPageState.activeHeader.peerUid,
+      rawPageState.activeHeader,
+    );
+  }
   const hasIm = rawPageState.diag.hasBytedIM;
   const meta = {
     status: rawPageState.status,
@@ -547,32 +756,80 @@ function buildPageBridgeScript(token, allowLocal) {
 
     const recordProfile = (map, uidHint, rawObj) => {
       if (!rawObj || typeof rawObj !== 'object') return;
-      const obj = rawObj.user || rawObj.profile || rawObj.data || rawObj;
+      const obj =
+        rawObj.user ||
+        rawObj.userInfo ||
+        rawObj.user_info ||
+        rawObj.profile ||
+        rawObj.baseInfo ||
+        rawObj.simpleUser ||
+        rawObj.author ||
+        rawObj.member ||
+        rawObj.data ||
+        rawObj;
       if (!obj || typeof obj !== 'object') return;
-      const uid = String(
-        obj.uid || obj.userId || obj.user_id || obj.secUid || obj.id || uidHint || '',
-      ).trim();
+      const hint = String(uidHint || '').trim();
+      const numericCand = [obj.uid, obj.userId, obj.user_id, hint, obj.id]
+        .map((v) => String(v || '').trim())
+        .find((v) => /^\\d{5,24}$/.test(v));
+      const uid =
+        numericCand ||
+        String(obj.uid || obj.userId || obj.user_id || obj.id || hint || obj.secUid || '').trim();
       if (!uid || uid.length > 64 || uid.includes(':')) return;
       const nickname =
-        obj.nickname || obj.nickName || obj.nick_name || obj.displayName || '';
-      const uniqueId = obj.uniqueId || obj.unique_id || '';
+        obj.nickname ||
+        obj.nickName ||
+        obj.nick_name ||
+        obj.displayName ||
+        obj.display_name ||
+        obj.remarkName ||
+        obj.remark_name ||
+        obj.name ||
+        '';
+      const uniqueId =
+        obj.uniqueId ||
+        obj.unique_id ||
+        obj.username ||
+        obj.userName ||
+        obj.user_name ||
+        obj.handle ||
+        '';
       const avatarThumb =
-        obj.avatarThumb || obj.avatar_thumb || obj.avatarUrl || obj.avatar || obj.avatarMedium || '';
+        core.pickFirstUrl(obj.avatarThumb) ||
+        core.pickFirstUrl(obj.avatar_thumb) ||
+        core.pickFirstUrl(obj.avatarMedium) ||
+        core.pickFirstUrl(obj.avatar_medium) ||
+        core.pickFirstUrl(obj.avatarLarger) ||
+        core.pickFirstUrl(obj.avatar_larger) ||
+        core.pickFirstUrl(obj.avatarUrl) ||
+        core.pickFirstUrl(obj.avatar_url) ||
+        core.pickFirstUrl(obj.avatar) ||
+        core.pickFirstUrl(obj) ||
+        '';
       if (!nickname && !uniqueId && !avatarThumb) return;
 
-      const prev = map.get(uid) || {};
-      const next = {
-        uid,
-        nickname: isUsefulProfileName(nickname) ? String(nickname).trim() : prev.nickname || nickname || '',
-        uniqueId: String(uniqueId || prev.uniqueId || '').trim(),
-        avatarThumb: avatarThumb || prev.avatarThumb || '',
+      const writeEntry = (key) => {
+        if (!key || key.length > 64 || key.includes(':')) return;
+        const prev = map.get(key) || {};
+        const next = {
+          uid: key,
+          nickname: isUsefulProfileName(nickname)
+            ? String(nickname).trim()
+            : prev.nickname || (isUsefulProfileName(prev.nickname) ? prev.nickname : '') || '',
+          uniqueId: String(uniqueId || prev.uniqueId || '').trim(),
+          avatarThumb: avatarThumb || prev.avatarThumb || '',
+        };
+        map.set(key, next);
+        if (knownProfiles.size > 600 && !knownProfiles.has(key)) {
+          const firstKey = knownProfiles.keys().next().value;
+          if (firstKey !== undefined) knownProfiles.delete(firstKey);
+        }
+        knownProfiles.set(key, next);
       };
-      map.set(uid, next);
-      if (knownProfiles.size > 600 && !knownProfiles.has(uid)) {
-        const firstKey = knownProfiles.keys().next().value;
-        if (firstKey !== undefined) knownProfiles.delete(firstKey);
+      writeEntry(uid);
+      if (/^\\d{5,24}$/.test(hint) && hint !== uid) {
+        writeEntry(hint);
       }
-      knownProfiles.set(uid, next);
     };
 
     const walkGraph = (root, visitor, maxVisits = 70, maxDepth = 4) => {
@@ -921,57 +1178,155 @@ function buildPageBridgeScript(token, allowLocal) {
       return { storeState, storeObj };
     };
 
-    const scanProfileContainer = (container, map, depth = 0) => {
-      if (!container || typeof container !== 'object' || depth > 2) return;
+    const scanProfileContainer = (container, map, depth = 0, seen = new Set()) => {
+      if (!container || typeof container !== 'object' || depth > 3 || seen.has(container)) return;
+      seen.add(container);
+      const hintForKey = (k, selfUidHint = '') => {
+        const s = String(k || '').trim();
+        if (/^\\d{6,24}$/.test(s)) return s;
+        if (s.includes(':')) return core.extractPeerUidFromConvId(s, selfUidHint) || '';
+        return s;
+      };
       if (container instanceof Map || typeof container.entries === 'function') {
         try {
           let n = 0;
           for (const [k, v] of container.entries()) {
             if (n++ > 400) break;
-            recordProfile(map, k, v);
+            if (v && typeof v === 'object') {
+              recordProfile(map, hintForKey(k), v);
+              if (depth < 2 && (v instanceof Map || Array.isArray(v))) {
+                scanProfileContainer(v, map, depth + 1, seen);
+              }
+            }
           }
         } catch {}
         return;
       }
       for (const [k, v] of Object.entries(container).slice(0, 400)) {
         if (!v || typeof v !== 'object') continue;
-        recordProfile(map, k, v);
-        if (depth < 1 && /(?:user|profile|member|contact|map|info)/i.test(k)) {
-          scanProfileContainer(v, map, depth + 1);
+        recordProfile(map, hintForKey(k), v);
+        if (
+          depth < 2 &&
+          (/(?:user|profile|member|contact|account|peer|participant|author|info|cache|entities|byId|byUid|map)/i.test(
+            k,
+          ) ||
+            v instanceof Map)
+        ) {
+          scanProfileContainer(v, map, depth + 1, seen);
         }
       }
     };
 
-    const scanFiberProfiles = () => {
+    const isProfileDictLike = (val) => {
+      if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+      if (val instanceof Map && val.size > 0) {
+        let checked = 0;
+        for (const [k, v] of val.entries()) {
+          if (checked++ >= 4) break;
+          if (/^\\d{6,24}$/.test(String(k || '')) && v && typeof v === 'object') return true;
+          if (v && typeof v === 'object' && (v.nickname || v.nickName || v.uniqueId || v.unique_id)) {
+            return true;
+          }
+        }
+        return false;
+      }
+      const keys = Object.keys(val);
+      if (!keys.length || keys.length > 500) return false;
+      let uidKeys = 0;
+      for (let i = 0; i < Math.min(keys.length, 6); i += 1) {
+        const k = keys[i];
+        const entry = val[k];
+        if (!entry || typeof entry !== 'object') continue;
+        if (/^\\d{6,24}$/.test(k)) uidKeys += 1;
+        if (entry.nickname || entry.nickName || entry.uniqueId || entry.unique_id) return true;
+      }
+      return uidKeys >= 1;
+    };
+
+    const scanFiberProfiles = (im) => {
       const now = Date.now();
       if (now - lastFiberProfileScanAt < 3000) return cachedFiberProfiles;
       lastFiberProfileScanAt = now;
       const found = new Map();
       const probes = [
         deepAll('[data-e2e="dm-new-conversation-list"], [class*="SessionList" i], [class*="ConversationList" i]')[0],
-        deepAll('[data-e2e="chat-list-item"], [class*="SessionItem" i], [class*="ConversationItem" i]')[0],
+        deepAll('[data-e2e="chat-list-item"], [data-e2e="dm-new-conversation-item"], [class*="SessionItem" i], [class*="ConversationItem" i]')[0],
         document.getElementById('app'),
         document.getElementById('root'),
+        document.querySelector('[id*="garfish" i]'),
+        document.querySelector('[id*="business" i]'),
+        document.querySelector('[id*="im" i]'),
       ].filter(Boolean);
 
       const inspectObj = (root) => {
         if (!root || typeof root !== 'object') return;
-        const st = safeCall(root, 'getState');
-        if (st && typeof st === 'object') {
+        const states = [];
+        const stDirect = safeCall(root, 'getState');
+        if (stDirect && typeof stDirect === 'object') states.push(stDirect);
+        const stStore = root.store ? safeCall(root.store, 'getState') : null;
+        if (stStore && typeof stStore === 'object') states.push(stStore);
+        for (const st of states) {
           for (const key of Object.keys(st).slice(0, 48)) {
-            if (/(?:user|profile|member|contact|account)/i.test(key)) {
-              scanProfileContainer(st[key], found, 0);
+            const val = st[key];
+            if (!val || typeof val !== 'object') continue;
+            if (
+              /(?:user|profile|member|contact|account|peer|participant|author|info|cache|entities|byId|byUid)/i.test(
+                key,
+              ) ||
+              isProfileDictLike(val)
+            ) {
+              scanProfileContainer(val, found, 0);
             }
           }
         }
         for (const key of Object.keys(root).slice(0, 32)) {
-          if (/(?:user|profile|member|contact|account)/i.test(key)) {
-            const val = root[key];
-            if (val && typeof val === 'object') {
-              recordProfile(found, '', val);
-              scanProfileContainer(val, found, 0);
-            }
+          const val = root[key];
+          if (!val || typeof val !== 'object') continue;
+          if (
+            /(?:user|profile|member|contact|account|peer|participant|author|info|cache|entities|byId|byUid)/i.test(
+              key,
+            ) ||
+            isProfileDictLike(val)
+          ) {
+            recordProfile(found, '', val);
+            scanProfileContainer(val, found, 0);
           }
+        }
+      };
+
+      if (im) {
+        for (const target of [im, im.__internal_ctx]) {
+          if (!target || typeof target.resolve !== 'function') continue;
+          for (const name of ['userManager', 'profileManager', 'contactManager', 'userStore', 'userProxy']) {
+            try {
+              const resolved = target.resolve(name);
+              if (resolved && typeof resolved === 'object') inspectObj(resolved);
+            } catch {}
+          }
+        }
+      }
+
+      const inspectFiber = (fiber) => {
+        if (!fiber || typeof fiber !== 'object') return;
+        inspectObj(fiber.memoizedProps);
+        let hook = fiber.memoizedState;
+        for (let h = 0; h < 24 && hook; h += 1) {
+          const ms = hook.memoizedState;
+          if (ms && typeof ms === 'object') {
+            inspectObj(ms);
+            if (ms.current && typeof ms.current === 'object') inspectObj(ms.current);
+          }
+          const qState = hook.queue?.lastRenderedState;
+          if (qState && typeof qState === 'object') inspectObj(qState);
+          hook = hook.next;
+        }
+        const ctxVal = fiber.type?._context?._currentValue;
+        if (ctxVal && typeof ctxVal === 'object') inspectObj(ctxVal);
+        let dep = fiber.dependencies?.firstContext;
+        for (let d = 0; d < 12 && dep; d += 1) {
+          const depVal = dep.context?._currentValue ?? dep.memoizedValue;
+          if (depVal && typeof depVal === 'object') inspectObj(depVal);
+          dep = dep.next;
         }
       };
 
@@ -981,40 +1336,77 @@ function buildPageBridgeScript(token, allowLocal) {
             if (entry.kind === 'props') inspectObj(entry.val);
             let fiber = entry.kind === 'fiber' ? entry.val : null;
             for (let step = 0; step < 32 && fiber; step += 1) {
-              inspectObj(fiber.memoizedProps);
-              let hook = fiber.memoizedState;
-              for (let h = 0; h < 12 && hook; h += 1) {
-                const ms = hook.memoizedState;
-                if (ms && typeof ms === 'object') {
-                  inspectObj(ms);
-                  if (ms.current && typeof ms.current === 'object') inspectObj(ms.current);
-                }
-                hook = hook.next;
-              }
-              let dep = fiber.dependencies?.firstContext;
-              for (let d = 0; d < 8 && dep; d += 1) {
-                const ctxVal = dep.context?._currentValue ?? dep.memoizedValue;
-                if (ctxVal && typeof ctxVal === 'object') inspectObj(ctxVal);
-                dep = dep.next;
-              }
+              inspectFiber(fiber);
               fiber = fiber.return;
             }
           }
         }
       }
+
+      const bfsRoots = [
+        document.getElementById('app'),
+        document.getElementById('root'),
+        document.querySelector('[id*="garfish" i]'),
+        document.querySelector('[id*="business" i]'),
+        document.querySelector('[id*="im" i]'),
+      ].filter(Boolean);
+      if (document.body) {
+        for (let i = 0; i < Math.min(document.body.children.length, 4); i += 1) {
+          bfsRoots.push(document.body.children[i]);
+        }
+      }
+      const seenBfs = new Set();
+      let bfsCount = 0;
+      for (const rootEl of bfsRoots) {
+        if (bfsCount >= 800) break;
+        for (const entry of getFiberEntries(rootEl)) {
+          if (entry.kind !== 'fiber' || !entry.val) continue;
+          const queue = [entry.val];
+          while (queue.length && bfsCount < 800) {
+            const cur = queue.shift();
+            if (!cur || typeof cur !== 'object' || seenBfs.has(cur)) continue;
+            seenBfs.add(cur);
+            bfsCount += 1;
+            inspectFiber(cur);
+            if (cur.child) queue.push(cur.child);
+            if (cur.sibling) queue.push(cur.sibling);
+          }
+        }
+      }
+
       cachedFiberProfiles = found;
       return found;
     };
 
-    const extractUserLookup = (storeState) => {
+    const extractUserLookup = (im, storeState, imConvs = []) => {
       const map = new Map(knownProfiles);
       if (storeState && typeof storeState === 'object') {
         for (const key of Object.keys(storeState).slice(0, 48)) {
-          if (!/(?:user|profile|member|contact|account)/i.test(key)) continue;
-          scanProfileContainer(storeState[key], map, 0);
+          const val = storeState[key];
+          if (!val || typeof val !== 'object') continue;
+          if (
+            /(?:user|profile|member|contact|account|peer|participant|author|info|cache|entities|byId|byUid)/i.test(
+              key,
+            ) ||
+            isProfileDictLike(val)
+          ) {
+            scanProfileContainer(val, map, 0);
+          }
         }
       }
-      for (const [uid, obj] of scanFiberProfiles().entries()) {
+      for (const conv of Array.isArray(imConvs) ? imConvs : []) {
+        if (!conv || typeof conv !== 'object') continue;
+        for (const k of ['peerUser', 'toUser', 'otherUser', 'user', 'profile']) {
+          if (conv[k] && typeof conv[k] === 'object') recordProfile(map, '', conv[k]);
+        }
+        for (const listKey of ['participants', 'members']) {
+          const list = collectValues(conv[listKey]);
+          if (Array.isArray(list)) {
+            for (const item of list.slice(0, 12)) recordProfile(map, '', item);
+          }
+        }
+      }
+      for (const [uid, obj] of scanFiberProfiles(im).entries()) {
         recordProfile(map, uid, obj);
       }
       return map;
@@ -1056,30 +1448,60 @@ function buildPageBridgeScript(token, allowLocal) {
 
     const resolveRowFiberInfo = (el, userLookup) => {
       let fiberConv = null;
+      let keyHintConvId = '';
+      let keyHintPeerUid = '';
       const isConvCandidate = (o) =>
         o &&
         typeof o === 'object' &&
-        (o.coreInfo || o.conversationId || o.conversation_id || (o.id && o.lastMessage));
+        (o.coreInfo ||
+          o.conversationId ||
+          o.conversation_id ||
+          o.convId ||
+          o.sessionId ||
+          o.conversationShortId ||
+          o.peerUid ||
+          o.peerUserId ||
+          o.toUserId ||
+          o.to_user_id ||
+          o.otherUserId ||
+          o.other_user_id ||
+          o.targetUserId ||
+          (o.id && o.lastMessage));
+      const checkKeyHint = (rawKey) => {
+        if (typeof rawKey !== 'string') return;
+        const k = rawKey.trim();
+        if (!k) return;
+        if (!keyHintConvId && /^\\d+:\\d+:\\d+:\\d+/.test(k)) keyHintConvId = k;
+        else if (!keyHintPeerUid && /^\\d{6,24}$/.test(k)) keyHintPeerUid = k;
+      };
       const tryHarvest = (root) => {
         if (!root || typeof root !== 'object') return;
-        for (const k of ['user', 'profile', 'peer', 'targetUser', 'participant', 'toUser', 'userInfo']) {
+        for (const k of ['user', 'profile', 'peer', 'targetUser', 'participant', 'toUser', 'otherUser', 'userInfo']) {
           if (root[k] && typeof root[k] === 'object') recordProfile(userLookup, '', root[k]);
         }
-        if (!fiberConv) {
-          fiberConv = walkGraph(
-            root,
-            (o) => {
-              if (isConvCandidate(o)) return o;
-              if (o && typeof o === 'object' && (o.nickname || o.uniqueId || o.unique_id) && (o.uid || o.userId || o.user_id)) {
-                recordProfile(userLookup, '', o);
-              }
-              return null;
-            },
-            35,
-            3,
-          );
-        }
+        walkGraph(
+          root,
+          (o) => {
+            if (!fiberConv && isConvCandidate(o)) fiberConv = o;
+            if (
+              o &&
+              typeof o === 'object' &&
+              (o.nickname || o.nickName || o.uniqueId || o.unique_id || o.avatarThumb) &&
+              (o.uid || o.userId || o.user_id)
+            ) {
+              recordProfile(userLookup, '', o);
+            }
+            return null;
+          },
+          35,
+          3,
+        );
       };
+
+      const attrConv = el.getAttribute?.('data-conversation-id') || '';
+      const attrPeer = el.getAttribute?.('data-peer-uid') || el.getAttribute?.('data-uid') || '';
+      if (attrConv) keyHintConvId = attrConv;
+      if (attrPeer) keyHintPeerUid = attrPeer;
 
       for (const rn of findReactNodes(el, 2)) {
         for (const entry of rn.entries) {
@@ -1088,6 +1510,7 @@ function buildPageBridgeScript(token, allowLocal) {
           } else if (entry.kind === 'fiber') {
             let fiber = entry.val;
             for (let step = 0; step < 12 && fiber; step += 1) {
+              checkKeyHint(fiber.key);
               tryHarvest(fiber.memoizedProps);
               let hook = fiber.memoizedState;
               for (let h = 0; h < 12 && hook; h += 1) {
@@ -1098,13 +1521,29 @@ function buildPageBridgeScript(token, allowLocal) {
                 }
                 hook = hook.next;
               }
-              if (fiberConv) break;
+              const convHasName = Boolean(
+                fiberConv &&
+                  (fiberConv.title ||
+                    fiberConv.name ||
+                    fiberConv.nickname ||
+                    fiberConv.coreInfo?.name ||
+                    fiberConv.coreInfo?.nickname),
+              );
+              if (fiberConv && convHasName) break;
               fiber = fiber.return;
             }
           }
-          if (fiberConv) break;
         }
-        if (fiberConv) break;
+      }
+      if (!fiberConv && (keyHintConvId || keyHintPeerUid)) {
+        return { id: keyHintConvId, peerUid: keyHintPeerUid };
+      }
+      if (fiberConv && (keyHintConvId || keyHintPeerUid)) {
+        return {
+          ...fiberConv,
+          id: fiberConv.id || fiberConv.conversationId || keyHintConvId,
+          peerUid: fiberConv.peerUid || keyHintPeerUid,
+        };
       }
       return fiberConv;
     };
@@ -1120,35 +1559,55 @@ function buildPageBridgeScript(token, allowLocal) {
         '[class*="ChatItem" i]',
         '[class*="ListItem" i]',
       ];
+      const filterCandidates = (list) => {
+        const set = new Set(list);
+        return list.filter((el) => {
+          if (
+            !el ||
+            el.closest('[class*="octo-"]') ||
+            el.closest('[role="menu"], [role="dialog"], [class*="DivSideNavContainer"]')
+          ) {
+            return false;
+          }
+          const rect = el.getBoundingClientRect?.();
+          if (rect && (rect.width > 0 || rect.height > 0) && rect.height < 32) return false;
+          for (const other of set) {
+            if (other !== el && el.contains(other)) return false;
+          }
+          return true;
+        });
+      };
+
       let nodes = [];
       for (const sel of selectors) {
-        const found = deepAll(sel);
-        if (found.length) {
-          nodes = found;
+        const filtered = filterCandidates(deepAll(sel));
+        if (filtered.length) {
+          nodes = filtered;
           break;
         }
       }
       if (!nodes.length) {
         const listRoot = deepAll(
-          '[data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="SessionList" i], [class*="ChatList" i]',
+          '[data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="SessionList" i], [class*="ChatList" i], [class*="InboxList" i]',
         )[0];
         if (listRoot) {
-          nodes = Array.from(
-            listRoot.querySelectorAll('[role="listitem"], [role="option"], [role="row"]'),
+          const ariaRows = filterCandidates(
+            Array.from(listRoot.querySelectorAll('[role="listitem"], [role="option"], [role="row"]')),
           );
+          if (ariaRows.length) {
+            nodes = ariaRows;
+          } else {
+            const structRows = Array.from(listRoot.querySelectorAll('div, li, a')).filter((el) => {
+              if (el.closest('[class*="octo-"], [role="menu"], [role="dialog"]')) return false;
+              const r = el.getBoundingClientRect?.();
+              if (!r || r.width < 160 || r.height < 44 || r.height > 120) return false;
+              const txt = (el.textContent || '').trim();
+              return Boolean(el.querySelector('img')) || (txt.length > 0 && txt.length <= 240);
+            });
+            nodes = filterCandidates(structRows);
+          }
         }
       }
-
-      const nodeSet = new Set(nodes);
-      nodes = nodes.filter((el) => {
-        if (!el || el.closest('[class*="octo-"]')) return false;
-        const rect = el.getBoundingClientRect?.();
-        if (rect && (rect.width > 0 || rect.height > 0) && rect.height < 32) return false;
-        for (const other of nodeSet) {
-          if (other !== el && el.contains(other)) return false;
-        }
-        return true;
-      });
 
       const out = [];
       for (let idx = 0; idx < Math.min(nodes.length, 150); idx += 1) {
@@ -1160,7 +1619,7 @@ function buildPageBridgeScript(token, allowLocal) {
         const looksLikeTimeLabel = (s) => {
           const t = String(s || '').trim();
           if (!t || t.length > 24) return false;
-          return /^(?:\\d{1,2}:\\d{2}(?:\\s*[AP]M)?|\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?|\\d+\\s*(?:с|м|мин|ч|д|нед|s|m|min|h|d|w)|вчера|сегодня|yesterday|today|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)$/i.test(
+          return /^(?:\\d{1,2}:\\d{2}(?:\\s*[AP]M)?|\\d{4}[./-]\\d{1,2}[./-]\\d{1,2}|\\d{1,2}[./-]\\d{1,2}(?:[./-]\\d{2,4})?|\\d+\\s*(?:с|м|мин|ч|д|нед|s|m|min|h|d|w)|вчера|сегодня|yesterday|today|今日|昨日|오늘|어제|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)$/i.test(
             t,
           );
         };
@@ -1208,8 +1667,11 @@ function buildPageBridgeScript(token, allowLocal) {
         const imgEl = el.querySelector('[class*="Avatar" i] img[src], img[src]');
         let bgUrl = '';
         if (!imgEl) {
-          const avNode = el.querySelector('[class*="Avatar" i][style*="background-image"]');
-          const bgMatch = /url\\(["']?([^"')]+)["']?\\)/i.exec(avNode?.style?.backgroundImage || '');
+          const avNode = el.querySelector('[class*="Avatar" i]') || el;
+          const bgRaw =
+            avNode?.style?.backgroundImage ||
+            (avNode ? getComputedStyle(avNode).backgroundImage : '');
+          const bgMatch = /url\\(["']?([^"')]+)["']?\\)/i.exec(bgRaw || '');
           if (bgMatch) bgUrl = bgMatch[1];
         }
 
@@ -1238,7 +1700,7 @@ function buildPageBridgeScript(token, allowLocal) {
         }
         const badgeNum = parseInt(cleanDomText(badgeEl), 10);
         const unreadCount = Number.isFinite(badgeNum) && badgeNum > 0 ? badgeNum : 0;
-        const avatarUrl = imgEl?.getAttribute('src') || bgUrl || '';
+        const avatarUrl = imgEl?.currentSrc || imgEl?.getAttribute('src') || bgUrl || '';
         const ariaSelected = el.getAttribute('aria-selected') === 'true';
         const cls = String(el.className || '');
         const isActive =
@@ -1623,9 +2085,9 @@ function buildPageBridgeScript(token, allowLocal) {
 
         const { storeState } = readStoreInfo(im);
         const selfUid = readSelfUid(im, storeState);
-        const userLookup = extractUserLookup(storeState);
-        const domConvs = readDomConversations(selfUid, userLookup);
         const imConvs = readImConversations(im, storeState);
+        const userLookup = extractUserLookup(im, storeState, imConvs);
+        const domConvs = readDomConversations(selfUid, userLookup);
         cachedImConfirmed = Boolean(im && (imConvs.length > 0 || storeState));
         const merged = core.mergeConversations(imConvs, domConvs, [], selfUid, userLookup);
         const conversations = merged.map((c) => {
@@ -1712,6 +2174,18 @@ function buildPageBridgeScript(token, allowLocal) {
           node = document.querySelector('[data-conversation-id="' + CSS.escape(String(id)) + '"]');
         } catch {}
       }
+      if (!node && id) {
+        for (const cand of document.querySelectorAll('[data-octo-bridge-idx]')) {
+          const info = resolveRowFiberInfo(cand, knownProfiles);
+          const candId = String(info?.id || info?.conversationId || '').trim();
+          const candPeer = String(info?.peerUid || '').trim();
+          const targetPeer = core.extractPeerUidFromConvId(id, '');
+          if ((candId && candId === id) || (candPeer && targetPeer && candPeer === targetPeer)) {
+            node = cand;
+            break;
+          }
+        }
+      }
       if (!node && title) {
         const lower = String(title).trim().toLowerCase();
         for (const cand of document.querySelectorAll('[data-octo-bridge-idx]')) {
@@ -1722,6 +2196,9 @@ function buildPageBridgeScript(token, allowLocal) {
         }
       }
       if (node) {
+        try {
+          node.scrollIntoView({ block: 'nearest' });
+        } catch {}
         for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
           node.dispatchEvent(
             new MouseEvent(type, { bubbles: true, cancelable: true, view: window, button: 0 }),
@@ -2239,6 +2716,7 @@ module.exports = {
   stopPolling,
   refresh,
   resetState,
+  clearProfileCache,
   getSnapshot,
   notifyAuxChanged,
   selectConversation,

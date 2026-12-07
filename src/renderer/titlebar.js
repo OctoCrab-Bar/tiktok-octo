@@ -6479,10 +6479,18 @@ function showToast(text) {
 }
 
 function apply(next) {
-  const { toast, ...rest } = next;
+  const { toast, pipStatus, ...rest } = next;
   Object.assign(state, rest);
   if (toast) {
     showToast(toast.text);
+    return;
+  }
+  if (pipStatus) {
+    Object.assign(state, pipStatus);
+    el.pipPlay.classList.toggle('is-playing', Boolean(state.playing));
+    el.pipPlay.title = state.playing ? 'Пауза' : 'Играть';
+    el.pipPlay.setAttribute('aria-label', state.playing ? 'Пауза' : 'Играть');
+    renderPipProgress();
     return;
   }
   render();

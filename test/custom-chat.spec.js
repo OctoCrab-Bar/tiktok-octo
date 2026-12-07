@@ -278,7 +278,7 @@ test('chat-bridge-core: mergeConversations объединяет BytedIM, userLoo
   );
   expect(rawStickerImOnly[0].lastText).toBe('__OCTO_PREVIEW_STICKER__');
 
-  // Склеенная строка времени + сниппета сбрасывается
+  // Склеенная строка времени + сниппета сбрасывается, а формат YYYY/M/D сохраняется
   const gluedTimeConv = core.normalizeConversation(
     {
       id: '0:1:100:777',
@@ -289,6 +289,75 @@ test('chat-bridge-core: mergeConversations объединяет BytedIM, userLoo
     '100',
   );
   expect(gluedTimeConv.timeLabel).toBe('');
+
+  const slashDateConv = core.normalizeConversation(
+    {
+      id: '0:1:100:778',
+      peerUser: {
+        nickname: 'Оля',
+        uniqueId: 'olya_tt',
+        avatarThumb: { url_list: ['https://p16-sign.tiktokcdn-sg.com/olya.jpg'] },
+      },
+      timeLabel: '2026/12/7',
+      lastTime: 1700000400,
+    },
+    '100',
+  );
+  expect(slashDateConv.title).toBe('Оля');
+  expect(slashDateConv.handle).toBe('olya_tt');
+  expect(slashDateConv.avatarUrl).toBe('https://p16-sign.tiktokcdn-sg.com/olya.jpg');
+  expect(slashDateConv.timeLabel).toBe('2026/12/7');
+  expect(isAllowedMediaUrl('https://p16-sign.tiktokcdn-sg.com/olya.jpg')).toBe(true);
+
+  // Вторичное сопоставление DOM-строк без id/peerUid с IM-диалогами по префиксу текста и порядку (без дублей)
+  const secondaryMerged = core.mergeConversations(
+    [
+      {
+        instance: {
+          id: '0:1:100:8101',
+          coreInfo: { name: '8101', lastMsgTime: 1700000500 },
+          lastMessage: { text: 'Очень длинное сообщение для проверки префикса' },
+        },
+      },
+      {
+        instance: {
+          id: '0:1:100:8102',
+          coreInfo: { name: '8102', lastMsgTime: 1700000400 },
+          lastMessage: { text: 'Второй диалог' },
+        },
+      },
+    ],
+    [
+      {
+        title: 'Лена',
+        avatarUrl: 'https://p16-sign.tiktokcdn-sg.com/lena.jpg',
+        lastText: 'Очень длинное сообщение…',
+        timeLabel: '20:09',
+        domIndex: 0,
+      },
+      {
+        title: 'Игорь',
+        avatarUrl: 'https://p16-sign.tiktokcdn-sg.com/igor.jpg',
+        lastText: 'Второй диалог',
+        timeLabel: '19:45',
+        domIndex: 1,
+      },
+    ],
+    [],
+    '100',
+    new Map(),
+  );
+  expect(secondaryMerged).toHaveLength(2);
+  expect(secondaryMerged[0]).toMatchObject({
+    id: '0:1:100:8101',
+    title: 'Лена',
+    avatarUrl: 'https://p16-sign.tiktokcdn-sg.com/lena.jpg',
+  });
+  expect(secondaryMerged[1]).toMatchObject({
+    id: '0:1:100:8102',
+    title: 'Игорь',
+    avatarUrl: 'https://p16-sign.tiktokcdn-sg.com/igor.jpg',
+  });
 });
 
 async function waitForWindow(app, predicate) {
@@ -511,7 +580,7 @@ test('кастомный чат E2E: диалоги, огоньки, отпра�
       w: window.innerWidth,
       h: window.innerHeight,
     }));
-    expect(webViewport.w).toBeGreaterThan(0);
+    expect(webViewport.w).toBeGreaterThanOrEqual(960);
     expect(webViewport.h).toBeGreaterThan(0);
 
     // Список диалогов и бейдж огонька
@@ -578,6 +647,8 @@ test('кастомный чат E2E: диалоги, огоньки, отпра�
       })
       .toBe(true);
 
+    await expect.poll(() => webChatPage.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(420);
+
     const saved = JSON.parse(fs.readFileSync(path.join(userData, 'octo-state.json'), 'utf8'));
     expect(saved.chatCustomUi).toBe(false);
   } finally {
@@ -600,6 +671,11 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
   const server = http.createServer((req, res) => {
     if (req.url === '/avatar.png') {
       res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(tinyPng);
+      return;
+    }
+    if (req.url === '/avatar-octet.bin') {
+      res.writeHead(200, { 'content-type': 'application/octet-stream' });
       res.end(tinyPng);
       return;
     }
@@ -628,6 +704,13 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
             <div class="DivInfoExtractAndTime"><span class="SpanInfoExtract">Поделился(-ась) видео</span><span class="SpanInfoTime">18:16</span></div>
           </div>
         </div>
+        <div class="DivSessionItem" id="domRow502" style="display:flex;align-items:center;height:56px">
+          <div class="DivAvatarWrapper"></div>
+          <div>
+            <div data-e2e="dm-new-conversation-nickname">Алина FiberKey</div>
+            <div class="DivInfoExtractAndTime"><span class="SpanInfoExtract">Привет по ключу</span><span class="SpanInfoTime">2026/12/7</span></div>
+          </div>
+        </div>
       </div>
       <div data-e2e="dm-new-message-list" id="msgList"></div>
       <div role="textbox" contenteditable="true" id="composer" aria-label="Send a message..." style="min-height:24px;width:280px"></div>
@@ -644,25 +727,52 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
       row500.addEventListener('click', () => {
         storeState.setActiveConversation('0:1:100:500');
       });
+      const row502 = document.getElementById('domRow502');
+      row502['__reactFiber$test'] = {
+        key: '0:1:100:502',
+        memoizedProps: {},
+        memoizedState: null,
+        return: null,
+      };
+      row502.addEventListener('click', () => {
+        storeState.setActiveConversation('0:1:100:502');
+      });
       const rootEl = document.getElementById('root');
       rootEl['__reactFiber$root'] = {
         memoizedProps: {},
-        memoizedState: {
+        memoizedState: null,
+        return: null,
+        child: {
+          memoizedProps: {},
           memoizedState: {
-            current: {
-              profileMap: {
-                '501': {
-                  uid: '501',
-                  nickname: 'Катя Контекст',
-                  uniqueId: 'katya_ctx',
-                  avatarThumb: '${baseUrl}/avatar.png',
+            memoizedState: {
+              a: {
+                '502': {
+                  secUid: 'MS4wLjAB_alina',
+                  nickname: 'Алина Контекст',
+                  uniqueId: 'alina_ctx',
+                  avatarThumb: { url_list: ['${baseUrl}/avatar-octet.bin'] },
+                },
+              },
+            },
+            next: null,
+          },
+          type: {
+            _context: {
+              _currentValue: {
+                profileMap: {
+                  '501': {
+                    uid: '501',
+                    nickname: 'Катя Контекст',
+                    uniqueId: 'katya_ctx',
+                    avatarThumb: '${baseUrl}/avatar.png',
+                  },
                 },
               },
             },
           },
-          next: null,
+          return: null,
         },
-        return: null,
       };
       const storeState = {
         activeConversationId: '',
@@ -684,6 +794,14 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
                 type: 1805,
                 content: JSON.stringify({ text: "This message type isn't supported" }),
               },
+            },
+          }],
+          ['0:1:100:502', {
+            instance: {
+              id: '0:1:100:502',
+              unreadCount: 0,
+              coreInfo: { name: '502', lastMsgTime: ${nowSec - 20} },
+              lastMessage: { text: 'Привет по ключу' },
             },
           }],
         ]),
@@ -791,15 +909,23 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
     );
 
     // Диалоги подтягиваются из DOM-строки + React fiber контекста вложенного iframe, без склейки времени и сниппета
-    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(2, { timeout: 10000 });
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(3, { timeout: 10000 });
     await expect(customChatPage.locator('.chat-conv-name').nth(0)).toHaveText('Вика из DOM');
     await expect(customChatPage.locator('.chat-conv-snippet').nth(0)).toHaveText(
       'Поделился(-ась) видео',
     );
     await expect(customChatPage.locator('.chat-conv-time').nth(0)).toHaveText('18:16');
     await expect(customChatPage.locator('.chat-conv-item .chat-avatar img').nth(0)).toBeVisible();
-    await expect(customChatPage.locator('.chat-conv-name').nth(1)).toHaveText('Катя Контекст');
-    await expect(customChatPage.locator('.chat-conv-snippet').nth(1)).toHaveText('Стикер');
+    await expect(customChatPage.locator('.chat-conv-name').nth(1)).toHaveText('Алина FiberKey');
+    await expect(customChatPage.locator('.chat-conv-time').nth(1)).toHaveText('2026/12/7');
+    await expect(customChatPage.locator('.chat-conv-item .chat-avatar img').nth(1)).toBeVisible();
+    await expect(customChatPage.locator('.chat-conv-name').nth(2)).toHaveText('Катя Контекст');
+    await expect(customChatPage.locator('.chat-conv-snippet').nth(2)).toHaveText('Стикер');
+
+    // Выбор строки по fiber.key открывает нужный диалог
+    await customChatPage.locator('.chat-conv-item').nth(1).click();
+    await expect(customChatPage.locator('#threadPeerName')).toHaveText('Алина FiberKey');
+    await customChatPage.click('#btnBackToList');
 
     // Выбор диалога открывает сообщения из плоской messageMap в iframe и форматирует цитату ответа на видео без сырого JSON
     await customChatPage.locator('.chat-conv-item').first().click();
@@ -830,7 +956,7 @@ test('кастомный чат E2E: вложенный iframe Business Suite с
       )
       .toBe('false');
     await shellPage.evaluate(() => window.octo.cmd('chat'));
-    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(2, { timeout: 5000 });
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(3, { timeout: 5000 });
     expect(iframeLoads).toBe(loadsBeforeReopen);
   } finally {
     if (app) await app.close();

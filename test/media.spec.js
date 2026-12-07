@@ -914,3 +914,40 @@ test('сворачивание и возврат через focus/visibilitychan
     await close();
   }
 });
+
+test('модалка DivBrowserModeContainer ставит на паузу фоновые превью-видео за ней', async () => {
+  const { app, site, close } = await launchMockSite(
+    `<!doctype html><html><body style="margin:0">
+      <div id="gridPreviewWrap" style="width:200px;height:300px">
+        <video id="bgVideo" style="width:200px;height:300px"></video>
+      </div>
+      <div class="DivBrowserModeContainer" style="position:fixed;inset:0;width:800px;height:600px">
+        <video id="modalVideo" style="width:400px;height:560px"></video>
+      </div>
+    </body></html>`,
+  );
+  try {
+    const result = await site.evaluate(() => {
+      const bg = document.getElementById('bgVideo');
+      const modal = document.getElementById('modalVideo');
+      let bgPaused = false;
+      let modalPaused = false;
+      Object.defineProperty(bg, 'paused', { configurable: true, get: () => bgPaused });
+      Object.defineProperty(bg, 'ended', { configurable: true, get: () => false });
+      bg.pause = () => {
+        bgPaused = true;
+      };
+      Object.defineProperty(modal, 'paused', { configurable: true, get: () => modalPaused });
+      Object.defineProperty(modal, 'ended', { configurable: true, get: () => false });
+      modal.pause = () => {
+        modalPaused = true;
+      };
+      window.__octoMedia.tick();
+      return { bgPaused, modalPaused };
+    });
+    expect(result).toEqual({ bgPaused: true, modalPaused: false });
+  } finally {
+    await close();
+    void app;
+  }
+});
