@@ -90,9 +90,14 @@
         "accent": "primary"
       }
     ],
-    "pashahatsune": {
-      "role": "bug_hunter"
-    },
+    "pashahatsune": [
+      {
+        "role": "bug_hunter"
+      },
+      {
+        "role": "dev"
+      }
+    ],
     "zipkek8": {
       "role": "moderator"
     },
