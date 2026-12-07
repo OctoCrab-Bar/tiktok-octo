@@ -1460,6 +1460,7 @@ const COMPONENT_CSS = `
   [class*="DivActionItemContainer"] button:not([${SURFACE_ATTR}="player-more"]):not([data-e2e*="more"]):not([data-e2e*="follow"]),
   [class*="ActionBar"] button:not([${SURFACE_ATTR}="player-more"]):not([data-e2e*="more"]):not([data-e2e*="follow"]) {
     background-color: transparent !important;
+    border-radius: 9999px !important;
     box-shadow: none !important;
   }
 
@@ -1955,10 +1956,11 @@ const COMPONENT_CSS = `
   [${SURFACE_ATTR}="comments"] :is(button, [role="button"]):not([data-e2e="comment-post"]):not([class*="Primary"]):not([${ACCENT_ATTR}="primary"]):not([${ACTION_ATTR}="active"]) {
     background-color: transparent !important;
     border: 0 !important;
+    border-radius: 9999px !important;
     box-shadow: none !important;
   }
 
-  [${SURFACE_ATTR}="comments"] :is(button, [role="button"]):not([data-e2e="comment-post"]):not([class*="Primary"]):not([${ACCENT_ATTR}="primary"]):hover {
+  [${SURFACE_ATTR}="comments"] :is(button, [role="button"]):not([data-e2e="comment-post"]):not([class*="Primary"]):not([${ACCENT_ATTR}="primary"]):not([${ACTION_ATTR}="active"]):hover {
     background-color: var(--octo-md-state-hover) !important;
   }
 
@@ -5574,6 +5576,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         }
 
         if (isSwitchControl || isPillInPlayer) {
+          if (!isSwitchMatch && !existing) {
+            const ownBg = parseRgb(getComputedStyle(el).backgroundColor);
+            if (!ownBg || ownBg.a <= 0.05) return;
+          }
           const thumb = syncSwitchChildren(el, elRect, accentWrites);
           const checkedHost = el.closest('[aria-checked], [data-checked]');
           const checkbox = el.matches('input[type="checkbox"]')
@@ -7905,15 +7911,11 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     let fullScanPending = true;
     const pendingFragments = new Set();
     const runScan = () => {
-      if (document.visibilityState === 'hidden') {
-        dirtyWhileHidden = true;
-        return;
-      }
       if (scrolling) {
         scheduleScan();
         return;
       }
-      dirtyWhileHidden = false;
+      dirtyWhileHidden = document.visibilityState === 'hidden';
       lastScanAt = Date.now();
       if (fullScanPending || pendingFragments.size === 0 || pendingFragments.size > 8) {
         fullScanPending = false;
@@ -7941,9 +7943,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         return;
       }
       if (timer) return;
+      const hidden = document.visibilityState === 'hidden';
       const elapsed = Date.now() - lastScanAt;
-      const minGap = LOW_SPEC ? 1500 : 800;
-      const minDelay = LOW_SPEC ? 600 : 220;
+      const minGap = hidden ? 2000 : LOW_SPEC ? 1500 : 800;
+      const minDelay = hidden ? 1000 : LOW_SPEC ? 600 : 220;
       const delay = elapsed < minGap ? Math.max(minDelay, minGap - elapsed) : minDelay;
       timer = setTimeout(() => {
         timer = null;

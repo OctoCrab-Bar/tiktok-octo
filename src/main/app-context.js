@@ -553,12 +553,9 @@ function syncViewVisibility() {
     ctx.appDialogOpen ||
     ctx.barOnly ||
     ctx.welcome.open;
-  const winShown = Boolean(
-    ctx.win && !ctx.win.isDestroyed() && (shownWin === ctx.win || ctx.win.isVisible()),
-  );
-  const visible = winShown && !ctx.offline && !ctx.viewLoading && !overlayHidden;
+  const visible = !ctx.offline && !ctx.viewLoading && !overlayHidden;
   const feedVisible = feedActive && visible;
-  const tabVisible = winShown && !feedActive && !overlayHidden;
+  const tabVisible = !feedActive && !overlayHidden;
   if (lastViewVisible !== (feedActive ? feedVisible : tabVisible)) {
     lastViewVisible = feedActive ? feedVisible : tabVisible;
     logger.debug('view', 'visibility changed', {

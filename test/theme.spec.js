@@ -118,6 +118,16 @@ test('тёмная тема: cookie для всех поддоменов и auto
       .poll(async () => (await cookies()).some((cookie) => cookie.value === 'dark'))
       .toBe(true);
     await expect.poll(async () => brightness(await sample())).toBeLessThan(80);
+    await expect
+      .poll(() =>
+        app.evaluate(({ app: electronApp }) => {
+          const { ctx } = process.mainModule.require(
+            `${electronApp.getAppPath()}/src/main/app-context.js`,
+          );
+          return Boolean(ctx.view?.webContents?.isLoading());
+        }),
+      )
+      .toBe(false);
 
     // Системная тема оболочки: смена системного флага (updated) переключает тему оболочки,
     // не затрагивая настройку и cookie сайта («Тёмная тема везде» независима).
