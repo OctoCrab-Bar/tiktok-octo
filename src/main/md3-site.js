@@ -3020,6 +3020,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
   const useAmoled = Boolean(dark && amoled);
   const useLowSpec = Boolean(lowSpec);
   return `(() => {
+    if (!window.__octoMd3 && !document.documentElement) return 0;
     const ATTR = '${MD3_ATTR}';
     const AMOLED_ATTR = '${AMOLED_ATTR}';
     const ACCENT = '${ACCENT_ATTR}';
@@ -7867,13 +7868,20 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     let dirtyWhileHidden = false;
+    let fullScanPending = false;
+    const pendingFragments = new Set();
 
     const apply = () => {
       if (window.__octoMd3) {
         MODE = window.__octoMd3.mode;
         AMOLED = Boolean(window.__octoMd3.amoled);
         LOW_SPEC = Boolean(window.__octoMd3.lowSpec);
+        if (typeof window.__octoMd3.ensureObservers === 'function') {
+          window.__octoMd3.ensureObservers();
+        }
       }
+      fullScanPending = false;
+      pendingFragments.clear();
       seekThemeCache = null;
       invalidateMsgContextCache();
       const curMode = MODE;
@@ -7908,8 +7916,6 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     let timer = null;
     let scrolling = false;
     let scrollScanTimer = null;
-    let fullScanPending = true;
-    const pendingFragments = new Set();
     const runScan = () => {
       if (scrolling) {
         scheduleScan();
@@ -8129,162 +8135,167 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('click', onClick, true);
 
-    const root = document.documentElement;
-    if (root && typeof MutationObserver !== 'undefined') {
-      state.attrObserver = new MutationObserver(() => {
-        seekThemeCache = null;
-        const current = document.documentElement;
-        if (current && current.getAttribute(ATTR) !== state.mode) {
-          current.setAttribute(ATTR, state.mode);
-        }
-      });
-      state.attrObserver.observe(root, { attributes: true, attributeFilter: [ATTR] });
+    const CLASS_TARGET_SELECTOR =
+      'button, a, [role="button"], [role="tab"], [role="switch"], [role="dialog"], [class*="Switch"], [class*="Toggle"], [class*="TabItem"], [class*="DivSideNavContainer"], [' +
+      SURFACE +
+      '="sidenav"], [' +
+      SURFACE +
+      '="drawer"], [data-e2e="dm-new-conversation-item"], [role="option"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i]';
 
-      const CLASS_TARGET_SELECTOR =
-        'button, a, [role="button"], [role="tab"], [role="switch"], [role="dialog"], [class*="Switch"], [class*="Toggle"], [class*="TabItem"], [class*="DivSideNavContainer"], [' +
-        SURFACE +
-        '="sidenav"], [' +
-        SURFACE +
-        '="drawer"], [data-e2e="dm-new-conversation-item"], [role="option"], [class*="ConversationItem" i], [class*="ChatItem" i], [class*="SessionItem" i]';
+    const ACTION_TARGET_SELECTOR =
+      '[class*="ButtonActionItem"], [class*="ButtonActionItem"] *, [class*="DivActionItemContainer"] *, [class*="ActionBar"] *, [data-e2e*="like"], [data-e2e*="like"] *, [data-e2e*="favorite"], [data-e2e*="favorite"] *, [data-e2e="undefined-icon"], [data-e2e="undefined-icon"] *, [data-e2e*="collect"], [data-e2e*="collect"] *, [data-e2e*="bookmark"], [data-e2e*="bookmark"] *, [data-e2e*="repost"], [data-e2e*="repost"] *, [class*="DivComment"] [class*="Like" i], [class*="DivComment"] [class*="Like" i] *';
 
-      const ACTION_TARGET_SELECTOR =
-        '[class*="ButtonActionItem"], [class*="ButtonActionItem"] *, [class*="DivActionItemContainer"] *, [class*="ActionBar"] *, [data-e2e*="like"], [data-e2e*="like"] *, [data-e2e*="favorite"], [data-e2e*="favorite"] *, [data-e2e="undefined-icon"], [data-e2e="undefined-icon"] *, [data-e2e*="collect"], [data-e2e*="collect"] *, [data-e2e*="bookmark"], [data-e2e*="bookmark"] *, [data-e2e*="repost"], [data-e2e*="repost"] *, [class*="DivComment"] [class*="Like" i], [class*="DivComment"] [class*="Like" i] *';
+    const PLAYER_MUTATION_SCOPE =
+      '[' +
+      SURFACE +
+      '="player-controls"], [data-e2e="anchoring-playback-chrome"], [data-e2e*="volume" i], [data-cinema-playback-control="volume"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]';
+    const SEEKBAR_SCOPE =
+      '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [' + SURFACE + '="player-seekbar"]';
 
-      const PLAYER_MUTATION_SCOPE =
-        '[' +
-        SURFACE +
-        '="player-controls"], [data-e2e="anchoring-playback-chrome"], [data-e2e*="volume" i], [data-cinema-playback-control="volume"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]';
-      const SEEKBAR_SCOPE =
-        '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [' + SURFACE + '="player-seekbar"]';
+    const SCOPED_CONTENT_CONTAINER =
+      '[' + SURFACE + '="live-chat"], [' + SURFACE + '="comments"], [class*="DivCommentList"]';
+    const SCOPED_INPUT_GUARD =
+      '[' + SURFACE + '="live-chat-input"], [' + SURFACE + '="comment-input"], [contenteditable], textarea, input';
 
-      const SCOPED_CONTENT_CONTAINER =
-        '[' + SURFACE + '="live-chat"], [' + SURFACE + '="comments"], [class*="DivCommentList"]';
-      const SCOPED_INPUT_GUARD =
-        '[' + SURFACE + '="live-chat-input"], [' + SURFACE + '="comment-input"], [contenteditable], textarea, input';
-
-      state.domObserver = new MutationObserver((mutations) => {
-        let shouldSchedule = false;
-        const msgAttrCtx = isMessagesContext();
-        for (const mutation of mutations) {
-          const t = mutation.target;
-          if (t instanceof Element) {
-            if (
-              isOctoEl(t) ||
-              t.closest(
-                '#octo-badge-modal, .octo-user-badge, [data-octo-streak], .octo-dm-sticker-fallback, .octo-md3-seek-markers, .octo-md3-seek-marker',
-              )
-            ) {
-              continue;
-            }
-            if (mutation.type === 'attributes') {
-              if (mutation.attributeName === 'fill' || mutation.attributeName === 'stroke') {
-                if (
-                  !msgAttrCtx &&
-                  !t.matches(ACTION_TARGET_SELECTOR) &&
-                  !t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], ' + PLAYER_MUTATION_SCOPE)
-                ) {
+    state.ensureObservers = () => {
+      const root = document.documentElement;
+      if (!root || typeof MutationObserver === 'undefined') return;
+      if (!state.attrObserver) {
+        state.attrObserver = new MutationObserver(() => {
+          seekThemeCache = null;
+          const current = document.documentElement;
+          if (current && current.getAttribute(ATTR) !== state.mode) {
+            current.setAttribute(ATTR, state.mode);
+          }
+        });
+        state.attrObserver.observe(root, { attributes: true, attributeFilter: [ATTR] });
+      }
+      if (!state.domObserver) {
+        state.domObserver = new MutationObserver((mutations) => {
+          let shouldSchedule = false;
+          const msgAttrCtx = isMessagesContext();
+          for (const mutation of mutations) {
+            const t = mutation.target;
+            if (t instanceof Element) {
+              if (
+                isOctoEl(t) ||
+                t.closest(
+                  '#octo-badge-modal, .octo-user-badge, [data-octo-streak], .octo-dm-sticker-fallback, .octo-md3-seek-markers, .octo-md3-seek-marker',
+                )
+              ) {
+                continue;
+              }
+              if (mutation.type === 'attributes') {
+                if (mutation.attributeName === 'fill' || mutation.attributeName === 'stroke') {
+                  if (
+                    !msgAttrCtx &&
+                    !t.matches(ACTION_TARGET_SELECTOR) &&
+                    !t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], ' + PLAYER_MUTATION_SCOPE)
+                  ) {
+                    continue;
+                  }
+                  fullScanPending = true;
+                  shouldSchedule = true;
                   continue;
+                }
+                if (mutation.attributeName === 'style') {
+                  if (t.closest(SEEKBAR_SCOPE)) continue;
+                  if (!msgAttrCtx && !t.matches(ACTION_TARGET_SELECTOR) && !t.closest(PLAYER_MUTATION_SCOPE)) continue;
+                } else if (mutation.attributeName === 'class') {
+                  if (
+                    !msgAttrCtx &&
+                    !t.matches(CLASS_TARGET_SELECTOR) &&
+                    !t.matches(ACTION_TARGET_SELECTOR) &&
+                    !t.closest(PLAYER_MUTATION_SCOPE) &&
+                    !t.closest('[class*="DivVideoInfo"], [class*="DivDescription"], [data-e2e="video-desc"]')
+                  ) {
+                    continue;
+                  }
                 }
                 fullScanPending = true;
                 shouldSchedule = true;
                 continue;
               }
-              if (mutation.attributeName === 'style') {
-                if (t.closest(SEEKBAR_SCOPE)) continue;
-                if (!msgAttrCtx && !t.matches(ACTION_TARGET_SELECTOR) && !t.closest(PLAYER_MUTATION_SCOPE)) continue;
-              } else if (mutation.attributeName === 'class') {
+            }
+            if (mutation.addedNodes.length > 0) {
+              const hostEl = t instanceof Element ? t : null;
+              const inTimerOrSeek = Boolean(hostEl && hostEl.closest(SEEKBAR_SCOPE + ', time'));
+              const scopedHost =
+                hostEl &&
+                !hostEl.closest(SCOPED_INPUT_GUARD) &&
+                hostEl.closest(SCOPED_CONTENT_CONTAINER);
+              for (const n of mutation.addedNodes) {
                 if (
-                  !msgAttrCtx &&
-                  !t.matches(CLASS_TARGET_SELECTOR) &&
-                  !t.matches(ACTION_TARGET_SELECTOR) &&
-                  !t.closest(PLAYER_MUTATION_SCOPE) &&
-                  !t.closest('[class*="DivVideoInfo"], [class*="DivDescription"], [data-e2e="video-desc"]')
+                  n.nodeType === 1 &&
+                  !isOctoEl(n) &&
+                  !n.classList?.contains('octo-user-badge') &&
+                  !n.hasAttribute?.('data-octo-streak') &&
+                  !n.classList?.contains('octo-dm-sticker-fallback') &&
+                  !n.classList?.contains('octo-md3-seek-markers') &&
+                  !n.classList?.contains('octo-md3-seek-marker')
                 ) {
-                  continue;
-                }
-              }
-              fullScanPending = true;
-              shouldSchedule = true;
-              continue;
-            }
-          }
-          if (mutation.addedNodes.length > 0) {
-            const hostEl = t instanceof Element ? t : null;
-            const inTimerOrSeek = Boolean(hostEl && hostEl.closest(SEEKBAR_SCOPE + ', time'));
-            const scopedHost =
-              hostEl &&
-              !hostEl.closest(SCOPED_INPUT_GUARD) &&
-              hostEl.closest(SCOPED_CONTENT_CONTAINER);
-            for (const n of mutation.addedNodes) {
-              if (
-                n.nodeType === 1 &&
-                !isOctoEl(n) &&
-                !n.classList?.contains('octo-user-badge') &&
-                !n.hasAttribute?.('data-octo-streak') &&
-                !n.classList?.contains('octo-dm-sticker-fallback') &&
-                !n.classList?.contains('octo-md3-seek-markers') &&
-                !n.classList?.contains('octo-md3-seek-marker')
-              ) {
-                if (n.shadowRoot) {
-                  knownShadowHosts.add(n);
-                } else if ((n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
-                  if (pendingShadowSubtrees.size >= 32) {
-                    pendingShadowSubtrees.clear();
-                    shadowDirty = true;
-                  } else {
-                    pendingShadowSubtrees.add(n);
+                  if (n.shadowRoot) {
+                    knownShadowHosts.add(n);
+                  } else if ((n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
+                    if (pendingShadowSubtrees.size >= 32) {
+                      pendingShadowSubtrees.clear();
+                      shadowDirty = true;
+                    } else {
+                      pendingShadowSubtrees.add(n);
+                    }
                   }
+                  if (scopedHost && !n.matches('[role="dialog"], [aria-modal="true"]')) {
+                    pendingFragments.add(n);
+                  } else {
+                    fullScanPending = true;
+                  }
+                  shouldSchedule = true;
+                  if (fullScanPending) break;
+                } else if (
+                  n.nodeType === 3 &&
+                  !inTimerOrSeek &&
+                  n.textContent &&
+                  n.textContent.trim() &&
+                  !/^\\d{1,2}:\\d{2}/.test(n.textContent.trim())
+                ) {
+                  if (scopedHost && hostEl) {
+                    pendingFragments.add(hostEl);
+                  } else {
+                    fullScanPending = true;
+                  }
+                  shouldSchedule = true;
+                  if (fullScanPending) break;
                 }
-                if (scopedHost && !n.matches('[role="dialog"], [aria-modal="true"]')) {
-                  pendingFragments.add(n);
-                } else {
-                  fullScanPending = true;
-                }
-                shouldSchedule = true;
-                if (fullScanPending) break;
-              } else if (
-                n.nodeType === 3 &&
-                !inTimerOrSeek &&
-                n.textContent &&
-                n.textContent.trim() &&
-                !/^\\d{1,2}:\\d{2}/.test(n.textContent.trim())
-              ) {
-                if (scopedHost && hostEl) {
-                  pendingFragments.add(hostEl);
-                } else {
-                  fullScanPending = true;
-                }
-                shouldSchedule = true;
-                if (fullScanPending) break;
               }
             }
+            if (shouldSchedule && fullScanPending) break;
           }
-          if (fullScanPending) break;
-        }
-        if (fullScanPending) invalidateMsgContextCache();
-        if (shouldSchedule) scheduleScan();
-      });
-      observerOpts = {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: [
-          'aria-current',
-          'aria-selected',
-          'aria-checked',
-          'aria-pressed',
-          'data-checked',
-          'data-active',
-          'data-selected',
-          'class',
-          'style',
-          'fill',
-          'stroke',
-        ],
-      };
-      state.domObserver.observe(root, observerOpts);
-    }
+          if (fullScanPending) invalidateMsgContextCache();
+          if (shouldSchedule) scheduleScan();
+        });
+        observerOpts = {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: [
+            'aria-current',
+            'aria-selected',
+            'aria-checked',
+            'aria-pressed',
+            'data-checked',
+            'data-active',
+            'data-selected',
+            'class',
+            'style',
+            'fill',
+            'stroke',
+          ],
+        };
+        state.domObserver.observe(root, observerOpts);
+      }
+    };
 
+    state.ensureObservers();
     window.__octoMd3 = state;
     apply();
     return 1;
