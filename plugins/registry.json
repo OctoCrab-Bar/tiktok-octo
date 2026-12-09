@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-06T19:42:50.564Z",
+  "updatedAt": "2026-12-09T06:26:00.000Z",
   "plugins": [
     {
       "id": "app.octo.new-year",
@@ -60,23 +60,23 @@
       "id": "app.octo.ambient-light",
       "name": "Ambient Light",
       "author": {
-        "name": "@Zedsussy",
+        "name": "ZedSussy",
         "url": ""
       },
-      "description": "Ambient Light для TikTok: общий живой кадр вокруг видео и за интерфейсом страницы просмотра, стабильные прозрачные области комментариев и тень подложки и фона.",
+      "description": "Ambient Light для TikTok: динамическая подсветка видео, фотопостов и изображений в рекомендациях, чёрные тени плеера и затемнение по теме Octo. Оптимизированы DOM-наблюдение, поиск медиаконтента и обновление комментариев.",
       "homepage": "",
       "source": "https://github.com/ZedSus/Ambient-Light-For-octo-tiktok",
       "license": "MIT",
       "categories": [],
       "releases": [
         {
-          "version": "1.0.0",
+          "version": "1.0.2",
           "minAppVersion": "0.5.0",
-          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.ambient-light-1.0.0.octoplugin",
-          "sha256": "c7c741c45e357d4b128ea68eff1912a4249c18d6c75f08c289753f31c87ef2e4",
-          "size": 422163,
-          "publishedAt": "2026-12-05T06:57:17.438Z",
-          "changelog": "Стабилизирована открытая панель комментариев: новые блоки оформляются сразу, фоновый переход диалога больше не перекрывает Ambient Light.",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.ambient-light-1.0.2.octoplugin",
+          "sha256": "e23cb896d27ebbea4e817e712e93a70bc4a325d3e616291d25455df4de959682",
+          "size": 436591,
+          "publishedAt": "2026-12-09T06:26:00.000Z",
+          "changelog": "V1.0.2: оптимизация производительности без изменения функций и настроек: ограничен повторный поиск DOM-элементов, кэшируются открытые Shadow DOM roots и крупные изображения, обновления виртуализированного списка комментариев отделены от сканирования панели, уменьшены лишние обходы DOM и геометрические вычисления. Расчёт геометрии ограничен 10 раз в секунду, а отрисовка Ambient Light сохраняет настройку 1–60 FPS (по умолчанию 20). Сохранены видео, фотопосты, комментарии, чёрные тени, режимы затемнения и управление полосой плеера. Автор: ZedSussy.",
           "permissions": ["page:script", "page:css", "ui:window"],
           "networkHosts": []
         }
