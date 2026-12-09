@@ -136,7 +136,14 @@ test('поиск в списке стран, заголовки/cookies и ад�
       const win = BrowserWindow.getAllWindows().find((w) =>
         w.webContents.getURL().endsWith('/index.html'),
       );
-      await win.contentView.children[0].webContents.loadURL('https://www.tiktok.com/foryou');
+      const wc = win.contentView.children[0].webContents;
+      try {
+        await wc.loadURL('https://www.tiktok.com/foryou');
+      } catch (err) {
+        // Смена региона запускает асинхронный reload() — если он совпал с loadURL,
+        // страница всё равно догрузится на тот же адрес уже с новыми cookies.
+        if (!String(err?.message || '').includes('ERR_ABORTED')) throw err;
+      }
     });
 
     await expect
