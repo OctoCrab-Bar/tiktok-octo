@@ -1553,11 +1553,15 @@ ipcMain.on('octo:chat-open', (event, payload) => {
   else open(payload.url);
 });
 
+function getPageRole(sender) {
+  const chatView = ctx.chatView;
+  return chatView && sender === chatView.webContents ? 'chat' : 'feed';
+}
+
 // Роль страницы: preload включает перетаскивание файлов только в панели чата,
 // чтобы не ломать загрузку на самом сайте TikTok.
 ipcMain.on('octo:page-role', (event) => {
-  const chatView = ctx.chatView;
-  event.returnValue = chatView && event.sender === chatView.webContents ? 'chat' : 'feed';
+  event.returnValue = getPageRole(event.sender);
 });
 
 // Файл бросили на панель чата — уходит тем же путём, что и стикер.
@@ -1578,6 +1582,7 @@ module.exports = {
   dispose,
   resetView,
   interceptNavigation,
+  getPageRole,
   isChatPanelUrl,
   setWidth,
   toggleDock,

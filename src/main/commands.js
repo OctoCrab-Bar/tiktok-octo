@@ -1165,7 +1165,11 @@ function handleCommand(command, payload) {
       const retryWc = viewContents();
       if (!retryWc) break;
       toast('Повторяю загрузку…');
-      retryWc.reload();
+      if (retryWc === ctx.view?.webContents) {
+        require('./view').retryLoad();
+      } else {
+        retryWc.reload();
+      }
       break;
     }
     case 'memoryGuard':

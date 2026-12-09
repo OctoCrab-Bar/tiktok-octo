@@ -649,13 +649,17 @@ function collectEligibleFrames(wc) {
   return out;
 }
 
+function getBridgeTokenForSender(sender) {
+  const ok = Boolean(ctx.chatView && sender === ctx.chatView.webContents);
+  return ok ? bridgeToken : '';
+}
+
 function installIpc() {
   if (ipcInstalled || !ipcMain || typeof ipcMain.on !== 'function') return;
   ipcInstalled = true;
 
   ipcMain.on('octo:custom-chat-bridge-token', (event) => {
-    const ok = Boolean(ctx.chatView && event.sender === ctx.chatView.webContents);
-    event.returnValue = ok ? bridgeToken : '';
+    event.returnValue = getBridgeTokenForSender(event.sender);
   });
 
   ipcMain.on('octo:custom-chat-bridge-snapshot', (event, data) => {
@@ -2710,6 +2714,7 @@ module.exports = {
   SCHEME_PRIVILEGE,
   installProtocol,
   installIpc,
+  getBridgeTokenForSender,
   attach,
   apply,
   startPolling,

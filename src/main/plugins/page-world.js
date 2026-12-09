@@ -718,23 +718,24 @@ function markConfigured(processId, worldIds, sender = null) {
   if (sender) trackSenderCleanup(sender, processId);
 }
 
+function getBootstrapWorlds(event) {
+  if (!event || !isTrustedPageSender(event.sender)) return [];
+  const list = [...worlds.keys()].map(worldInfo);
+  markConfigured(
+    event.processId,
+    list.map((item) => item.worldId),
+    event.sender,
+  );
+  return list;
+}
+
 function listen() {
   if (listening) return;
   listening = true;
   // preload страницы при каждой загрузке документа сразу выдаёт CSP всем
   // известным мирам — до того, как в них что-то выполнится.
   ipcMain.on('octo:plugin-worlds', (event) => {
-    if (!isTrustedPageSender(event.sender)) {
-      event.returnValue = [];
-      return;
-    }
-    const list = [...worlds.keys()].map(worldInfo);
-    event.returnValue = list;
-    markConfigured(
-      event.processId,
-      list.map((item) => item.worldId),
-      event.sender,
-    );
+    event.returnValue = getBootstrapWorlds(event);
   });
   ipcMain.on('octo:plugin-world-ready', (event, token, ok) => {
     const waiter = pending.get(token);
@@ -891,4 +892,5 @@ module.exports = {
   unwrapPageRun,
   worldOrigin,
   hardenPageWorld,
+  getBootstrapWorlds,
 };

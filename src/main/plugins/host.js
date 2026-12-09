@@ -96,7 +96,10 @@ const usedWorldIds = new Set();
 let networkSession = null;
 let watchTimer = null;
 let videoWatchTimer = null;
+let spaWatchersTimer = null;
+let videoPollDebounceTimer = null;
 let videoWatchInFlight = false;
+const SPA_POLL_DELAY_MS = process.env.OCTO_E2E ? 80 : 320;
 let currentPluginThrottled = false;
 let downloadsUnsub = null;
 let resourceUnsub = null;
@@ -1473,6 +1476,14 @@ async function unloadAll() {
     clearInterval(videoWatchTimer);
     videoWatchTimer = null;
   }
+  if (spaWatchersTimer) {
+    clearTimeout(spaWatchersTimer);
+    spaWatchersTimer = null;
+  }
+  if (videoPollDebounceTimer) {
+    clearTimeout(videoPollDebounceTimer);
+    videoPollDebounceTimer = null;
+  }
   if (downloadsUnsub) {
     downloadsUnsub();
     downloadsUnsub = null;
@@ -1495,6 +1506,9 @@ function hasAnyWatchers() {
   return false;
 }
 
+const WATCH_INTERVAL_MS = process.env.OCTO_E2E ? 900 : 2500;
+const VIDEO_WATCH_INTERVAL_MS = process.env.OCTO_E2E ? 1200 : 3500;
+
 function syncWatchTimer() {
   if (hasAnyWatchers()) {
     if (!watchTimer) {
@@ -1504,7 +1518,7 @@ function syncWatchTimer() {
             pollWatchersFor(entry).catch(() => {});
           }
         }
-      }, 900);
+      }, WATCH_INTERVAL_MS);
       if (typeof watchTimer.unref === 'function') watchTimer.unref();
     }
   } else if (watchTimer) {
@@ -1814,7 +1828,7 @@ function hasAnyVideoWatchers() {
 }
 
 const VIDEO_SIG_PROBE_SCRIPT = `(() => {
-  const pickActive = (${ACTIVE_VIDEO_FN_SRC});
+  const pickActive = window.__octoPickActiveVideo || (window.__octoPickActiveVideo = (${ACTIVE_VIDEO_FN_SRC}));
   const videoEl = pickActive(document.querySelectorAll('video'), true);
   const src = videoEl ? String(videoEl.currentSrc || videoEl.getAttribute('src') || '') : '';
   return JSON.stringify([String(document.URL || ''), src, String(document.title || '')]);
@@ -1882,7 +1896,7 @@ function syncVideoWatchTimer() {
     if (!videoWatchTimer) {
       videoWatchTimer = setInterval(() => {
         pollAllVideoWatchers().catch(() => {});
-      }, 700);
+      }, VIDEO_WATCH_INTERVAL_MS);
       if (typeof videoWatchTimer.unref === 'function') videoWatchTimer.unref();
     }
   } else if (videoWatchTimer) {
@@ -2215,11 +2229,16 @@ async function applyContentScripts(
 
     if (Array.isArray(spec.css) && spec.css.length && hasPermission(entry, 'page:css')) {
       for (let i = 0; i < spec.css.length; i += 1) {
+        const cssId = `__cs_${spec.id}_${i}`;
+        if (isSpa) {
+          const existing = entry.namedCss.get(`${cssId}::wc:${wc.id}`);
+          if (existing?.keysByWc?.get(wc)?.length) continue;
+        }
         const resolved = resolvePluginAssetFile(entry, spec.css[i], LIMITS.cssBytes);
         if (!resolved) continue;
         try {
           const cssText = fs.readFileSync(resolved.file, 'utf8');
-          await applyNamedCssForWc(entry, `__cs_${spec.id}_${i}`, cssText, wc, target);
+          await applyNamedCssForWc(entry, cssId, cssText, wc, target);
         } catch (err) {
           pushLog(entry, 'error', `contentScript CSS (${spec.css[i]}): ${err.message}`);
         }
@@ -6477,7 +6496,28 @@ function onThemeChange(payload) {
   atmosphere.onThemeChange(payload);
 }
 
-function onPlaybackChange() {
+function scheduleVideoWatchPoll(delayMs = SPA_POLL_DELAY_MS) {
+  if (!hasAnyVideoWatchers()) return;
+  if (videoPollDebounceTimer) clearTimeout(videoPollDebounceTimer);
+  videoPollDebounceTimer = setTimeout(() => {
+    videoPollDebounceTimer = null;
+    if (hasAnyVideoWatchers()) pollAllVideoWatchers().catch(() => {});
+  }, delayMs);
+  if (typeof videoPollDebounceTimer.unref === 'function') videoPollDebounceTimer.unref();
+}
+
+function scheduleSpaWatchersPoll(delayMs = SPA_POLL_DELAY_MS) {
+  if (spaWatchersTimer) clearTimeout(spaWatchersTimer);
+  spaWatchersTimer = setTimeout(() => {
+    spaWatchersTimer = null;
+    for (const entry of hostWindows.values()) {
+      if (entry.active && entry.watchers.size > 0) pollWatchersFor(entry).catch(() => {});
+    }
+  }, delayMs);
+  if (typeof spaWatchersTimer.unref === 'function') spaWatchersTimer.unref();
+}
+
+function onPlaybackChange({ skipVideoPoll = false, deferVideoPoll = false } = {}) {
   const wc = resolveTargetWebContents('active');
   const snapshot = {
     playing: Boolean(ctx.playing),
@@ -6494,7 +6534,10 @@ function onPlaybackChange() {
     entry.lastPlaybackSig = sig;
     send(entry, 'playback-changed', snapshot);
   }
-  if (hasAnyVideoWatchers()) pollAllVideoWatchers().catch(() => {});
+  if (!skipVideoPoll && hasAnyVideoWatchers()) {
+    if (deferVideoPoll) scheduleVideoWatchPoll(SPA_POLL_DELAY_MS);
+    else pollAllVideoWatchers().catch(() => {});
+  }
 }
 
 function onPageReady(info, targetWc) {
@@ -6553,15 +6596,27 @@ function onPageNavigate(info, targetWc) {
   const wc = targetWc && !targetWc.isDestroyed() ? targetWc : resolveTargetWebContents('active');
   const tabId = info?.tabId || tabIdForWebContents(wc) || 'feed';
   const payload = { ...(info || {}), tabId };
+  const isSpa = Boolean(info?.spa);
+  let hasWatchers = false;
   for (const entry of hostWindows.values()) {
     if (!entry.active) continue;
-    if (info?.spa && wc) {
+    if (isSpa && wc) {
       applyContentScripts(entry, 'page', wc, { isSpa: true }).catch(() => {});
     }
     send(entry, 'page-navigate', payload);
-    if (entry.watchers.size > 0) pollWatchersFor(entry).catch(() => {});
+    if (entry.watchers.size > 0) {
+      hasWatchers = true;
+      if (!isSpa) pollWatchersFor(entry).catch(() => {});
+    }
   }
-  if (hasAnyVideoWatchers()) pollAllVideoWatchers().catch(() => {});
+  if (isSpa) {
+    // При быстром листании ленты даём анимации скролла и первым кадрам видео
+    // устояться, схлопывая опросы DOM/Fiber от свайпа и media-started-playing.
+    if (hasWatchers) scheduleSpaWatchersPoll(SPA_POLL_DELAY_MS);
+    if (hasAnyVideoWatchers()) scheduleVideoWatchPoll(SPA_POLL_DELAY_MS);
+  } else if (hasAnyVideoWatchers()) {
+    pollAllVideoWatchers().catch(() => {});
+  }
   onAppStateChange();
 }
 

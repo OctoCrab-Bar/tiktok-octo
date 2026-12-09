@@ -284,9 +284,23 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
     for (const textNode of textNodes) replaceNode(textNode);
   }
 
+  let scrolling = false;
+  let scrollTimer = null;
+  const onScroll = () => {
+    scrolling = true;
+    if (scrollTimer) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrolling = false;
+      scrollTimer = null;
+      if (pending.size && timer === null) timer = setTimeout(flush, 60);
+    }, 180);
+  };
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+
   function flush() {
     timer = null;
-    getCatalog(true);
+    if (scrolling) return;
+    getCatalog(false);
     const rawRoots = [...pending];
     pending.clear();
     const rootSet = new Set(rawRoots);
@@ -334,7 +348,7 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
         }
       }
     }
-    if (pending.size && timer === null) timer = setTimeout(flush, 32);
+    if (pending.size && timer === null && !scrolling) timer = setTimeout(flush, 100);
   });
   // Наблюдаем документ, чтобы пережить замену body и SPA-переходы.
   observer.observe(document, { childList: true, characterData: true, subtree: true });

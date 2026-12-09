@@ -242,6 +242,7 @@ function installUniversalDataPatch(country) {
       if (
         typeof text === 'string' &&
         text.length > 100 &&
+        text.charCodeAt(0) === 123 &&
         text.indexOf('"webapp.app-context"') !== -1
       ) {
         patchRehydration(parsed);
@@ -285,6 +286,10 @@ function installUniversalDataPatch(country) {
       if (!node || node.id !== '__UNIVERSAL_DATA_FOR_REHYDRATION__') return false;
       const raw = node.textContent;
       if (!raw || raw.indexOf('"webapp.app-context"') === -1) return false;
+      if (!country) {
+        if (raw.indexOf('"abTestVersion"') === -1) return true;
+        if (raw.indexOf('"web_dm_sticker_msg_display":{"vid":"v2"}') !== -1) return true;
+      }
       try {
         const parsed = origParse(raw);
         patchRehydration(parsed);
@@ -297,22 +302,10 @@ function installUniversalDataPatch(country) {
 
     const existing = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
     if (!patchScriptNode(existing) && typeof MutationObserver === 'function') {
-      const observer = new MutationObserver((mutations) => {
-        for (const mutation of mutations) {
-          for (const added of mutation.addedNodes) {
-            if (!added || added.nodeType !== 1) continue;
-            if (patchScriptNode(added)) {
-              observer.disconnect();
-              return;
-            }
-            if (typeof added.querySelector === 'function') {
-              const inner = added.querySelector('#__UNIVERSAL_DATA_FOR_REHYDRATION__');
-              if (patchScriptNode(inner)) {
-                observer.disconnect();
-                return;
-              }
-            }
-          }
+      const observer = new MutationObserver(() => {
+        const node = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+        if (node && patchScriptNode(node)) {
+          observer.disconnect();
         }
       });
       observer.observe(document.documentElement || document, {
@@ -333,10 +326,20 @@ function installUniversalDataPatch(country) {
   }
 }
 
-const config = ipcRenderer.sendSync('octo:region-config');
+let pageBootstrap = null;
+try {
+  const res = ipcRenderer.sendSync('octo:page-bootstrap');
+  if (res && typeof res === 'object') pageBootstrap = res;
+} catch {
+  pageBootstrap = null;
+}
+
+const config = pageBootstrap
+  ? pageBootstrap.regionConfig
+  : ipcRenderer.sendSync('octo:region-config');
 // «chat» — панель сообщений, «feed» — основной сайт. Нужно, чтобы перетаскивание
 // файлов работало только в чате и не ломало загрузку на самом TikTok.
-const pageRole = ipcRenderer.sendSync('octo:page-role');
+const pageRole = pageBootstrap ? pageBootstrap.pageRole : ipcRenderer.sendSync('octo:page-role');
 const host = window.location?.hostname || '';
 const isTikTok = host === 'tiktok.com' || host.endsWith('.tiktok.com');
 
@@ -808,7 +811,9 @@ const isAuthPage =
 
 let chatBridgeInfo = { token: '', e2e: false };
 try {
-  const res = ipcRenderer.sendSync('octo:chat-bridge-token');
+  const res = pageBootstrap
+    ? pageBootstrap.chatBridgeToken
+    : ipcRenderer.sendSync('octo:chat-bridge-token');
   if (res && typeof res === 'object') chatBridgeInfo = res;
 } catch {
   /* мост чата ещё не готов */
@@ -903,7 +908,9 @@ function applyPluginWorld(info) {
 }
 
 try {
-  const pluginWorlds = ipcRenderer.sendSync('octo:plugin-worlds');
+  const pluginWorlds = pageBootstrap
+    ? pageBootstrap.pluginWorlds
+    : ipcRenderer.sendSync('octo:plugin-worlds');
   const appliedWorlds = [];
   for (const info of Array.isArray(pluginWorlds) ? pluginWorlds : []) {
     try {
@@ -931,7 +938,9 @@ ipcRenderer.on('octo:plugin-world', (_event, info) => {
 
 let chatSlashToken = '';
 try {
-  chatSlashToken = String(ipcRenderer.sendSync('octo:slash-token') || '');
+  chatSlashToken = String(
+    (pageBootstrap ? pageBootstrap.slashToken : ipcRenderer.sendSync('octo:slash-token')) || '',
+  );
 } catch {
   chatSlashToken = '';
 }
@@ -982,7 +991,11 @@ window.addEventListener(
 
 let customChatBridgeToken = '';
 try {
-  customChatBridgeToken = String(ipcRenderer.sendSync('octo:custom-chat-bridge-token') || '');
+  customChatBridgeToken = String(
+    (pageBootstrap
+      ? pageBootstrap.customChatBridgeToken
+      : ipcRenderer.sendSync('octo:custom-chat-bridge-token')) || '',
+  );
 } catch {
   customChatBridgeToken = '';
 }

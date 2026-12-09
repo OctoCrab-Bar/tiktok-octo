@@ -1664,6 +1664,7 @@ const COMPONENT_CSS = `
     pointer-events: none !important;
     z-index: 3 !important;
     display: block !important;
+    contain: layout style paint !important;
   }
 
   .octo-md3-seek-markers {
@@ -1843,8 +1844,9 @@ const COMPONENT_CSS = `
 
   [${SURFACE_ATTR}="player-controls"] {
     opacity: 1 !important;
-    background-color: color-mix(in srgb, var(--octo-md-surface-container) 92%, transparent) !important;
-    border-top: 1px solid color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border-top: none !important;
     color: var(--octo-md-on-surface) !important;
   }
 
@@ -1886,7 +1888,7 @@ const COMPONENT_CSS = `
     background-color: var(--octo-md-surface-dim) !important;
     isolation: isolate !important;
     box-shadow:
-      0 10px 24px rgba(8, 6, 16, 0.45),
+      0 4px 12px rgba(8, 6, 16, 0.36),
       0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 50%, transparent) !important;
   }
 
@@ -3241,12 +3243,138 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
     };
 
+    const FEED_CARD_SEL =
+      'article[data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [class*="DivItemContainerV2"]';
+    const FEED_MUTATION_SCOPE =
+      FEED_CARD_SEL + ', [data-e2e="user-post-item"], [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"]';
+    let currentSkippedCards = null;
+    const staleFeedCards = new WeakSet();
+    const observedFeedCards = new WeakSet();
+    const idlePreSkinCards = new Set();
+    const incompleteIdleCards = new Set();
+    let idlePreSkinTimer = null;
+    let idlePreSkinCallback = 0;
+    let cardVisObserver = null;
+
+    const cancelIdlePreSkin = () => {
+      if (idlePreSkinTimer) {
+        clearTimeout(idlePreSkinTimer);
+        idlePreSkinTimer = null;
+      }
+      if (idlePreSkinCallback && typeof cancelIdleCallback === 'function') {
+        cancelIdleCallback(idlePreSkinCallback);
+        idlePreSkinCallback = 0;
+      }
+    };
+
+    const flushIdlePreSkin = () => {
+      idlePreSkinTimer = null;
+      idlePreSkinCallback = 0;
+      if (!idlePreSkinCards.size) return;
+      if (scrolling || isOctoPipActive() || document.visibilityState === 'hidden') {
+        scheduleIdlePreSkin(450);
+        return;
+      }
+      let nextCard = null;
+      for (const card of idlePreSkinCards) {
+        idlePreSkinCards.delete(card);
+        if (card && card.isConnected && (staleFeedCards.has(card) || !card.dataset.octoMd3CardDone)) {
+          nextCard = card;
+          break;
+        }
+      }
+      if (nextCard) {
+        staleFeedCards.delete(nextCard);
+        runSafe('scanFragment:idle', () => scanFragment(nextCard, { idle: true }));
+      }
+      if (idlePreSkinCards.size) scheduleIdlePreSkin(280);
+    };
+
+    const scheduleIdlePreSkin = (delayMs = 550) => {
+      if (!idlePreSkinCards.size || idlePreSkinTimer || idlePreSkinCallback) return;
+      idlePreSkinTimer = setTimeout(() => {
+        idlePreSkinTimer = null;
+        if (typeof requestIdleCallback === 'function') {
+          idlePreSkinCallback = requestIdleCallback(flushIdlePreSkin, { timeout: 1200 });
+        } else {
+          flushIdlePreSkin();
+        }
+      }, delayMs);
+    };
+
+    const isSkippedFeedEl = (el) => {
+      if (!currentSkippedCards || currentSkippedCards.size === 0 || !(el instanceof Element)) return false;
+      const card = el.closest(FEED_CARD_SEL);
+      return Boolean(card && currentSkippedCards.has(card));
+    };
+
+    const ensureCardVisObserver = () => {
+      if (cardVisObserver || typeof IntersectionObserver !== 'function') return cardVisObserver;
+      cardVisObserver = new IntersectionObserver(
+        (entries) => {
+          const vh = window.innerHeight || 900;
+          let queuedImmediate = false;
+          let queuedIdle = false;
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const card = entry.target;
+            if (!(card instanceof Element) || !card.isConnected) continue;
+            if (staleFeedCards.has(card) || !card.dataset.octoMd3CardDone) {
+              const r = entry.boundingClientRect;
+              if (r.bottom >= -160 && r.top <= vh + 160) {
+                idlePreSkinCards.delete(card);
+                staleFeedCards.delete(card);
+                pendingFragments.add(card);
+                queuedImmediate = true;
+              } else {
+                idlePreSkinCards.add(card);
+                queuedIdle = true;
+              }
+            }
+          }
+          if (queuedImmediate) scheduleScan();
+          if (queuedIdle) scheduleIdlePreSkin(550);
+        },
+        { rootMargin: '800px 0px' },
+      );
+      return cardVisObserver;
+    };
+
+    const observeFeedCard = (card) => {
+      if (!(card instanceof Element) || observedFeedCards.has(card)) return;
+      const obs = ensureCardVisObserver();
+      if (!obs) return;
+      observedFeedCards.add(card);
+      obs.observe(card);
+    };
+
+    const collectSkippedFeedCards = (root, markAllStale = false) => {
+      if (root !== document) return null;
+      const cards = document.querySelectorAll(FEED_CARD_SEL);
+      if (cards.length < 4) return null;
+      const vh = window.innerHeight || 900;
+      const topLimit = -vh * 1.1;
+      const botLimit = vh * 2.1;
+      const skipped = new Set();
+      for (const card of cards) {
+        const r = card.getBoundingClientRect();
+        if (r.bottom < topLimit || r.top > botLimit) {
+          skipped.add(card);
+          if (markAllStale || !card.dataset.octoMd3CardDone) staleFeedCards.add(card);
+          observeFeedCard(card);
+        } else {
+          staleFeedCards.delete(card);
+        }
+      }
+      return skipped.size ? skipped : null;
+    };
+
     const collectMediaRects = (root) => {
       const rects = [];
       for (const node of root.querySelectorAll(
         'video, [data-e2e="user-post-item"] img, [data-e2e="explore-item"] img, [data-e2e="search_top-item"] img, [data-e2e="favorites-item"] img, [class*="DivVideoCard"] img, [class*="DivExploreCard"] img, [class*="DivLiveCard"] img, [class*="DivBasicPlayerWrapper"] img, [class*="DivVideoWrapper"] img',
       )) {
-        if (isOctoEl(node)) continue;
+        if (isOctoEl(node) || isSkippedFeedEl(node)) continue;
         const r = node.getBoundingClientRect();
         if (r.width >= 60 && r.height >= 60) rects.push({ node, rect: r });
       }
@@ -3298,9 +3426,11 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     const effectiveBgInfo = (el, bgCache = null, mediaRects = null, nextSurface = null) => {
       if (bgCache && bgCache.has(el)) return bgCache.get(el);
       const layers = [];
+      const walked = [];
       let cur = el;
       let base = MODE === 'dark' ? (AMOLED ? { r: 0, g: 0, b: 0, a: 1 } : { r: 25, g: 22, b: 36, a: 1 }) : { r: 246, g: 241, b: 248, a: 1 };
       let onMedia = false;
+      let hadOpacity = false;
       while (cur && cur.nodeType === 1) {
         const planned = nextSurface ? nextSurface.get(cur) : null;
         if (planned === 'page') {
@@ -3338,6 +3468,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         const cs = getComputedStyle(cur);
         const opRaw = parseFloat(cs.opacity);
         const op = Number.isFinite(opRaw) ? Math.max(0, Math.min(1, opRaw)) : 1;
+        if (op < 0.99) hadOpacity = true;
         if (op < 1 && layers.length > 0) {
           for (const layer of layers) layer.a *= op;
         }
@@ -3346,9 +3477,21 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           const effA = c.a * op;
           if (effA >= 0.96) {
             base = { r: c.r, g: c.g, b: c.b, a: 1 };
+            if (bgCache && !hadOpacity) {
+              bgCache.set(cur, {
+                rgb: base,
+                lum: relLuminance(base),
+                lum255: luminanceOf(base),
+                onMedia: false,
+              });
+            }
             break;
           }
-          layers.push({ r: c.r, g: c.g, b: c.b, a: effA });
+          const layer = { r: c.r, g: c.g, b: c.b, a: effA };
+          layers.push(layer);
+          walked.push({ node: cur, layer, op });
+        } else {
+          walked.push({ node: cur, layer: null, op });
         }
         cur = cur.parentElement || (cur.parentNode && cur.parentNode.host ? cur.parentNode.host : null);
       }
@@ -3356,6 +3499,21 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (overlapsMedia(el, mediaRects)) {
           base = { r: 16, g: 16, b: 18, a: 1 };
           onMedia = true;
+        }
+      }
+      if (bgCache && !onMedia && !hadOpacity && walked.length > 1) {
+        let acc = base;
+        for (let i = walked.length - 1; i >= 1; i -= 1) {
+          const step = walked[i];
+          if (step.layer) acc = blendOver(step.layer, acc);
+          if (!bgCache.has(step.node)) {
+            bgCache.set(step.node, {
+              rgb: acc,
+              lum: relLuminance(acc),
+              lum255: luminanceOf(acc),
+              onMedia: false,
+            });
+          }
         }
       }
       let rgb = base;
@@ -4025,6 +4183,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       root.querySelectorAll('button, a[role="button"], [class*="TUXButton"]').forEach((btn) => {
         if (
           isOctoEl(btn) ||
+          isSkippedFeedEl(btn) ||
           btn.closest(
             '[class*="DivSideNavContainer"], [' +
               SURFACE +
@@ -5019,6 +5178,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const btn of root.querySelectorAll('button, a, [role="tab"], [role="button"]')) {
         if (
           isOctoEl(btn) ||
+          isSkippedFeedEl(btn) ||
           !btn.parentElement ||
           btn.closest('[class*="Player"], [class*="DivVideoWrapper"], [class*="DivBottomControls"]')
         ) {
@@ -5393,7 +5553,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const node of root.querySelectorAll(
         'span, p, div, a, strong, em, b, i, small, label, time, button, h1, h2, h3, h4, h5, h6, li, td, th, input, textarea, [contenteditable="true"], [contenteditable="plaintext-only"]',
       )) {
-        if (isOctoEl(node)) continue;
+        if (isOctoEl(node) || isSkippedFeedEl(node) || isCaptionNoiseEl(node)) continue;
         const tag = node.tagName;
         const ce = tag === 'INPUT' || tag === 'TEXTAREA' ? '' : node.getAttribute('contenteditable');
         const isField = tag === 'INPUT' || tag === 'TEXTAREA' || ce === 'true' || ce === 'plaintext-only';
@@ -5450,6 +5610,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       root.querySelectorAll('[' + SURFACE + ']').forEach((el) => {
+        if (isSkippedFeedEl(el)) return;
         const cur = el.getAttribute(SURFACE);
         if (MANAGED_SURFACES.has(cur) && !nextSurface.has(el)) {
           delAttrIfSet(el, SURFACE);
@@ -5458,6 +5619,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const [el, val] of nextSurface) setAttrIfDiff(el, SURFACE, val);
 
       root.querySelectorAll('[' + FG + ']').forEach((el) => {
+        if (isSkippedFeedEl(el)) return;
         if (!nextFg.has(el)) delAttrIfSet(el, FG);
       });
       for (const [el, val] of nextFg) setAttrIfDiff(el, FG, val);
@@ -5490,8 +5652,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     const syncSurfaces = (root, mediaRects = null) => {
-      const probed = MODE === 'dark' ? Array.from(root.querySelectorAll(PROBED_SELECTOR)) : [];
-      const probedFg = Array.from(root.querySelectorAll('[' + FG + ']'));
+      const probed =
+        MODE === 'dark'
+          ? Array.from(root.querySelectorAll(PROBED_SELECTOR)).filter((el) => !isSkippedFeedEl(el))
+          : [];
+      const probedFg = Array.from(root.querySelectorAll('[' + FG + ']')).filter(
+        (el) => !isSkippedFeedEl(el),
+      );
       beginProbe(probed, probedFg);
       try {
         syncSurfacesNow(root, mediaRects);
@@ -5642,7 +5809,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         );
         if (player && !player.dataset.octoHoverScanned) {
           player.dataset.octoHoverScanned = '1';
-          scheduleScan();
+          if (!player.dataset.octoMd3CardDone && !player.closest('[data-octo-md3-card-done]')) {
+            pendingFragments.add(player);
+            scheduleScan();
+          }
         } else if (
           hitTarget.closest(
             '[' +
@@ -5653,7 +5823,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           const now = Date.now();
           if (now - lastVolHoverScanAt > 350) {
             lastVolHoverScanAt = now;
-            scheduleScan();
+            const volScope =
+              hitTarget.closest(FEED_MUTATION_SCOPE) || hitTarget.closest(PLAYER_MUTATION_SCOPE);
+            if (volScope) {
+              pendingFragments.add(volScope);
+              scheduleScan();
+            }
           }
         }
       }
@@ -6083,6 +6258,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     const SEEK_REL_ATTR = 'data-octo-md3-seek-rel';
     const SEEK_DRAG_ATTR = 'data-octo-md3-seek-drag';
     const activeSeekbars = new Set();
+    const visibleSeekbars = new Set();
+    const observedSeekbars = new WeakSet();
+    let seekVisObserver = null;
+    let seekResizeObserver = null;
     const seekbarState = new WeakMap();
     const SEEK_FRAME_MS = 32;
     const SEEK_FS_FRAME_MS = 72;
@@ -6298,6 +6477,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       if (video && Number.isFinite(video.duration) && video.duration > 0) {
         return clamp01(video.currentTime / video.duration);
       }
+      if (video && video.readyState < 2 && !sb.matches(':active')) {
+        return 0;
+      }
       const ap = readAria();
       if (ap !== null) return ap;
       const tp = readThumb();
@@ -6390,8 +6572,16 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     const renderSeekMarkers = (sb, meta, video, width, duration) => {
-      if (meta.isVolume || isVolumeSlider(sb)) {
-        meta.isVolume = true;
+      const hasBookmarks =
+        Array.isArray(window.__octoSeekBookmarks) && window.__octoSeekBookmarks.length > 0;
+      if (!hasBookmarks && !meta.markersEl) {
+        if (meta.lastMarkersKey) meta.lastMarkersKey = '';
+        return;
+      }
+      if (typeof meta.isVolume !== 'boolean') {
+        meta.isVolume = isVolumeSlider(sb);
+      }
+      if (meta.isVolume) {
         if (meta.markersEl) {
           meta.markersEl.remove();
           meta.markersEl = null;
@@ -6513,23 +6703,51 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       return true;
     };
 
-    const drawSeekbar = (sb, dt, reduced, themeColors, vh) => {
+    const drawSeekbar = (sb, dt, reduced, themeColors, vh, now) => {
       if (isOctoPipActive()) return { keep: true, animating: false };
       const meta = seekbarState.get(sb);
       if (!meta || !meta.canvas.isConnected) return { keep: false, animating: false };
-      if (meta.drawnOnce && typeof sb.checkVisibility === 'function') {
+      const dragging = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
+      const visTtl = seekVisObserver ? 10000 : 2000;
+      if (
+        meta.drawnOnce &&
+        !dragging &&
+        typeof sb.checkVisibility === 'function' &&
+        (meta.visDirty || !meta.visCheckedAt || now - meta.visCheckedAt >= visTtl)
+      ) {
+        meta.visCheckedAt = now;
+        meta.visDirty = false;
         if (!sb.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          meta.lastVisible = false;
           return { keep: true, animating: false };
         }
+        meta.lastVisible = true;
+      } else if (meta.drawnOnce && meta.lastVisible === false && !meta.dirty && !meta.visDirty && !dragging) {
+        return { keep: true, animating: false };
       }
-      const rect = sb.getBoundingClientRect();
+      let rect = meta.cachedRect;
+      const rectTtl = seekResizeObserver && seekVisObserver ? 10000 : 2000;
+      if (dragging || !rect || meta.rectDirty || now - meta.cachedRectAt >= rectTtl) {
+        rect = sb.getBoundingClientRect();
+        meta.cachedRect = rect;
+        meta.cachedRectAt = now;
+        meta.rectDirty = false;
+      }
       if (rect.width < 40 || rect.bottom < -20 || rect.top > vh + 20) {
         return { keep: true, animating: false };
       }
 
-      const dragging = Boolean(activeSeekDrag && activeSeekDrag.sb === sb);
-      if (!meta.video || !meta.video.isConnected || (!dragging && meta.video.paused)) {
+      const needVideoLookup =
+        !meta.video ||
+        !meta.video.isConnected ||
+        (!dragging &&
+          meta.video.paused &&
+          (!meta.videoCard || meta.videoCard !== sb.closest(FEED_CARD_SEL)) &&
+          now - (meta.videoCheckedAt || 0) >= 600);
+      if (needVideoLookup) {
         meta.video = findSeekVideo(sb, rect);
+        meta.videoCard = meta.video ? meta.video.closest(FEED_CARD_SEL) : null;
+        meta.videoCheckedAt = now;
       }
       const video = meta.video;
       const isPlaying = Boolean(video && !video.paused && !video.ended);
@@ -6626,7 +6844,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         } else {
           const twoPiOverL = (Math.PI * 2) / wavelength;
           const yAt = (x) => midY + amp * Math.sin((x - meta.phase) * twoPiOverL);
-          const waveStep = inFullscreen ? 3 : 1.5;
+          const waveStep = inFullscreen ? 3 : 2.5;
           ctx.moveTo(pad, yAt(pad));
           for (let x = pad + waveStep; x < activeEnd; x += waveStep) {
             ctx.lineTo(x, yAt(x));
@@ -6718,20 +6936,31 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const themeColors = readSeekThemeColors(now);
 
       let anyAnimating = false;
-      for (const sb of Array.from(activeSeekbars)) {
+      const pool = seekVisObserver ? Array.from(visibleSeekbars) : Array.from(activeSeekbars);
+      for (const sb of pool) {
         if (!sb.isConnected || sb.getAttribute(SURFACE) !== 'player-seekbar') {
           activeSeekbars.delete(sb);
+          visibleSeekbars.delete(sb);
           continue;
         }
         const res = runSafe(
           'drawSeekbar',
-          () => drawSeekbar(sb, dt, reduced, themeColors, vh),
+          () => drawSeekbar(sb, dt, reduced, themeColors, vh, now),
           { keep: true, animating: false },
         );
         if (!res.keep) {
           activeSeekbars.delete(sb);
+          visibleSeekbars.delete(sb);
         } else if (res.animating) {
           anyAnimating = true;
+        }
+      }
+      if (activeSeekbars.size > pool.length) {
+        for (const sb of Array.from(activeSeekbars)) {
+          if (!sb.isConnected || sb.getAttribute(SURFACE) !== 'player-seekbar') {
+            activeSeekbars.delete(sb);
+            visibleSeekbars.delete(sb);
+          }
         }
       }
       if (anyAnimating && activeSeekbars.size > 0 && !isOctoPipActive()) {
@@ -6745,11 +6974,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
     };
 
-    const scheduleSeekLoop = (markDirty = false) => {
-      if (markDirty) {
+    const scheduleSeekLoop = (markDirty = false, markVisDirty = false) => {
+      if (markDirty || markVisDirty) {
         for (const sb of activeSeekbars) {
           const meta = seekbarState.get(sb);
-          if (meta) meta.dirty = true;
+          if (!meta) continue;
+          if (markDirty) meta.dirty = true;
+          if (markVisDirty) meta.visDirty = true;
         }
       }
       if (
@@ -6769,8 +7000,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
 
     const onSeekVideoEvent = (event) => {
-      if (event?.type === 'seeked') {
-        const target = event.target;
+      const target = event?.target;
+      const evType = event?.type || '';
+      if (evType === 'seeked') {
         for (const sb of activeSeekbars) {
           const meta = seekbarState.get(sb);
           if (!meta || !(meta.settledUntil > 0)) continue;
@@ -6780,8 +7012,35 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         }
       }
       if (!activeSeekbars.size || isOctoPipActive()) return;
-      if (event?.type === 'timeupdate' && (seekRafId || seekDelayTimer)) return;
-      scheduleSeekLoop(true);
+      const loopActive = Boolean(seekRafId || seekDelayTimer);
+      // Во время уже идущего цикла отрисовки сикбара частые медиа-события
+      // (timeupdate/playing/loadedmetadata/durationchange) не должны сбрасывать
+      // кадровый ритм и форсировать внеочередной reflow на всех сикбарах.
+      if (
+        loopActive &&
+        (evType === 'timeupdate' ||
+          evType === 'playing' ||
+          evType === 'loadedmetadata' ||
+          evType === 'durationchange' ||
+          evType === 'play')
+      ) {
+        return;
+      }
+      const isVideoTarget = target instanceof HTMLVideoElement;
+      let matchedAny = false;
+      for (const sb of activeSeekbars) {
+        const meta = seekbarState.get(sb);
+        if (!meta) continue;
+        if (!isVideoTarget || !meta.video || meta.video === target) {
+          meta.dirty = true;
+          matchedAny = true;
+        }
+      }
+      if (matchedAny && !loopActive) {
+        scheduleSeekLoop(false);
+      } else if (matchedAny && (evType === 'seeked' || evType === 'pause' || evType === 'ended')) {
+        scheduleSeekLoop(false);
+      }
     };
 
     const detachSeekDragListeners = () => {
@@ -6996,13 +7255,37 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
     };
 
-    const onSeekScrollOrResize = () => {
+    const onSeekScroll = () => {
       if (!activeSeekbars.size) return;
       clearTimeout(seekScrollTimer);
       seekScrollTimer = setTimeout(() => {
         seekScrollTimer = null;
-        scheduleSeekLoop(true);
-      }, 90);
+        const pool = seekVisObserver ? visibleSeekbars : activeSeekbars;
+        if (!pool.size) return;
+        for (const sb of pool) {
+          const meta = seekbarState.get(sb);
+          if (meta) {
+            meta.rectDirty = true;
+            meta.dirty = true;
+            if (!seekVisObserver) meta.visDirty = true;
+          }
+        }
+        scheduleSeekLoop(false);
+      }, 220);
+    };
+
+    const onSeekResize = () => {
+      if (!activeSeekbars.size) return;
+      const pool = seekVisObserver ? visibleSeekbars : activeSeekbars;
+      for (const sb of pool) {
+        const meta = seekbarState.get(sb);
+        if (meta) {
+          meta.rectDirty = true;
+          meta.dirty = true;
+          if (!seekVisObserver) meta.visDirty = true;
+        }
+      }
+      scheduleSeekLoop(false);
     };
 
     const bindSeekWakeEvents = () => {
@@ -7024,8 +7307,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       document.addEventListener('click', onSeekMarkerClick, true);
       document.addEventListener('keydown', onSeekMarkerKeyDown, true);
       document.addEventListener('click', onSeekClickGuard, true);
-      window.addEventListener('scroll', onSeekScrollOrResize, { passive: true, capture: true });
-      window.addEventListener('resize', onSeekScrollOrResize, { passive: true });
+      window.addEventListener('scroll', onSeekScroll, { passive: true, capture: true });
+      window.addEventListener('resize', onSeekResize, { passive: true });
     };
 
     const unbindSeekWakeEvents = () => {
@@ -7049,12 +7332,55 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       document.removeEventListener('click', onSeekMarkerClick, true);
       document.removeEventListener('keydown', onSeekMarkerKeyDown, true);
       document.removeEventListener('click', onSeekClickGuard, true);
-      window.removeEventListener('scroll', onSeekScrollOrResize, { capture: true });
-      window.removeEventListener('resize', onSeekScrollOrResize);
+      window.removeEventListener('scroll', onSeekScroll, { capture: true });
+      window.removeEventListener('resize', onSeekResize);
+    };
+
+    const ensureSeekObservers = () => {
+      if (!seekVisObserver && typeof IntersectionObserver === 'function') {
+        seekVisObserver = new IntersectionObserver(
+          (entries) => {
+            let becameVisible = false;
+            for (const entry of entries) {
+              const sb = entry.target;
+              if (!activeSeekbars.has(sb)) continue;
+              const meta = seekbarState.get(sb);
+              if (entry.isIntersecting) {
+                visibleSeekbars.add(sb);
+                if (meta) {
+                  meta.rectDirty = true;
+                  meta.visDirty = true;
+                  meta.dirty = true;
+                }
+                becameVisible = true;
+              } else {
+                visibleSeekbars.delete(sb);
+              }
+            }
+            if (becameVisible) scheduleSeekLoop(false);
+          },
+          { rootMargin: '120px 0px' },
+        );
+      }
+      if (!seekResizeObserver && typeof ResizeObserver === 'function') {
+        seekResizeObserver = new ResizeObserver((entries) => {
+          let changed = false;
+          for (const entry of entries) {
+            const meta = seekbarState.get(entry.target);
+            if (meta) {
+              meta.rectDirty = true;
+              meta.dirty = true;
+              changed = true;
+            }
+          }
+          if (changed) scheduleSeekLoop(false);
+        });
+      }
     };
 
     const ensureSeekbarWave = (sb) => {
       bindSeekWakeEvents();
+      ensureSeekObservers();
       let meta = seekbarState.get(sb);
       if (!meta || !meta.canvas.isConnected) {
         let canvas = sb.querySelector(':scope > canvas.octo-md3-seek-canvas');
@@ -7069,11 +7395,19 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         meta = {
           canvas,
           markersEl: null,
-          isVolume: false,
+          isVolume: undefined,
           phase: 0,
           video: null,
+          videoCard: null,
+          videoCheckedAt: 0,
           drawnOnce: false,
           dirty: true,
+          visDirty: true,
+          rectDirty: true,
+          cachedRect: null,
+          cachedRectAt: 0,
+          visCheckedAt: 0,
+          lastVisible: true,
           settledProgress: 0,
           settledUntil: 0,
           lastWidth: -1,
@@ -7086,6 +7420,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         seekbarState.set(sb, meta);
       } else {
         meta.dirty = true;
+        meta.rectDirty = true;
       }
       if (getComputedStyle(sb).position === 'static') {
         setAttrIfDiff(sb, SEEK_REL_ATTR, '1');
@@ -7094,6 +7429,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
       setAttrIfDiff(sb, SEEK_WAVE_ATTR, '1');
       activeSeekbars.add(sb);
+      if (!observedSeekbars.has(sb)) {
+        observedSeekbars.add(sb);
+        visibleSeekbars.add(sb);
+        if (seekVisObserver) seekVisObserver.observe(sb);
+        if (seekResizeObserver) seekResizeObserver.observe(sb);
+      }
       scheduleSeekLoop();
     };
 
@@ -7111,7 +7452,16 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       suppressSeekClick = null;
       cancelSeekDrag();
       unbindSeekWakeEvents();
+      if (seekVisObserver) {
+        seekVisObserver.disconnect();
+        seekVisObserver = null;
+      }
+      if (seekResizeObserver) {
+        seekResizeObserver.disconnect();
+        seekResizeObserver = null;
+      }
       activeSeekbars.clear();
+      visibleSeekbars.clear();
       document.querySelectorAll('canvas.octo-md3-seek-canvas').forEach((el) => el.remove());
       document.querySelectorAll('.octo-md3-seek-markers').forEach((el) => el.remove());
       document.querySelectorAll('[' + SEEK_WAVE_ATTR + ']').forEach((el) => el.removeAttribute(SEEK_WAVE_ATTR));
@@ -7163,15 +7513,19 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       // 2. Панели управления плеером и прогресс-бар внутри видеокарточек
       const playerScopes = new Set();
-      for (const el of root.querySelectorAll(
-        '[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [data-e2e="feed-video"]',
-      )) {
-        if (isOctoEl(el)) continue;
+      const PLAYER_WRAPPER_SEL =
+        '[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [data-e2e="feed-video"]';
+      if (root instanceof Element && root.matches(PLAYER_WRAPPER_SEL) && !isOctoEl(root) && !isSkippedFeedEl(root)) {
+        const rr = root.getBoundingClientRect();
+        if (rr.width >= 180 && rr.height >= 160) playerScopes.add(root);
+      }
+      for (const el of root.querySelectorAll(PLAYER_WRAPPER_SEL)) {
+        if (isOctoEl(el) || isSkippedFeedEl(el)) continue;
         const r = el.getBoundingClientRect();
         if (r.width >= 180 && r.height >= 160) playerScopes.add(el);
       }
       for (const video of root.querySelectorAll('video')) {
-        if (isOctoEl(video) || video.closest('[role="dialog"], [aria-modal="true"]')) continue;
+        if (isOctoEl(video) || isSkippedFeedEl(video) || video.closest('[role="dialog"], [aria-modal="true"]')) continue;
         if (typeof video.checkVisibility === 'function') {
           try {
             if (!video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
@@ -7338,10 +7692,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       if (globalBars.size === 0 && playerScopes.size > 0) {
+        const rootRect =
+          root !== document && typeof root.getBoundingClientRect === 'function'
+            ? root.getBoundingClientRect()
+            : null;
         scanStructuralBars(
           root,
-          window.innerWidth || 1280,
-          window.innerHeight || 900,
+          rootRect && rootRect.width > 0 ? rootRect.width : window.innerWidth || 1280,
+          rootRect && rootRect.height > 0 ? rootRect.bottom : window.innerHeight || 900,
           globalBars,
         );
       }
@@ -7481,6 +7839,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       )) {
         if (
           isOctoEl(vol) ||
+          isSkippedFeedEl(vol) ||
           vol.querySelector('video') ||
           vol.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="drawer"], [role="dialog"], nav')
         ) {
@@ -7493,10 +7852,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       for (const scope of [...playerScopes, ...globalBars]) {
+        if (isSkippedFeedEl(scope)) continue;
         for (const cand of scope.querySelectorAll('div')) {
           if (isOctoEl(cand) || nextPlayerSurfaces.has(cand)) continue;
           if (
-            cand.matches('button, a, video, [role="button"], [role="switch"]') ||
+            cand.matches(
+              'button, a, video, [role="button"], [role="switch"], [class*="DivVideoInfo"], [class*="DivDescription"], [class*="SeekBar"], [class*="ProgressBar"]',
+            ) ||
+            cand.closest('[class*="DivVideoInfo"], [class*="DivDescription"], [class*="Caption" i], [class*="Subtitle" i]') ||
             cand.querySelector('video, button, a')
           ) {
             continue;
@@ -7549,7 +7912,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       )) {
         if (
           isOctoEl(btn) ||
-          btn.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="drawer"], [role="dialog"], header') ||
+          isSkippedFeedEl(btn) ||
+          btn.closest(
+            '[class*="DivSideNavContainer"], [' +
+              SURFACE +
+              '="drawer"], [role="dialog"], header, [data-e2e="anchoring-playback-chrome"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [role="toolbar"]',
+          ) ||
           (() => {
             for (const [el, val] of nextPlayerSurfaces) {
               if (val === 'player-controls' && el.contains(btn)) return true;
@@ -7606,6 +7974,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             '="video-stage"]',
         )
         .forEach((el) => {
+          if (isSkippedFeedEl(el)) return;
           if (!nextPlayerSurfaces.has(el)) delAttrIfSet(el, SURFACE);
         });
       for (const [el, val] of nextPlayerSurfaces) {
@@ -7620,6 +7989,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       root
         .querySelectorAll('[' + BTN_GROUP + '="v-first"], [' + BTN_GROUP + '="v-last"]')
         .forEach((el) => {
+          if (isSkippedFeedEl(el)) return;
           if (el.closest('[' + SURFACE + '="feed-nav-group"]') && !nextNavBtns.has(el)) {
             delAttrIfSet(el, BTN_GROUP);
           }
@@ -7630,12 +8000,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       const strictSvgs = new Set();
       for (const bar of globalBars) {
+        if (isSkippedFeedEl(bar)) continue;
         for (const svg of bar.querySelectorAll('svg')) strictSvgs.add(svg);
       }
       for (const bar of root.querySelectorAll(
         '[class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]',
       )) {
-        if (isOctoEl(bar) || bar.querySelector('video')) continue;
+        if (isOctoEl(bar) || isSkippedFeedEl(bar) || bar.querySelector('video')) continue;
         for (const svg of bar.querySelectorAll('svg')) strictSvgs.add(svg);
       }
       for (const [el, val] of nextPlayerSurfaces) {
@@ -7692,12 +8063,17 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       const controls = new Set();
       for (const el of root.querySelectorAll(REACTION_CONTROL_SELECTOR)) {
-        if (isOctoEl(el) || el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')) {
+        if (
+          isOctoEl(el) ||
+          isSkippedFeedEl(el) ||
+          el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')
+        ) {
           continue;
         }
         const ctrl = el.closest('button, [role="button"]') || el;
         if (
           isOctoEl(ctrl) ||
+          isSkippedFeedEl(ctrl) ||
           ctrl.matches('[' + SURFACE + '="player-more"]') ||
           ctrl.closest('[' + SURFACE + '="player-more"]')
         ) {
@@ -7714,6 +8090,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       const entries = [];
       const toProbe = [];
+      const PROBE_SURFACE_ANC =
+        '[' +
+        SURFACE +
+        '="comments"], [' +
+        SURFACE +
+        '="player-controls"], [' +
+        SURFACE +
+        '="drawer"], [role="dialog"], [aria-modal="true"]';
       for (const ctrl of controls) {
         const ctrlRect = ctrl.getBoundingClientRect();
         if (ctrlRect.width <= 0 && ctrlRect.height <= 0) continue;
@@ -7748,7 +8132,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         const attrActive = pressedHost || nodes.some(isActiveAttr);
         entries.push({ ctrl, circleEl, svgs, shapes, nodes, attrActive });
         if (!attrActive || circleEl) {
-          for (const node of nodes) toProbe.push(node);
+          const inProbedSurface = Boolean(ctrl.closest(PROBE_SURFACE_ANC));
+          for (const node of nodes) {
+            if (inProbedSurface || node.hasAttribute(ICON) || node.hasAttribute(ACTION)) {
+              toProbe.push(node);
+            }
+          }
         }
       }
 
@@ -7804,11 +8193,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
 
       root.querySelectorAll('[' + ACTION + '="active"]').forEach((el) => {
+        if (isSkippedFeedEl(el)) return;
         if (!nextActiveCircles.has(el)) delAttrIfSet(el, ACTION);
       });
       for (const el of nextActiveCircles) setAttrIfDiff(el, ACTION, 'active');
 
       root.querySelectorAll('[' + ICON + '="active"]').forEach((el) => {
+        if (isSkippedFeedEl(el)) return;
         if (!el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]') && !nextActiveIcons.has(el)) {
           delAttrIfSet(el, ICON);
         }
@@ -7817,6 +8208,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       const probedIcons = Array.from(root.querySelectorAll('[' + ICON + ']')).filter(
         (el) =>
+          !isSkippedFeedEl(el) &&
           el.getAttribute(ICON) !== 'active' &&
           !el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]'),
       );
@@ -7828,7 +8220,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       try {
         if (strictSvgs) {
           for (const svg of strictSvgs) {
-            if (!svg.isConnected || isOctoEl(svg)) continue;
+            if (!svg.isConnected || isOctoEl(svg) || isSkippedFeedEl(svg)) continue;
             if (svg.closest('defs, symbol')) continue;
             checkSvgContrast(svg, nextContrastIcons, bgCache, mediaRects, true);
           }
@@ -7838,7 +8230,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           SURFACE +
           '="sidenav"]';
         for (const svg of root.querySelectorAll('svg')) {
-          if (isOctoEl(svg) || (strictSvgs && strictSvgs.has(svg))) continue;
+          if (isOctoEl(svg) || isSkippedFeedEl(svg) || (strictSvgs && strictSvgs.has(svg))) continue;
           if (svg.closest(SVG_QUICK_SKIP)) continue;
           const r = svg.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0) continue;
@@ -7864,6 +8256,29 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     let shadowScanAt = 0;
     let shadowDirty = true;
 
+    if (!Element.prototype.__octoMd3ShadowHooked) {
+      const origAttachShadow = Element.prototype.attachShadow;
+      if (typeof origAttachShadow === 'function') {
+        Element.prototype.attachShadow = function (init) {
+          const sr = origAttachShadow.call(this, init);
+          try {
+            if (sr && window.__octoMd3 && typeof window.__octoMd3.registerShadowHost === 'function') {
+              window.__octoMd3.registerShadowHost(this);
+            }
+          } catch {
+            /* ignore */
+          }
+          return sr;
+        };
+        Object.defineProperty(Element.prototype, '__octoMd3ShadowHooked', {
+          value: true,
+          configurable: false,
+          enumerable: false,
+          writable: false,
+        });
+      }
+    }
+
     const collectShadowSubtree = (root, out = []) => {
       if (!root || !root.querySelectorAll) return out;
       if (root instanceof Element && root.shadowRoot) {
@@ -7885,7 +8300,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       if (!root || !root.querySelectorAll) return out;
       if (root === document) {
         const now = Date.now();
-        if (shadowDirty || shadowScanAt === 0 || now - shadowScanAt >= 30000) {
+        if (shadowDirty || shadowScanAt === 0) {
           shadowDirty = false;
           shadowScanAt = now;
           pendingShadowSubtrees.clear();
@@ -7947,10 +8362,67 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           (el.matches(CAPTION_NOISE_SCOPE) || el.closest(CAPTION_NOISE_SCOPE)),
       );
 
-    const scanFragment = (frag) => {
+    const isCardFarOffscreen = (el) => {
+      if (!(el instanceof Element) || !el.matches(FEED_CARD_SEL)) return false;
+      const cards = document.querySelectorAll(FEED_CARD_SEL);
+      if (cards.length < 4) return false;
+      const vh = window.innerHeight || 900;
+      const r = el.getBoundingClientRect();
+      return r.bottom < -vh * 1.1 || r.top > vh * 2.1;
+    };
+
+    const scanFragment = (frag, { idle = false } = {}) => {
       if (!frag || !frag.isConnected || !frag.querySelectorAll) return;
+      if (isCardFarOffscreen(frag)) {
+        staleFeedCards.add(frag);
+        observeFeedCard(frag);
+        return;
+      }
+      const isCardOrPlayer =
+        (frag instanceof Element && frag.matches(FEED_MUTATION_SCOPE)) ||
+        Boolean(
+          frag.querySelector(
+            'video, [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [class*="DivVideoControlBottom"], [class*="SeekBar"], [data-e2e*="volume" i]',
+          ),
+        );
       const bgCache = new WeakMap();
       const mediaRects = collectMediaRects(frag);
+      if (isCardOrPlayer) {
+        runSafe('syncSurfaces:frag', () => syncSurfaces(frag, mediaRects));
+        runSafe('syncButtonGroups:frag', () => syncButtonGroups(frag));
+        const strictSvgs = runSafe(
+          'syncPlayerControls:frag',
+          () => syncPlayerControls(frag, bgCache, mediaRects),
+          null,
+        );
+        runSafe('syncActionIcons:frag', () => syncActionIcons(frag, strictSvgs, bgCache, mediaRects));
+        const accentWrites = { set: new Map(), del: new Set() };
+        if (frag instanceof Element && frag.matches(CLASSIFY_SELECTOR)) classify(frag, accentWrites);
+        for (const el of frag.querySelectorAll(CLASSIFY_SELECTOR)) classify(el, accentWrites);
+        for (const el of accentWrites.del) delAttrIfSet(el, ACCENT);
+        for (const [el, val] of accentWrites.set) setAttrIfDiff(el, ACCENT, val);
+        if (frag instanceof Element) {
+          // При фоновой предзагрузке вне экрана карточка может ещё не иметь
+          // смонтированного/видимого seekbar или нижней панели — не фиксируем
+          // её как готовую, чтобы при появлении на экране сразу оформить плеер.
+          const incompleteIdleCard =
+            idle &&
+            frag.matches(FEED_CARD_SEL) &&
+            Boolean(frag.querySelector('video')) &&
+            (!frag.querySelector('[' + SURFACE + '="player-controls"]') ||
+              !frag.querySelector('[' + SURFACE + '="player-seekbar"]'));
+          if (incompleteIdleCard) {
+            staleFeedCards.add(frag);
+            incompleteIdleCards.add(frag);
+          } else {
+            frag.dataset.octoMd3CardDone = '1';
+            staleFeedCards.delete(frag);
+            incompleteIdleCards.delete(frag);
+          }
+          if (frag.matches(FEED_CARD_SEL)) observeFeedCard(frag);
+        }
+        return;
+      }
       for (const node of frag.querySelectorAll(
         'span, p, div, a, strong, em, b, i, small, label, time, button, h1, h2, h3, h4, h5, h6, li',
       )) {
@@ -8013,9 +8485,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const [el, val] of accentWrites.set) setAttrIfDiff(el, ACCENT, val);
     };
 
-    const scan = (root = document) => {
+    const scan = (root = document, { markOffscreenStale = false } = {}) => {
       if (!root || !root.querySelectorAll) return;
 
+      const prevSkipped = currentSkippedCards;
+      currentSkippedCards =
+        root === document ? collectSkippedFeedCards(document, markOffscreenStale) : null;
+      try {
       // Красные текстовые ссылки в модалках и на экранах входа/регистрации перекрашиваем в primary
       const redTextScopes = Array.from(root.querySelectorAll('[role="dialog"], [aria-modal="true"]'));
       const extraAuthLinks = Array.from(
@@ -8102,7 +8578,10 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const accentWrites = { set: new Map(), del: new Set() };
       for (const scopeRoot of allRoots) {
         runSafe('classify', () => {
-          for (const el of scopeRoot.querySelectorAll(CLASSIFY_SELECTOR)) classify(el, accentWrites);
+          for (const el of scopeRoot.querySelectorAll(CLASSIFY_SELECTOR)) {
+            if (isSkippedFeedEl(el)) continue;
+            classify(el, accentWrites);
+          }
         });
       }
       if (isMessagesContext()) {
@@ -8185,11 +8664,23 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
       for (const el of accentWrites.del) delAttrIfSet(el, ACCENT);
       for (const [el, val] of accentWrites.set) setAttrIfDiff(el, ACCENT, val);
+      if (root === document) {
+        for (const card of document.querySelectorAll(FEED_CARD_SEL)) {
+          if (!currentSkippedCards || !currentSkippedCards.has(card)) {
+            card.dataset.octoMd3CardDone = '1';
+            staleFeedCards.delete(card);
+          }
+        }
+      }
+      } finally {
+        currentSkippedCards = prevSkipped;
+      }
     };
 
     let dirtyWhileHidden = false;
     let fullScanPending = false;
     let urgentScanPending = false;
+    let lastAppliedThemeKey = '';
     const pendingFragments = new Set();
 
     const isVideoPlaying = () => {
@@ -8210,9 +8701,15 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           window.__octoMd3.ensureObservers();
         }
       }
+      const nextThemeKey = MODE + ':' + (AMOLED ? '1' : '0');
+      const themeChanged = Boolean(lastAppliedThemeKey && lastAppliedThemeKey !== nextThemeKey);
+      lastAppliedThemeKey = nextThemeKey;
       fullScanPending = false;
       urgentScanPending = false;
       pendingFragments.clear();
+      cancelIdlePreSkin();
+      idlePreSkinCards.clear();
+      incompleteIdleCards.clear();
       seekThemeCache = null;
       invalidateMsgContextCache();
       const curMode = MODE;
@@ -8228,11 +8725,49 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         else delAttrIfSet(root, 'data-octo-low-spec');
       }
       lastScanAt = Date.now();
-      scan(document);
+      scan(document, { markOffscreenStale: themeChanged });
       if (document.visibilityState === 'hidden') {
         dirtyWhileHidden = true;
       }
       if (activeSeekbars.size) scheduleSeekLoop(true);
+    };
+
+    const refresh = () => {
+      if (window.__octoMd3 && typeof window.__octoMd3.ensureObservers === 'function') {
+        window.__octoMd3.ensureObservers();
+      }
+      if (scrolling || isOctoPipActive()) {
+        dirtyWhileHidden = true;
+        return;
+      }
+      const vh = window.innerHeight || 900;
+      let queued = false;
+      for (const card of document.querySelectorAll(FEED_CARD_SEL)) {
+        if (card.dataset.octoMd3CardDone && !staleFeedCards.has(card)) continue;
+        const r = card.getBoundingClientRect();
+        if (r.bottom >= -120 && r.top <= vh + 120) {
+          pendingFragments.add(card);
+          queued = true;
+        }
+      }
+      if (!queued) {
+        const vids = document.getElementsByTagName('video');
+        for (let i = 0; i < vids.length; i += 1) {
+          const v = vids[i];
+          const scope =
+            v.closest(FEED_CARD_SEL) ||
+            v.closest('[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"]');
+          if (!scope || scope.dataset.octoMd3CardDone) continue;
+          const r = v.getBoundingClientRect();
+          if (r.width < 120 || r.height < 120 || r.bottom < 0 || r.top > vh) continue;
+          pendingFragments.add(scope);
+          queued = true;
+        }
+      }
+      if (queued || pendingFragments.size > 0 || fullScanPending || dirtyWhileHidden) {
+        dirtyWhileHidden = false;
+        scheduleScan();
+      }
     };
 
     if (window.__octoMd3) {
@@ -8256,7 +8791,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
       dirtyWhileHidden = document.visibilityState === 'hidden';
       lastScanAt = Date.now();
-      if (fullScanPending || pendingFragments.size === 0 || pendingFragments.size > 8) {
+      if (fullScanPending || pendingFragments.size === 0 || pendingFragments.size > 12) {
         fullScanPending = false;
         urgentScanPending = false;
         pendingFragments.clear();
@@ -8264,8 +8799,14 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         return;
       }
       urgentScanPending = false;
-      const list = Array.from(pendingFragments);
+      const rawList = Array.from(pendingFragments).filter((frag) => frag && frag.isConnected);
       pendingFragments.clear();
+      const list = rawList.filter((frag, idx) => {
+        for (let j = 0; j < rawList.length; j += 1) {
+          if (j !== idx && rawList[j].contains(frag)) return false;
+        }
+        return true;
+      });
       for (const frag of list) {
         runSafe('scanFragment', () => scanFragment(frag));
       }
@@ -8329,6 +8870,27 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       clearTimeout(scrollScanTimer);
       scrollScanTimer = setTimeout(() => {
         scrolling = false;
+        if (idlePreSkinCards.size || incompleteIdleCards.size) {
+          const vh = window.innerHeight || 900;
+          let promoted = false;
+          for (const pool of [idlePreSkinCards, incompleteIdleCards]) {
+            for (const card of Array.from(pool)) {
+              if (!card || !card.isConnected || card.dataset.octoMd3CardDone) {
+                pool.delete(card);
+                continue;
+              }
+              const r = card.getBoundingClientRect();
+              if (r.bottom >= -160 && r.top <= vh + 160) {
+                idlePreSkinCards.delete(card);
+                incompleteIdleCards.delete(card);
+                staleFeedCards.delete(card);
+                pendingFragments.add(card);
+                promoted = true;
+              }
+            }
+          }
+          if (promoted) scheduleScan();
+        }
       }, 180);
     };
 
@@ -8338,7 +8900,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
           dirtyWhileHidden = false;
           scheduleScan(true);
         }
-        scheduleSeekLoop(true);
+        scheduleSeekLoop(true, true);
       }
     };
     const onFullscreenOrPipChange = () => {
@@ -8357,7 +8919,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         dirtyWhileHidden = false;
         scheduleScan(true);
       }
-      if (activeSeekbars.size) scheduleSeekLoop(true);
+      if (activeSeekbars.size) scheduleSeekLoop(true, true);
     };
     const onPopState = () => {
       invalidateMsgContextCache();
@@ -8365,7 +8927,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     };
     const onViewportResize = () => {
       if (window.innerWidth > 0 && window.innerHeight > 0) {
-        scheduleSeekLoop(true);
+        scheduleSeekLoop(true, true);
       }
       if (!zeroViewportPending || window.innerWidth < 1 || window.innerHeight < 1) return;
       zeroViewportPending = false;
@@ -8441,6 +9003,18 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       attrObserver: null,
       domObserver: null,
       apply,
+      refresh,
+      registerShadowHost(host) {
+        if (host instanceof Element && host.shadowRoot) {
+          knownShadowHosts.add(host);
+          if (state.domObserver && observerOpts && !observedShadows.has(host.shadowRoot)) {
+            observedShadows.add(host.shadowRoot);
+            state.domObserver.observe(host.shadowRoot, observerOpts);
+          }
+          fullScanPending = true;
+          scheduleScan();
+        }
+      },
       refreshSeekMarkers() {
         for (const sb of activeSeekbars) {
           const meta = seekbarState.get(sb);
@@ -8469,6 +9043,16 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         if (hoverRetryTimer) clearTimeout(hoverRetryTimer);
         if (layoutFallbackTimer) clearTimeout(layoutFallbackTimer);
         stopSeekbars();
+        if (cardVisObserver) {
+          cardVisObserver.disconnect();
+          cardVisObserver = null;
+        }
+        cancelIdlePreSkin();
+        idlePreSkinCards.clear();
+        incompleteIdleCards.clear();
+        document.querySelectorAll('[data-octo-md3-card-done]').forEach((el) => {
+          delete el.dataset.octoMd3CardDone;
+        });
         if (railObserver) railObserver.disconnect();
         if (state.attrObserver) state.attrObserver.disconnect();
         if (state.domObserver) state.domObserver.disconnect();
@@ -8536,6 +9120,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       '[' +
       SURFACE +
       '="player-controls"], [data-e2e="anchoring-playback-chrome"], [data-e2e*="volume" i], [data-cinema-playback-control="volume"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"]';
+    const PLAYER_WRAPPER_SCOPE =
+      '[class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [class*="xgplayer"], [data-e2e="feed-video"]';
+    const PLAYER_NOISE_SEL =
+      'xg-loading, xg-poster, xg-start, xg-enter, xg-error, xg-replay, xg-prompt, xg-mini-progress, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], [class*="Poster" i], [class*="PlayOverlay" i], [class*="VideoMask" i], [class*="ClickArea" i]';
+    const PLAYER_STATE_KEEP_SEL =
+      '[role="switch"], [role="dialog"], [role="menu"], [role="listbox"], [role="option"], [class*="Switch"], [class*="Toggle"], [data-e2e*="volume" i], [data-cinema-playback-panel="volume"], [data-cinema-playback-control="volume"]';
     const SEEKBAR_SCOPE =
       '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [' + SURFACE + '="player-seekbar"]';
 
@@ -8593,6 +9183,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                 continue;
               }
               if (mutation.type === 'attributes') {
+                if (t.matches(PLAYER_NOISE_SEL) || t.closest(PLAYER_NOISE_SEL)) {
+                  continue;
+                }
                 const inNavOrPlayer = Boolean(
                   t.closest(
                     '[class*="DivSideNavContainer"], [' +
@@ -8637,12 +9230,27 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                   }
                 } else if (mutation.attributeName === 'class') {
                   const isAction = t.matches(ACTION_TARGET_SELECTOR);
+                  const playerBar = t.closest(PLAYER_MUTATION_SCOPE);
                   if (
                     !msgAttrCtx &&
                     !t.matches(CLASS_TARGET_SELECTOR) &&
                     !isAction &&
-                    !t.closest(PLAYER_MUTATION_SCOPE) &&
+                    !playerBar &&
                     !t.closest('[class*="DivVideoInfo"], [class*="DivDescription"], [data-e2e="video-desc"]')
+                  ) {
+                    continue;
+                  }
+                  if (
+                    !msgAttrCtx &&
+                    !isAction &&
+                    (playerBar || t.closest(PLAYER_WRAPPER_SCOPE)) &&
+                    !t.matches(PLAYER_STATE_KEEP_SEL) &&
+                    !t.closest(
+                      '[role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"], [data-e2e*="volume" i], [data-cinema-playback-panel="volume"]',
+                    ) &&
+                    (Boolean(t.closest('[' + SURFACE + '="player-controls"]')) ||
+                      t.closest(FEED_CARD_SEL)?.dataset.octoMd3CardDone === '1' ||
+                      t.closest(PLAYER_WRAPPER_SCOPE)?.dataset.octoMd3CardDone === '1')
                   ) {
                     continue;
                   }
@@ -8660,6 +9268,17 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                     }
                   }
                 }
+                if (
+                  !msgAttrCtx &&
+                  !t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], [role="dialog"], [aria-modal="true"]')
+                ) {
+                  const feedAttrScope = t.closest(PLAYER_MUTATION_SCOPE) || t.closest(FEED_MUTATION_SCOPE);
+                  if (feedAttrScope) {
+                    pendingFragments.add(feedAttrScope);
+                    shouldSchedule = true;
+                    continue;
+                  }
+                }
                 fullScanPending = true;
                 shouldSchedule = true;
                 continue;
@@ -8667,8 +9286,15 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             }
             if (mutation.addedNodes.length > 0) {
               const hostEl = t instanceof Element ? t : null;
-              if (hostEl && isCaptionNoiseEl(hostEl)) continue;
+              if (hostEl && (isCaptionNoiseEl(hostEl) || hostEl.closest(PLAYER_NOISE_SEL))) continue;
               const inTimerOrSeek = Boolean(hostEl && hostEl.closest(SEEKBAR_SCOPE + ', time'));
+              const inPlayerWrapper = Boolean(hostEl && hostEl.closest(PLAYER_WRAPPER_SCOPE));
+              const inOverlayOrAction = Boolean(
+                hostEl &&
+                  hostEl.closest(
+                    ACTION_BAR_CONTAINER + ', [role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]',
+                  ),
+              );
               const scopedHost =
                 hostEl &&
                 !hostEl.closest(SCOPED_INPUT_GUARD) &&
@@ -8677,15 +9303,28 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                 hostEl &&
                 !hostEl.closest(SCOPED_INPUT_GUARD) &&
                 hostEl.closest(ACTION_BAR_CONTAINER);
+              const feedHost =
+                !msgAttrCtx &&
+                hostEl &&
+                !hostEl.closest(SCOPED_INPUT_GUARD) &&
+                !hostEl.closest('[role="dialog"], [aria-modal="true"], [class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')
+                  ? hostEl.closest(FEED_MUTATION_SCOPE)
+                  : null;
               for (const n of mutation.addedNodes) {
                 if (
                   n.nodeType === 1 &&
                   !isOctoEl(n) &&
                   !isCaptionNoiseEl(n) &&
+                  !n.matches?.(PLAYER_NOISE_SEL) &&
                   n.tagName !== 'VIDEO' &&
                   n.tagName !== 'SOURCE' &&
                   n.tagName !== 'TRACK' &&
                   n.tagName !== 'CANVAS' &&
+                  !(
+                    inPlayerWrapper &&
+                    !inOverlayOrAction &&
+                    (n.tagName === 'IMG' || n.tagName === 'SVG' || n.tagName === 'PATH')
+                  ) &&
                   !n.classList?.contains('octo-user-badge') &&
                   !n.hasAttribute?.('data-octo-streak') &&
                   !n.classList?.contains('octo-dm-sticker-fallback') &&
@@ -8697,11 +9336,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                   }
                   if (n.shadowRoot) {
                     knownShadowHosts.add(n);
-                  } else if ((n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
-                    if (pendingShadowSubtrees.size >= 32) {
-                      pendingShadowSubtrees.clear();
-                      shadowDirty = true;
-                    } else {
+                  } else if (n.tagName && n.tagName.includes('-')) {
+                    if (pendingShadowSubtrees.size < 32) {
                       pendingShadowSubtrees.add(n);
                     }
                   }
@@ -8713,6 +9349,32 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                     pendingFragments.add(actionBarHost);
                   } else if (scopedHost) {
                     pendingFragments.add(n);
+                  } else if (!msgAttrCtx && n.matches(FEED_MUTATION_SCOPE)) {
+                    if (isCardFarOffscreen(n)) {
+                      staleFeedCards.add(n);
+                      observeFeedCard(n);
+                      continue;
+                    }
+                    pendingFragments.add(n);
+                  } else if (feedHost) {
+                    if (isCardFarOffscreen(feedHost)) {
+                      staleFeedCards.add(feedHost);
+                      observeFeedCard(feedHost);
+                      continue;
+                    }
+                    pendingFragments.add(feedHost);
+                  } else if (!msgAttrCtx && n.querySelector && n.querySelector(FEED_CARD_SEL)) {
+                    let addedLocal = false;
+                    for (const card of n.querySelectorAll(FEED_CARD_SEL)) {
+                      if (isCardFarOffscreen(card)) {
+                        staleFeedCards.add(card);
+                        observeFeedCard(card);
+                      } else {
+                        pendingFragments.add(card);
+                        addedLocal = true;
+                      }
+                    }
+                    if (!addedLocal) continue;
                   } else {
                     fullScanPending = true;
                   }
@@ -8729,6 +9391,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                     pendingFragments.add(actionBarHost);
                   } else if (scopedHost && hostEl) {
                     pendingFragments.add(hostEl);
+                  } else if (feedHost) {
+                    pendingFragments.add(feedHost);
                   } else {
                     fullScanPending = true;
                   }

@@ -31,12 +31,16 @@ function isAuthorizedSlashSender(sender) {
   }
 }
 
+function getSlashTokenForSender(sender) {
+  return isAuthorizedSlashSender(sender) ? SLASH_TOKEN : '';
+}
+
 function installIpc() {
   if (ipcInstalled || !ipcMain || typeof ipcMain.on !== 'function') return;
   ipcInstalled = true;
 
   ipcMain.on('octo:slash-token', (event) => {
-    event.returnValue = isAuthorizedSlashSender(event.sender) ? SLASH_TOKEN : '';
+    event.returnValue = getSlashTokenForSender(event.sender);
   });
 
   ipcMain.handle('octo:plugin-chat-slash', async (event, req) => {
@@ -697,6 +701,7 @@ sync();
 
 module.exports = {
   installIpc,
+  getSlashTokenForSender,
   sync,
   set,
   insert,

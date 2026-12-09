@@ -8,9 +8,21 @@ const logger = require('./logger');
 const FILE = 'octo-state.json';
 
 let cache = null;
+let deferredPatch = null;
+let deferredTimer = null;
 
 function statePath() {
   return path.join(app.getPath('userData'), FILE);
+}
+
+function takeDeferredPatch() {
+  if (deferredTimer) {
+    clearTimeout(deferredTimer);
+    deferredTimer = null;
+  }
+  const pending = deferredPatch;
+  deferredPatch = null;
+  return pending;
 }
 
 function updateCache(file, data) {
@@ -63,10 +75,12 @@ function readState() {
 }
 
 function writeState(patch) {
+  const pending = takeDeferredPatch();
+  const mergedPatch = pending ? { ...pending, ...patch } : patch;
   const file = statePath();
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    const next = { ...readState(), ...patch };
+    const next = { ...readState(), ...mergedPatch };
     const json = JSON.stringify(next, null, 2);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     // В состоянии лежит адрес прокси с паролем: файл — только для владельца.
@@ -89,8 +103,31 @@ function writeState(patch) {
   }
 }
 
+/**
+ * Схлопывает частые фоновые записи (lastUrl, stats, watchHistory при листании
+ * ленты) в одну атомарную запись на диск вместо нескольких подряд.
+ */
+function writeStateDeferred(patch, delayMs = 2000) {
+  if (!patch || typeof patch !== 'object') return;
+  deferredPatch = deferredPatch ? { ...deferredPatch, ...patch } : { ...patch };
+  if (deferredTimer) clearTimeout(deferredTimer);
+  const wait = Math.max(0, Number(delayMs) || 0);
+  deferredTimer = setTimeout(() => {
+    deferredTimer = null;
+    flushDeferredWrites();
+  }, wait);
+  if (typeof deferredTimer.unref === 'function') deferredTimer.unref();
+}
+
+function flushDeferredWrites() {
+  const pending = takeDeferredPatch();
+  if (!pending) return;
+  writeState(pending);
+}
+
 /** Полная замена состояния: нужна восстановлению резервной копии. */
 function replaceState(value) {
+  takeDeferredPatch();
   const next = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   const file = statePath();
   cache = null;
@@ -107,4 +144,16 @@ function replaceState(value) {
   updateCache(file, JSON.parse(json));
 }
 
-module.exports = { readState, writeState, replaceState, statePath };
+if (typeof app?.on === 'function') {
+  app.on('before-quit', flushDeferredWrites);
+  app.on('will-quit', flushDeferredWrites);
+}
+
+module.exports = {
+  readState,
+  writeState,
+  writeStateDeferred,
+  flushDeferredWrites,
+  replaceState,
+  statePath,
+};

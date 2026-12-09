@@ -283,16 +283,25 @@ test('playing не дёргает слой у видео, которое уже 
       const healthyKicked = healthy.video.style.transform.includes('translateZ');
       healthy.video.remove();
 
+      // При зацикливании MSE счётчик кадров сбрасывается вниз (240 -> 6): это не фриз.
+      const mseLoop = make(240);
+      mseLoop.video.dispatchEvent(new window.Event('playing'));
+      mseLoop.setFrames(6);
+      await new Promise((r) => setTimeout(r, 220));
+      const mseLoopKicked = mseLoop.video.style.transform.includes('translateZ');
+      mseLoop.video.remove();
+
       const stalled = make(0);
       stalled.video.dispatchEvent(new window.Event('playing'));
       await new Promise((r) => setTimeout(r, 220));
       const stalledKicked = stalled.video.style.transform.includes('translateZ');
       stalled.video.remove();
 
-      return { healthyKicked, stalledKicked };
+      return { healthyKicked, mseLoopKicked, stalledKicked };
     });
 
     expect(result.healthyKicked).toBe(false);
+    expect(result.mseLoopKicked).toBe(false);
     expect(result.stalledKicked).toBe(true);
   } finally {
     if (app) await app.close();

@@ -771,6 +771,8 @@ test('MD3 дизайн для всего сайта: все элементы, SP
           wrapOpacity: getComputedStyle(document.getElementById('feedBarWrap')).opacity,
           ctrlSurface: document.getElementById('feedCtrlRow').getAttribute('data-octo-md3-surface'),
           ctrlOpacity: getComputedStyle(document.getElementById('feedCtrlRow')).opacity,
+          ctrlBg: getComputedStyle(document.getElementById('feedCtrlRow')).backgroundColor,
+          ctrlBorderTop: getComputedStyle(document.getElementById('feedCtrlRow')).borderTopWidth,
           timeColor: getComputedStyle(document.getElementById('feedTime')).color,
           seekFillBg: getComputedStyle(document.getElementById('feedSeekFill')).backgroundColor,
           autoPillBg: getComputedStyle(document.getElementById('feedAutoPill')).backgroundColor,
@@ -791,6 +793,8 @@ test('MD3 дизайн для всего сайта: все элементы, SP
         wrapOpacity: '1',
         ctrlSurface: 'player-controls',
         ctrlOpacity: '1',
+        ctrlBg: 'rgba(0, 0, 0, 0)',
+        ctrlBorderTop: '0px',
         timeColor: 'rgb(221, 210, 224)', // #ddd2e0 — без тусклого серого текста
         seekFillBg: 'rgb(140, 132, 169)', // #8c84a9 — акцентный прогресс
         autoPillBg: 'rgb(76, 69, 102)', // #4c4566 — MD3 switch-off для серого тоггла
@@ -3666,6 +3670,232 @@ test('MD3 не запускает полный перескан от субти�
     expect(result.probesAfterCaptions).toBe(0);
     expect(result.likeActive).toBe(true);
     expect(result.probesAfterLike).toBe(0);
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('MD3 скин ленты: новая карточка, старт видео и наведение не пересканируют соседние карточки', async () => {
+  test.setTimeout(60_000);
+  const makeCard = (id) => `
+    <article data-e2e="recommend-list-item-container" class="DivItemContainerV2" id="card-${id}" style="height:760px;background:#18181c;padding:12px;box-sizing:border-box;display:flex;gap:12px;">
+      <div class="DivBasicPlayerWrapper" style="position:relative;width:400px;height:700px;background:#000;">
+        <video id="vid-${id}" muted loop playsinline width="400" height="700" style="width:400px;height:700px;display:block;"></video>
+        <div class="DivVideoControlBottom" data-e2e="anchoring-playback-chrome" style="position:absolute;left:0;right:0;bottom:0;height:44px;display:flex;align-items:center;gap:8px;padding:0 10px;background:rgba(0,0,0,0.45);">
+          <div class="DivSeekBarContainer" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="25" style="position:relative;flex:1;height:14px;">
+            <div class="DivSeekBarProgress" style="position:absolute;left:0;top:5px;height:4px;width:100%;background:rgba(255,255,255,0.28);"></div>
+          </div>
+        </div>
+      </div>
+      <div class="DivActionItemContainer" style="display:flex;flex-direction:column;gap:10px;">
+        <button type="button" class="ButtonActionItem" data-e2e="like-icon" aria-label="Like">
+          <svg viewBox="0 0 24 24" width="24" height="24"><path fill="rgb(22, 24, 35)" d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/></svg>
+          <span style="color:#161823;">123</span>
+        </button>
+      </div>
+    </article>`;
+
+  const html = `<!doctype html>
+  <html lang="ru">
+    <head>
+      <meta charset="utf-8" />
+      <title>TikTok MD3 Feed Incremental</title>
+      <style>body { margin: 0; background: #121212; color: #fff; font-family: system-ui, sans-serif; }</style>
+    </head>
+    <body>
+      <main id="feedRoot">
+        ${[0, 1, 2, 3, 4, 5].map((i) => makeCard(i)).join('\n')}
+      </main>
+      <script>
+        window.__newCardHtml = ${JSON.stringify(makeCard(99))};
+      </script>
+    </body>
+  </html>`;
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-inc-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: url,
+      },
+    });
+    await app.firstWindow();
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith(url),
+      'страница ленты',
+    );
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          mode: document.documentElement.getAttribute('data-octo-md3'),
+          card0Done: document.getElementById('card-0')?.dataset?.octoMd3CardDone || '',
+          card0Seek: Boolean(document.querySelector('#card-0 [data-octo-md3-seek-wave="1"]')),
+        })),
+      )
+      .toEqual({ mode: 'dark', card0Done: '1', card0Seek: true });
+
+    // Даём стартовым таймерам завершиться до установки шпионов.
+    await new Promise((r) => setTimeout(r, 700));
+
+    const result = await site.evaluate(async () => {
+      const card0 = document.getElementById('card-0');
+      const card5 = document.getElementById('card-5');
+      const card5InitiallyDone = card5?.dataset?.octoMd3CardDone || '';
+
+      let probesOnCard0 = 0;
+      const spy = new window.MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.attributeName === 'data-octo-md3-probe') probesOnCard0 += 1;
+        }
+      });
+      spy.observe(card0, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['data-octo-md3-probe'],
+      });
+
+      let fullApplyCalls = 0;
+      const origApply = window.__octoMd3.apply;
+      window.__octoMd3.apply = function (...args) {
+        fullApplyCalls += 1;
+        return origApply.apply(this, args);
+      };
+      let navHideScansOnSwipe = 0;
+      const origNavHideScan = window.__octoNativeNavHide?.scan;
+      if (origNavHideScan) {
+        window.__octoNativeNavHide.scan = function (...args) {
+          navHideScansOnSwipe += 1;
+          return origNavHideScan.apply(this, args);
+        };
+      }
+      let promoScansOnSwipe = 0;
+      const origPromoScan = window.__octoPromo?.scan;
+      if (origPromoScan) {
+        window.__octoPromo.scan = function (...args) {
+          promoScansOnSwipe += 1;
+          return origPromoScan.apply(this, args);
+        };
+      }
+
+      // Вставляем новую карточку в обёртке-контейнере (как делает виртуализированная лента TikTok),
+      // запускаем видео, SPA pushState и hover.
+      const wrap = document.createElement('div');
+      wrap.className = 'DivItemWrapper';
+      wrap.innerHTML = window.__newCardHtml;
+      const newCard = wrap.firstElementChild;
+      card0.after(wrap);
+      window.history.pushState({}, '', '/@creator_99/video/7700000000000000099');
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 64;
+      const ctx2d = c.getContext('2d');
+      ctx2d.fillStyle = '#334';
+      ctx2d.fillRect(0, 0, 64, 64);
+      const vid = newCard.querySelector('video');
+      vid.srcObject = c.captureStream(15);
+      await vid.play().catch(() => {});
+      const wrapper = newCard.querySelector('.DivBasicPlayerWrapper');
+      wrapper.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }));
+
+      const deadline = Date.now() + 3000;
+      while (Date.now() < deadline) {
+        if (
+          newCard.dataset.octoMd3CardDone === '1' &&
+          newCard.querySelector('[data-octo-md3-seek-wave="1"]')
+        ) {
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      // Дожидаемся окна отложенных таймеров media-started-playing / did-navigate-in-page.
+      await new Promise((r) => setTimeout(r, 700));
+
+      // Имитация спиннера прогрузки и автоповтора на уже оформленной карточке:
+      // domObserver не должен запускать повторный PROBE-пересчёт на card-0.
+      const probesBeforeLoop = probesOnCard0;
+      const card0Wrap = card0.querySelector('.DivBasicPlayerWrapper');
+      const card0Vid = card0.querySelector('video');
+      if (card0Wrap && card0Vid) {
+        card0Wrap.classList.add('xgplayer-isloading');
+        const spinner = document.createElement('div');
+        spinner.className = 'xg-loading DivLoadingSpinner';
+        spinner.innerHTML = '<svg width="24" height="24"><circle cx="12" cy="12" r="10"/></svg>';
+        card0Wrap.appendChild(spinner);
+        await new Promise((r) => setTimeout(r, 120));
+        spinner.remove();
+        card0Wrap.classList.remove('xgplayer-isloading');
+        card0Wrap.classList.add('xgplayer-playing');
+        card0Vid.dispatchEvent(new window.Event('seeking'));
+        card0Vid.dispatchEvent(new window.Event('seeked'));
+        card0Vid.dispatchEvent(new window.Event('play'));
+        card0Vid.dispatchEvent(new window.Event('playing'));
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      const probesDuringLoadLoop = probesOnCard0 - probesBeforeLoop;
+
+      const afterNewCard = {
+        newCardDone: newCard.dataset.octoMd3CardDone || '',
+        newCardSeek: Boolean(newCard.querySelector('[data-octo-md3-seek-wave="1"]')),
+        newCardFg: newCard
+          .querySelector('.ButtonActionItem span')
+          ?.getAttribute('data-octo-md3-fg'),
+        fullApplyCalls,
+        navHideScansOnSwipe,
+        promoScansOnSwipe,
+        probesOnCard0,
+        probesDuringLoadLoop,
+      };
+      spy.disconnect();
+      window.__octoMd3.apply = origApply;
+      if (origNavHideScan && window.__octoNativeNavHide) {
+        window.__octoNativeNavHide.scan = origNavHideScan;
+      }
+      if (origPromoScan && window.__octoPromo) {
+        window.__octoPromo.scan = origPromoScan;
+      }
+
+      // Прокрутка к дальней карточке card-5 подхватывает её через IntersectionObserver.
+      card5.scrollIntoView();
+      const deadline5 = Date.now() + 3000;
+      while (Date.now() < deadline5) {
+        if (card5.dataset.octoMd3CardDone === '1') break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      return {
+        card5InitiallyDone,
+        card5AfterScroll: card5.dataset.octoMd3CardDone || '',
+        card5SeekAfterScroll: Boolean(card5.querySelector('[data-octo-md3-seek-wave="1"]')),
+        ...afterNewCard,
+      };
+    });
+
+    expect(result.newCardDone).toBe('1');
+    expect(result.newCardSeek).toBe(true);
+    expect(result.newCardFg).toBe('on-surface');
+    expect(result.fullApplyCalls).toBe(0);
+    expect(result.navHideScansOnSwipe).toBe(0);
+    expect(result.promoScansOnSwipe).toBe(0);
+    expect(result.probesOnCard0).toBe(0);
+    expect(result.probesDuringLoadLoop).toBe(0);
+    expect(result.card5InitiallyDone).toBe('');
+    expect(result.card5AfterScroll).toBe('1');
+    expect(result.card5SeekAfterScroll).toBe(true);
   } finally {
     if (app) await app.close();
     await new Promise((resolve) => server.close(resolve));

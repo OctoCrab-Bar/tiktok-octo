@@ -26,9 +26,7 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
     if (!node || !node.isConnected) return false;
     if (typeof node.checkVisibility === 'function') {
       try {
-        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
-          return false;
-        }
+        return Boolean(node.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
       } catch {
         /* fallback к getComputedStyle ниже */
       }
@@ -39,37 +37,39 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
   let activeModal = null;
   let bestModalArea = 0;
   for (const cand of document.querySelectorAll('[class*="DivBrowserModeContainer"], [role="dialog"], [aria-modal="true"]')) {
-    if (!isNodeVisible(cand) || cand.id?.startsWith('octo-')) continue;
-    if (!cand.querySelector('video')) continue;
+    if (cand.id?.startsWith('octo-') || !cand.querySelector('video')) continue;
     const mr = cand.getBoundingClientRect();
     const mw = Math.max(0, Math.min(mr.right, vw) - Math.max(mr.left, 0));
     const mh = Math.max(0, Math.min(mr.bottom, vh) - Math.max(mr.top, 0));
     const area = mw * mh;
-    if (mw > 200 && mh > 200 && area >= bestModalArea) {
+    if (mw > 200 && mh > 200 && area >= bestModalArea && isNodeVisible(cand)) {
       bestModalArea = area;
       activeModal = cand;
     }
   }
-  const entries = [];
+  const onScreenItems = [];
+  const offScreenCandidates = [];
   for (const video of videos) {
     if (!video || !video.isConnected) continue;
     if (activeModal && !activeModal.contains(video)) continue;
     const rect = video.getBoundingClientRect();
     if (rect.width <= 40 || rect.height <= 40) continue;
-    if (!isNodeVisible(video)) continue;
     const w = Math.max(0, Math.min(rect.right, vw) - Math.max(rect.left, 0));
     const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
-    entries.push({ video, area: w * h });
+    const area = w * h;
+    if (area > 0) {
+      if (isNodeVisible(video)) onScreenItems.push({ video, area });
+    } else if (allowFallback) {
+      offScreenCandidates.push(video);
+    }
   }
-  const onScreen = entries
-    .filter((item) => item.area > 0)
-    .sort((a, b) => b.area - a.area)
-    .map((item) => item.video);
-  if (onScreen.length) {
+  if (onScreenItems.length) {
+    onScreenItems.sort((a, b) => b.area - a.area);
+    const onScreen = onScreenItems.map((item) => item.video);
     return onScreen.find((video) => !video.paused && !video.ended) || onScreen[0];
   }
   if (!allowFallback) return null;
-  const list = entries.map((item) => item.video);
+  const list = offScreenCandidates.filter((video) => isNodeVisible(video));
   return list.find((video) => !video.paused && !video.ended) || list[0] || (!activeModal && [...videos][0]) || null;
 }`;
 
@@ -287,27 +287,38 @@ const PAGE_SCRIPT = `(() => {
 
   const videos = () => [...document.querySelectorAll('video')];
 
-  const visible = (video) => {
-    if (!video || !video.isConnected) return false;
+  const visibleRect = (video) => {
+    if (!video || !video.isConnected) return null;
     const rect = video.getBoundingClientRect();
-    if (rect.width <= 80 || rect.height <= 80) return false;
+    if (rect.width <= 80 || rect.height <= 80) return null;
+    if (typeof video.checkVisibility === 'function') {
+      try {
+        return video.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? rect : null;
+      } catch {
+        /* fallback к getComputedStyle ниже */
+      }
+    }
     const style = getComputedStyle(video);
-    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
+      ? rect
+      : null;
   };
+
+  const visible = (video) => Boolean(visibleRect(video));
 
   // Лента держит в DOM соседние ролики: размер у всех большой, поэтому
   // «на экране» — это ещё и центр в пределах окна.
   const onScreen = (video) => {
-    if (!visible(video)) return false;
-    const rect = video.getBoundingClientRect();
+    const rect = visibleRect(video);
+    if (!rect) return false;
     const x = rect.left + rect.width / 2;
     const y = rect.top + rect.height / 2;
     return x >= 0 && x <= window.innerWidth && y >= 0 && y <= window.innerHeight;
   };
 
   const inViewport = (video) => {
-    if (!visible(video)) return false;
-    const rect = video.getBoundingClientRect();
+    const rect = visibleRect(video);
+    if (!rect) return false;
     return (
       rect.bottom > 0 &&
       rect.top < window.innerHeight &&
@@ -563,24 +574,44 @@ const PAGE_SCRIPT = `(() => {
   function tick() {
     if (pageHidden()) return;
 
+    const now = Date.now();
     const allVideos = videos();
-    // Сайт иногда оставляет играть прошлый ролик — звук от него, картинка от
-    // нового. Здесь же ловим это и без сворачивания окна.
-    solePlayer(allVideos);
+    let playingCount = 0;
+    for (let i = 0; i < allVideos.length; i += 1) {
+      if (!allVideos[i].paused && !allVideos[i].ended) playingCount += 1;
+    }
 
-    const video = activeVideo(allVideos);
-    if (!video) {
-      forget();
-      return;
+    let video;
+    const steadySingle =
+      playingCount === 1 &&
+      state.video &&
+      state.video.isConnected &&
+      !state.video.paused &&
+      !state.video.ended &&
+      sourceOf(state.video) === state.src &&
+      now - (state.layoutCheckedAt || 0) < 3000;
+
+    if (steadySingle) {
+      video = state.video;
+    } else {
+      // Сайт иногда оставляет играть прошлый ролик — звук от него, картинка от
+      // нового. Здесь же ловим это и без сворачивания окна.
+      solePlayer(allVideos);
+
+      video = activeVideo(allVideos);
+      if (!video) {
+        forget();
+        return;
+      }
+      state.layoutCheckedAt = now;
     }
 
     const currentSrc = sourceOf(video);
     if (video !== state.video || currentSrc !== state.src) {
       reset(video);
+      state.layoutCheckedAt = now;
       return;
     }
-
-    const now = Date.now();
 
     // Пауза или конец ролика — решение сайта/пользователя, не вмешиваемся.
     if (video.paused || video.ended) {
@@ -921,25 +952,39 @@ const PAGE_SCRIPT = `(() => {
     state.frameCooldownUntil = 0;
   };
 
+  const playingChecks = new WeakMap();
+
   // Первый кадр нового ролика иногда не доезжает до экрана: просим
   // композитор пересобрать слой только если за 180 мс кадры так и не пошли,
-  // чтобы не дёргать здоровый видеослой на каждом старте.
+  // чтобы не дёргать здоровый видеослой на каждом старте и автоповторе.
   const onPlaying = (event) => {
     const video = event.target;
-    if (!(video instanceof HTMLVideoElement) || !visible(video)) return;
+    if (!(video instanceof HTMLVideoElement) || !inViewport(video)) return;
+    const prevTimer = playingChecks.get(video);
+    if (prevTimer) clearTimeout(prevTimer);
     const before = framesOf(video);
-    setTimeout(() => {
+    const timer = setTimeout(() => {
+      if (playingChecks.get(video) === timer) playingChecks.delete(video);
       if (!video.isConnected || video.paused || video.ended || !inViewport(video)) return;
       const after = framesOf(video);
+      // Снижение счётчика (after > 0 && after < before) означает сброс MSE-потока
+      // при зацикливании/смене ролика: кадры реально идут, пинок слоя не нужен.
+      const mseResetHealthy = before !== null && after !== null && after > 0 && after < before;
+      if (mseResetHealthy) return;
       if (
         after === null ||
         after === 0 ||
         video.videoWidth === 0 ||
-        (before !== null && after <= before)
+        (before !== null && after === before)
       ) {
         kick(video);
       }
     }, 180);
+    playingChecks.set(video, timer);
+  };
+
+  const onScroll = () => {
+    state.layoutCheckedAt = 0;
   };
 
   function start() {
@@ -952,6 +997,7 @@ const PAGE_SCRIPT = `(() => {
     document.addEventListener('pointerdown', onPointerDown, true);
     document.addEventListener('click', onClick, true);
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
     state.timer = setInterval(tick, TICK_MS);
     tick();
   }
@@ -972,6 +1018,7 @@ const PAGE_SCRIPT = `(() => {
     document.removeEventListener('pointerdown', onPointerDown, true);
     document.removeEventListener('click', onClick, true);
     document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('scroll', onScroll, { capture: true });
     forget();
     delete window.__octoMedia;
   }

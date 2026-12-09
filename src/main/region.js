@@ -1045,28 +1045,73 @@ function menuItems() {
   ];
 }
 
+function preloadRegionConfig() {
+  const preset = activePreset();
+  const site = activeSiteLanguage();
+  if (preset.id !== 'off') {
+    return {
+      locale: preset.locale,
+      country: preset.id.toUpperCase(),
+      timezone: preset.timezone,
+      latitude: preset.latitude,
+      longitude: preset.longitude,
+    };
+  }
+  if (site?.locale) {
+    return {
+      locale: site.locale,
+    };
+  }
+  return null;
+}
+
 /** Preload страницы спрашивает конфиг синхронно, до скриптов сайта. */
 function installIpc() {
   ipcMain.on('octo:region-config', (event) => {
-    const preset = activePreset();
-    const site = activeSiteLanguage();
-    if (preset.id !== 'off') {
-      event.returnValue = {
-        locale: preset.locale,
-        country: preset.id.toUpperCase(),
-        timezone: preset.timezone,
-        latitude: preset.latitude,
-        longitude: preset.longitude,
-      };
-      return;
+    event.returnValue = preloadRegionConfig();
+  });
+
+  // Единый синхронный пакет для preload страницы: 1 round-trip вместо 6 на каждый документ и iframe.
+  ipcMain.on('octo:page-bootstrap', (event) => {
+    const sender = event.sender;
+    let pageRole = 'feed';
+    let chatBridgeToken = { token: '', e2e: false };
+    let pluginWorlds = [];
+    let slashToken = '';
+    let customChatBridgeToken = '';
+    try {
+      pageRole = require('./chat').getPageRole(sender);
+    } catch {
+      /* чат ещё не загружен */
     }
-    if (site?.locale) {
-      event.returnValue = {
-        locale: site.locale,
-      };
-      return;
+    try {
+      chatBridgeToken = require('./streaks').getBridgeTokenForSender(sender);
+    } catch {
+      /* огоньки ещё не готовы */
     }
-    event.returnValue = null;
+    try {
+      pluginWorlds = require('./plugins/page-world').getBootstrapWorlds(event);
+    } catch {
+      /* миры плагинов ещё не готовы */
+    }
+    try {
+      slashToken = require('./replies').getSlashTokenForSender(sender);
+    } catch {
+      /* слэш-команды ещё не готовы */
+    }
+    try {
+      customChatBridgeToken = require('./chat-bridge').getBridgeTokenForSender(sender);
+    } catch {
+      /* мост чата ещё не готов */
+    }
+    event.returnValue = {
+      regionConfig: preloadRegionConfig(),
+      pageRole,
+      chatBridgeToken,
+      pluginWorlds,
+      slashToken,
+      customChatBridgeToken,
+    };
   });
 }
 

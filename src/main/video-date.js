@@ -1012,9 +1012,23 @@ function feedDateScript(locale = 'ru') {
     const pickActiveVideo = () => {
       let best = null;
       let bestScore = -1;
-      for (const video of document.querySelectorAll('video')) {
-        if (!isElementVisible(video)) continue;
+      const vids = document.getElementsByTagName('video');
+      for (let i = 0; i < vids.length; i += 1) {
+        const video = vids[i];
+        if (!video.isConnected) continue;
         const rect = video.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) continue;
+        if (typeof video.checkVisibility === 'function') {
+          try {
+            if (!video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+          } catch {
+            const st = getComputedStyle(video);
+            if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+          }
+        } else {
+          const st = getComputedStyle(video);
+          if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+        }
         const area = rect.width * rect.height;
         const playingBoost = !video.paused && !video.ended ? 1e9 : 0;
         const score = playingBoost + area;
@@ -1111,7 +1125,11 @@ function feedDateScript(locale = 'ru') {
         badge.getAttribute(LOCALE_ATTR) === currentLocale &&
         Date.now() - (badge.__octoFmtAt || 0) < 30_000
       ) {
+        if (badge.__octoAuthorEl === authorEl && badge.isConnected && scope.contains(badge)) {
+          return;
+        }
         placeBadge(scope, authorEl, badge);
+        badge.__octoAuthorEl = authorEl;
         return;
       }
 
@@ -1153,6 +1171,7 @@ function feedDateScript(locale = 'ru') {
       }
 
       placeBadge(scope, authorEl, badge);
+      badge.__octoAuthorEl = authorEl;
     };
 
     let scanCache = new WeakMap();
@@ -1240,9 +1259,20 @@ function feedDateScript(locale = 'ru') {
         }
 
         // Cinema / полноэкранная сцена: поднимаемся от <video> до общего предка с автором.
-        const activeVideo = pickActiveVideo();
+        // Если все <video> на странице уже внутри обработанных карточек ленты, пропускаем layout-опрос.
+        const handledCards = cards.filter((card) => Boolean(card.querySelector('.' + CLS)));
+        const allVids = document.getElementsByTagName('video');
+        let hasUnhandledVideo = false;
+        for (let i = 0; i < allVids.length; i += 1) {
+          const v = allVids[i];
+          if (!handledCards.some((card) => card.contains(v))) {
+            hasUnhandledVideo = true;
+            break;
+          }
+        }
+        const activeVideo = hasUnhandledVideo ? pickActiveVideo() : null;
         const activeInHandledCard =
-          activeVideo && cards.some((card) => card.contains(activeVideo) && card.querySelector('.' + CLS));
+          activeVideo && handledCards.some((card) => card.contains(activeVideo));
         if (activeVideo && !activeInHandledCard) {
           const cinema = findCinemaStage(activeVideo);
           if (cinema) {
@@ -1305,12 +1335,69 @@ function feedDateScript(locale = 'ru') {
     const onVisibility = () => {
       if (!isScanPaused() && dirtyWhileHidden) schedule();
     };
-    let lastMediaUrl = location.href;
+    let lastMediaPath = location.pathname;
+    const invalidateCacheForTarget = (target) => {
+      if (!(target instanceof Element)) return false;
+      const targetCard = target.closest(CARD_SELECTOR);
+      if (targetCard) {
+        scanCache.delete(targetCard);
+        return true;
+      }
+      // Cinema-сцена без <article>: кэш висит на общем предке <video> и автора.
+      let cur = target;
+      let cleared = false;
+      for (let depth = 0; depth < 14 && cur && cur !== document.documentElement; depth += 1) {
+        if (scanCache.has(cur)) {
+          scanCache.delete(cur);
+          cleared = true;
+        }
+        cur = cur.parentElement;
+      }
+      return cleared;
+    };
+    const findCachedContainerForTarget = (target) => {
+      if (!(target instanceof Element)) return null;
+      const targetCard = target.closest(CARD_SELECTOR);
+      if (targetCard) return targetCard;
+      let cur = target;
+      for (let depth = 0; depth < 14 && cur && cur !== document.documentElement; depth += 1) {
+        if (scanCache.has(cur)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    };
     const onMediaEvent = (event) => {
-      const href = location.href;
-      if (href !== lastMediaUrl || event?.type === 'emptied' || event?.type === 'play') {
-        lastMediaUrl = href;
-        scanCache = new WeakMap();
+      const pathname = location.pathname;
+      const target = event?.target;
+      const evType = event?.type || '';
+      if (pathname !== lastMediaPath) {
+        lastMediaPath = pathname;
+        if (!invalidateCacheForTarget(target)) {
+          scanCache = new WeakMap();
+        }
+        schedule();
+        return;
+      }
+      if (target instanceof HTMLVideoElement) {
+        const vSrc = target.currentSrc || target.src || '';
+        const container = findCachedContainerForTarget(target);
+        const cached = container ? scanCache.get(container) : null;
+        // Повтор (loop) или продолжение после буферизации того же самого ролика:
+        // источник не изменился, дата уже показана — не сбрасываем кэш и не гоняем Fiber-скан.
+        if (
+          vSrc &&
+          cached &&
+          cached.ts > 0 &&
+          cached.sig.endsWith('|' + vSrc) &&
+          container.querySelector('.' + CLS)
+        ) {
+          return;
+        }
+        if (evType === 'emptied' || (evType === 'play' && (!vSrc || !cached || !(cached.ts > 0)))) {
+          invalidateCacheForTarget(target);
+        }
+      } else if (evType === 'emptied' || evType === 'play') {
+        invalidateCacheForTarget(target);
       }
       schedule();
     };
@@ -1323,7 +1410,7 @@ function feedDateScript(locale = 'ru') {
     document.addEventListener('durationchange', onMediaEvent, true);
 
     const IGNORE_MUTATION_SCOPE =
-      '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
+      '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-loading, xg-poster, xg-start, xg-replay, xg-error, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (
@@ -1340,6 +1427,7 @@ function feedDateScript(locale = 'ru') {
               !node.classList?.contains(CLS) &&
               !node.classList?.contains('octo-user-badge') &&
               node.tagName !== 'SVG' &&
+              node.tagName !== 'IMG' &&
               node.tagName !== 'PATH' &&
               node.tagName !== 'VIDEO' &&
               node.tagName !== 'SOURCE' &&

@@ -1278,6 +1278,22 @@ function badgesScript() {
     return cur;
   };
 
+  const textWithoutVideoDate = (el) => {
+    if (!el.querySelector('.octo-video-date')) return (el.textContent || '').trim();
+    let out = '';
+    const walk = (node) => {
+      for (let child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 3) {
+          out += child.nodeValue || '';
+        } else if (child.nodeType === 1 && !child.classList?.contains('octo-video-date')) {
+          walk(child);
+        }
+      }
+    };
+    walk(el);
+    return out.trim();
+  };
+
   const scan = () => {
     if (!currentData || !currentData.users || Object.keys(currentData.users).length === 0) {
       return;
@@ -1305,12 +1321,7 @@ function badgesScript() {
       if (isNavOrHiddenHost(el)) return;
       const markedAncestor = el.closest('[' + MARK + ']');
       if (markedAncestor && markedAncestor !== el) return;
-      let text = (el.textContent || '').trim();
-      if (el.querySelector('.octo-video-date')) {
-        const clone = el.cloneNode(true);
-        clone.querySelectorAll('.octo-video-date').forEach((node) => node.remove());
-        text = (clone.textContent || '').trim();
-      }
+      const text = textWithoutVideoDate(el);
       if (!text || text.length > 64) {
         clearHostBadges(findInlineHost(el));
         return;
@@ -1369,7 +1380,7 @@ function badgesScript() {
   document.addEventListener('octo-pip-change', onVisibility);
 
   const IGNORE_MUTATION_SCOPE =
-    '#octo-badge-modal, [data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
+    '#octo-badge-modal, [data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-loading, xg-poster, xg-start, xg-replay, xg-error, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
       if (
@@ -1387,6 +1398,7 @@ function badgesScript() {
             !node.classList?.contains('octo-video-date') &&
             node.tagName !== 'SVG' &&
             node.tagName !== 'PATH' &&
+            node.tagName !== 'IMG' &&
             node.tagName !== 'VIDEO' &&
             node.tagName !== 'SOURCE' &&
             node.tagName !== 'TRACK' &&

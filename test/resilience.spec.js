@@ -144,6 +144,56 @@ test('экран «нет сети» вместо белой страницы', 
   }
 });
 
+test('экран «нет сети» снимается на dom-ready после повтора, не дожидаясь медленного did-finish-load', async () => {
+  test.setTimeout(60_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-offline-recover-'));
+  let app;
+  let server;
+  const openSockets = new Set();
+
+  try {
+    // Резервируем свободный порт и закрываем его, чтобы первая загрузка дала did-fail-load.
+    const probe = http.createServer();
+    await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const { port } = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+
+    app = await launch(userData, { OCTO_HOME_URL: `http://127.0.0.1:${port}/` });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'полоса заголовка',
+    );
+
+    await expect(page.locator('#offlineScreen')).toBeVisible({ timeout: 15000 });
+
+    // Поднимаем сервер: HTML отдаётся сразу (HTTP 200 -> dom-ready), но картинка
+    // держит соединение открытым, как медленные подресурсы, задерживающие did-finish-load.
+    server = http.createServer((req, res) => {
+      if (req.url === '/slow.png') {
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        return;
+      }
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body><main>Loaded</main><img src="/slow.png"></body></html>');
+    });
+    server.on('connection', (socket) => {
+      openSockets.add(socket);
+      socket.on('close', () => openSockets.delete(socket));
+    });
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+
+    await page.locator('[data-cmd="retryLoad"]').click();
+    await expect(page.locator('#offlineScreen')).toBeHidden({ timeout: 8000 });
+  } finally {
+    if (app) await app.close();
+    for (const socket of openSockets) socket.destroy();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
 test('экономный режим на батарее и сторож памяти', async () => {
   test.setTimeout(60_000);
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-power-'));

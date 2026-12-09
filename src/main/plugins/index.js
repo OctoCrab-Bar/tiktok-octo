@@ -1434,8 +1434,37 @@ async function refreshCatalog({ silent = false, force = true } = {}) {
   return catalogInFlight;
 }
 
+async function waitForInitialFeedReady() {
+  if (process.env.OCTO_E2E === '1') return;
+  const wc = ctx.view?.webContents;
+  if (!wc || wc.isDestroyed()) return;
+  const url = wc.getURL();
+  const awaitingInitialNav = !url || url === 'about:blank';
+  if (!wc.isLoading() && !awaitingInitialNav) return;
+  // Даём главной ленте дойти до dom-ready без конкуренции за CPU/IPC с хостами плагинов,
+  // даже если createView() ещё заканчивает prepareSession перед loadURL(), но не дольше 1500 мс.
+  await new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!wc.isDestroyed()) wc.removeListener('dom-ready', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, 1500);
+    if (typeof timer.unref === 'function') timer.unref();
+    wc.once('dom-ready', finish);
+  });
+}
+
 async function loadInstalled() {
-  for (const record of state.list()) {
+  const records = state.list();
+  if (records.some((r) => r && r.enabled === true && !r.dev && r.source !== 'dev')) {
+    await waitForInitialFeedReady();
+  }
+  let launched = 0;
+  for (const record of records) {
     try {
       if (record.dev || record.source === 'dev') {
         state.remove(record.id);
@@ -1476,7 +1505,16 @@ async function loadInstalled() {
         state.set(record);
         continue;
       }
-      if (record.enabled === true) await loadRecord(record, { silent: true });
+      if (record.enabled === true) {
+        if (launched > 0 && process.env.OCTO_E2E !== '1') {
+          await new Promise((resolve) => {
+            const t = setTimeout(resolve, 50);
+            if (typeof t.unref === 'function') t.unref();
+          });
+        }
+        await loadRecord(record, { silent: true });
+        launched += 1;
+      }
     } catch (err) {
       logger.error('plugins', 'loadInstalled record failed', {
         id: record?.id,
@@ -2825,8 +2863,8 @@ function onLanguageChange() {
   host.onLanguageChange();
 }
 
-function onPlaybackChange() {
-  host.onPlaybackChange();
+function onPlaybackChange(opts) {
+  host.onPlaybackChange(opts);
 }
 
 function onChatStatusChange() {

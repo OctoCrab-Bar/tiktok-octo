@@ -241,9 +241,11 @@ if (!gotLock) {
     badges.init({
       onSynced: () => {
         if (cosmetics.isEnabled('user-badges')) {
-          cosmetics.scheduleScripts(0);
+          cosmetics.applyRuleScript('user-badges').catch(() => {});
           const chatWc = ctx.chatView?.webContents;
-          if (chatWc && !chatWc.isDestroyed()) cosmetics.apply(chatWc);
+          if (chatWc && !chatWc.isDestroyed()) {
+            cosmetics.applyRuleScript('user-badges', chatWc).catch(() => {});
+          }
         }
       },
     });
@@ -259,7 +261,9 @@ if (!gotLock) {
       rebuildMenus();
       session.applySpellChecker();
       fullscreenNav.syncLabels();
-      if (cosmetics.isEnabled('feed-publish-date')) cosmetics.scheduleScripts(0);
+      if (cosmetics.isEnabled('feed-publish-date')) {
+        cosmetics.applyRuleScript('feed-publish-date').catch(() => {});
+      }
       const chatEnhancements = require('./chat-enhancements');
       chatEnhancements.apply(ctx.view?.webContents);
       chatEnhancements.apply(ctx.chatView?.webContents);

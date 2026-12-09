@@ -115,6 +115,9 @@ const PAGE_SCRIPT = `(() => {
   let timer = null;
   let lastSkip = 0;
   let skipped = 0;
+  let lastCleanItem = null;
+  let lastCleanSig = '';
+  let lastCleanAt = 0;
   const attempts = new WeakMap();
 
   const isVisible = (el) => {
@@ -185,6 +188,14 @@ const PAGE_SCRIPT = `(() => {
 
   function fromText() {
     const root = activeItemRoot();
+    const vid = root && root.querySelector ? root.querySelector('video') : null;
+    const sig = String(location.href || '') + '|' + String(vid?.currentSrc || vid?.getAttribute?.('src') || '');
+    const now = Date.now();
+    // Не гоняем тяжёлый XPath normalize-space(.) каждые 1,2 с по тому же ролику,
+    // который уже проверен и не оказался рекламой.
+    if (root && root === lastCleanItem && sig === lastCleanSig && now - lastCleanAt < 6000) {
+      return null;
+    }
     let snapshot;
     try {
       snapshot = document.evaluate(
@@ -205,7 +216,14 @@ const PAGE_SCRIPT = `(() => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 260 || rect.height > 64) continue;
       if (!feedItem(el)) continue;
+      lastCleanItem = null;
+      lastCleanSig = '';
       return el;
+    }
+    if (root && root !== document) {
+      lastCleanItem = root;
+      lastCleanSig = sig;
+      lastCleanAt = now;
     }
     return null;
   }

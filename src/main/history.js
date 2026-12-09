@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { app } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
-const { readState, writeState } = require('./store');
+const { readState, writeState, writeStateDeferred } = require('./store');
 const { isTikTokUrl, authorFromUrl } = require('./shared');
 
 /**
@@ -14,7 +14,7 @@ const { isTikTokUrl, authorFromUrl } = require('./shared');
  */
 
 const MAX_ITEMS = 300;
-const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 1500;
+const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 2500;
 
 let items = [];
 let dirty = false;
@@ -58,13 +58,12 @@ function flush() {
 }
 
 function scheduleFlush() {
-  dirty = true;
-  if (flushTimer) return;
-  flushTimer = setTimeout(() => {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
     flushTimer = null;
-    flush();
-  }, FLUSH_DEBOUNCE_MS);
-  if (typeof flushTimer.unref === 'function') flushTimer.unref();
+  }
+  dirty = false;
+  writeStateDeferred({ watchHistory: items }, FLUSH_DEBOUNCE_MS);
 }
 
 function sync() {
@@ -73,15 +72,15 @@ function sync() {
   ctx.history = items.map((entry) => ({ ...entry }));
 }
 
-function save({ immediate = false } = {}) {
+function save({ immediate = false, push = true } = {}) {
   dirty = true;
   if (immediate) flush();
   else scheduleFlush();
   ctx.history = items.map((entry) => ({ ...entry }));
-  pushState();
+  if (push) pushState();
 }
 
-function noteVideo(rawUrl, rawTitle) {
+function noteVideo(rawUrl, rawTitle, { push = true } = {}) {
   const url = typeof rawUrl === 'string' ? rawUrl : ctx.view?.webContents?.getURL() || '';
   if (!isVideoUrl(url)) return;
 
@@ -92,7 +91,7 @@ function noteVideo(rawUrl, rawTitle) {
   if (existingIndex === 0) {
     items[0].watchedAt = Date.now();
     if (title && !items[0].title) items[0].title = title;
-    save();
+    save({ push });
     return;
   }
 
@@ -113,7 +112,7 @@ function noteVideo(rawUrl, rawTitle) {
 
   items.unshift(entry);
   if (items.length > MAX_ITEMS) items.length = MAX_ITEMS;
-  save();
+  save({ push });
 }
 
 function updateTitle(rawUrl, rawTitle) {

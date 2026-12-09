@@ -2,7 +2,7 @@
 
 const { app } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
-const { readState, writeState } = require('./store');
+const { readState, writeState, writeStateDeferred } = require('./store');
 const { authorFromUrl } = require('./shared');
 
 /**
@@ -19,7 +19,7 @@ const TICK_MS = Number(process.env.OCTO_STATS_TICK_MS) || 15000;
 const WEEK_DAYS = 7;
 const TOP_AUTHORS = 5;
 
-const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 1500;
+const FLUSH_DEBOUNCE_MS = process.env.OCTO_E2E ? 150 : 2500;
 
 let days = {};
 let timer = null;
@@ -123,13 +123,14 @@ function flush() {
 }
 
 function scheduleFlush() {
-  dirty = true;
-  if (flushTimer) return;
-  flushTimer = setTimeout(() => {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
     flushTimer = null;
-    flush();
-  }, FLUSH_DEBOUNCE_MS);
-  if (typeof flushTimer.unref === 'function') flushTimer.unref();
+  }
+  dirty = false;
+  ticksSinceFlush = 0;
+  trimOldDays();
+  writeStateDeferred({ stats: { days } }, FLUSH_DEBOUNCE_MS);
 }
 
 function save({ immediate = false, push = true } = {}) {
@@ -148,7 +149,7 @@ function sync() {
 }
 
 /** Новый ролик в ленте: адрес сменился — это засчитываем один раз. */
-function noteVideo(rawUrl) {
+function noteVideo(rawUrl, { push = true } = {}) {
   const url = typeof rawUrl === 'string' ? rawUrl : ctx.view?.webContents?.getURL() || '';
   if (!/\/video\/\d+/.test(url)) return;
   const now = Date.now();
@@ -161,7 +162,7 @@ function noteVideo(rawUrl) {
   const author = authorFromUrl(url);
   if (author) day.authors[author] = (day.authors[author] || 0) + 1;
   days[key] = day;
-  save();
+  save({ push });
 }
 
 function tick() {

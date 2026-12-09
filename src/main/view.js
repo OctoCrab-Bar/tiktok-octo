@@ -24,7 +24,7 @@ const {
   applyWelcomeAudio,
 } = require('./app-context');
 const { prepareSession } = require('./session');
-const { readState, writeState } = require('./store');
+const { readState, writeStateDeferred } = require('./store');
 const { openExternal } = require('./links');
 const { attachContextMenu } = require('./menu');
 const { handleShortcut } = require('./shortcuts');
@@ -344,6 +344,8 @@ function startUrl() {
   return isTikTokUrl(saved.lastUrl) && !isTikTokAuthUrl(saved.lastUrl) ? saved.lastUrl : HOME_URL;
 }
 
+let currentRetryHandler = null;
+
 function createView(urlOverride) {
   if (!ctx.win) return;
 
@@ -548,25 +550,53 @@ function createView(urlOverride) {
   }
 
   // Предыдущий адрес нужен, чтобы отличить переход на сообщения из ленты от
-  // внутреннего перехода уже открытой страницы сообщений.
+  // внутреннего перехода уже открытой страницы сообщений, а также свайп ролика
+  // в ленте от смены раздела сайта.
   let lastUrl = wc.getURL();
+  let lastAttemptedUrl = '';
+  let lastSpaFeedSwipe = false;
 
-  let lastUrlTimer = null;
+  const isFeedVideoRoute = (rawUrl) => {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    try {
+      const p = new URL(rawUrl).pathname;
+      if (p === '/' || /^\/(?:foryou|following|friends)(?:\/|$)/i.test(p)) return true;
+      return /^\/@[^/]+\/(?:video|photo)\/\d+/i.test(p);
+    } catch {
+      return false;
+    }
+  };
+
   const rememberUrl = (url) => {
     if (!isTikTokUrl(url)) return;
-    clearTimeout(lastUrlTimer);
-    // SPA меняет URL на каждом видео — не пишем на диск на каждый скролл.
-    lastUrlTimer = setTimeout(() => writeState({ lastUrl: url }), 1500);
+    // SPA меняет URL на каждом видео — складываем с stats/history в одну отложенную запись.
+    writeStateDeferred({ lastUrl: url }, process.env.OCTO_E2E ? 150 : 2500);
   };
 
   wc.on('did-navigate', (_event, navUrl, httpResponseCode, httpStatusText) => {
     const previousUrl = lastUrl;
     lastUrl = wc.getURL();
     navCommittedAt = Date.now();
-    scheduleCommitWatchdogs(navToken, lastUrl || navUrl);
+    const committedUrl = lastUrl || navUrl || '';
+    // Сервер ответил реальным HTTP-кодом: сбрасываем флаг предыдущего сбоя,
+    // чтобы dom-ready сразу снял экран «Нет соединения», не дожидаясь did-finish-load.
+    if (
+      committedUrl &&
+      !/^chrome-error:/i.test(committedUrl) &&
+      httpResponseCode >= 200 &&
+      httpResponseCode < 600
+    ) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+      loadFailed = false;
+      loadFailures = 0;
+      crashCount = 0;
+    }
+    scheduleCommitWatchdogs(navToken, committedUrl);
     chat.resetSubframeWatch(wc);
     cosmetics.resetFrameState(wc);
     chatEnhancements.resetFrameState(wc);
+    require('./library').resetSeekMarkerCache(wc);
     logger.info('view', 'did-navigate', {
       url: logger.sanitizeUrl(lastUrl || navUrl),
       prev: logger.sanitizeUrl(previousUrl),
@@ -592,18 +622,25 @@ function createView(urlOverride) {
     }
   });
 
+  let lastMediaPausedAt = 0;
+  let lastMediaStartedUrl = '';
+  let lastLightRescanAt = 0;
+  let playerAppliedToken = -1;
+  let stopLoadingAppliedToken = -1;
+
   wc.on('did-navigate-in-page', () => {
     const previousUrl = lastUrl;
     const currentUrl = wc.getURL();
     lastUrl = currentUrl;
+    lastSpaFeedSwipe = isFeedVideoRoute(previousUrl) && isFeedVideoRoute(currentUrl);
     logger.info('view', 'did-navigate-in-page', { url: logger.sanitizeUrl(currentUrl) });
     // SPA сменила ролик: старый QR показывал бы чужую ссылку.
     if (qr.clear()) pushState();
     player.clearAbLoop({ silent: true });
     rememberUrl(currentUrl);
-    stats.noteVideo(currentUrl);
-    history.noteVideo(currentUrl, wc.getTitle());
-    mpris.scheduleMetadata();
+    stats.noteVideo(currentUrl, { push: false });
+    history.noteVideo(currentUrl, wc.getTitle(), { push: false });
+    mpris.scheduleMetadata(900);
     // SPA-роутер мог успеть уйти на страницу сообщений. Возвращаем ленту:
     // переписка уже открыта панелью слева.
     if (!chat.interceptNavigation(currentUrl, previousUrl)) {
@@ -622,29 +659,49 @@ function createView(urlOverride) {
 
   wc.on('media-started-playing', () => {
     if (!isCurrent()) return;
+    const wasPlaying = ctx.playing;
+    const now = Date.now();
+    const curUrl = wc.getURL();
+    // Короткий разрыв при буферизации или автоповторе того же ролика:
+    // не гоняем лишние executeJavaScript-инъекции и полные пересканы DOM.
+    const briefBlip =
+      Boolean(lastMediaStartedUrl) &&
+      curUrl === lastMediaStartedUrl &&
+      (wasPlaying || (lastMediaPausedAt > 0 && now - lastMediaPausedAt < 1500));
+    lastMediaStartedUrl = curUrl;
     ctx.playing = true;
     windowsMedia.setPlaying(true);
-    mpris.setPlaying(true);
-    mpris.scheduleMetadata(400);
-    player.apply();
-    cosmetics.schedule(150, wc, { force: true });
+    mpris.setPlaying(true, { skipPositionSync: true });
+    if (!briefBlip) {
+      mpris.scheduleMetadata(700);
+    }
+    if (playerAppliedToken !== navToken) {
+      playerAppliedToken = navToken;
+      player.apply();
+    }
+    if (!briefBlip && now - lastLightRescanAt >= 2500) {
+      lastLightRescanAt = now;
+      cosmetics.schedule(900, wc, { force: true, light: true });
+    }
     // Новое видео может быть другим по пропорциям — адаптивный PiP подстроится.
     pip.scheduleFit(600);
     require('./attention').onPlaybackChange();
     require('./app-context').syncBackgroundThrottling();
-    pushState();
-    plugins.onPlaybackChange();
+    if (!wasPlaying) pushState();
+    plugins.onPlaybackChange({ skipVideoPoll: briefBlip, deferVideoPoll: !briefBlip });
   });
 
   wc.on('media-paused', () => {
     if (!isCurrent()) return;
+    const wasPlaying = ctx.playing;
+    lastMediaPausedAt = Date.now();
     ctx.playing = false;
     windowsMedia.setPlaying(false);
     mpris.setPlaying(false);
     require('./attention').onPlaybackChange();
     require('./app-context').syncBackgroundThrottling();
-    pushState();
-    plugins.onPlaybackChange();
+    if (wasPlaying) pushState();
+    plugins.onPlaybackChange({ skipVideoPoll: true });
   });
 
   wc.on('page-title-updated', (_event, title) => {
@@ -766,6 +823,11 @@ function createView(urlOverride) {
     if (details && details.isMainFrame && !details.isSameDocument) {
       logger.info('view', 'did-start-navigation', { url: logger.sanitizeUrl(details.url) });
       if (!/^chrome-error:/i.test(details.url || '')) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+        if (details.url && details.url !== 'about:blank') {
+          lastAttemptedUrl = details.url;
+        }
         navToken += 1;
         navStartedAt = Date.now();
         navCommittedAt = 0;
@@ -821,12 +883,30 @@ function createView(urlOverride) {
 
     clearTimeout(retryTimer);
     retryTimer = setTimeout(() => {
+      retryTimer = null;
       if (isCurrent() && !wc.isDestroyed()) {
         logger.info('view', 'retrying reload after failure');
-        wc.reload();
+        reloadOrRecover();
       }
     }, delay);
   });
+
+  const reloadOrRecover = () => {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    if (!isCurrent() || wc.isDestroyed()) return false;
+    const cur = wc.getURL();
+    if (!cur || cur === 'about:blank' || /^chrome-error:/i.test(cur)) {
+      wc.loadURL(lastAttemptedUrl || startUrl()).catch(() => {});
+    } else {
+      wc.reload();
+    }
+    return true;
+  };
+  currentRetryHandler = () => {
+    loadFailures = 0;
+    return reloadOrRecover();
+  };
 
   wc.on('render-process-gone', (_event, details) => {
     logger.error('view', 'render-process-gone', {
@@ -995,6 +1075,7 @@ function createView(urlOverride) {
         .catch(() => {});
     }
     autoTheme.sync(wc).catch(() => {});
+    playerAppliedToken = readyToken;
     player.apply();
     focus.reapply();
     media.apply();
@@ -1024,7 +1105,7 @@ function createView(urlOverride) {
         if (/^chrome-error:/i.test(wc.getURL() || '')) return;
         setViewLoading(false);
         setOffline(false);
-        cosmetics.schedule(350, wc, { force: true });
+        cosmetics.schedule(450, wc, { force: true, light: true });
       });
     }
   });
@@ -1072,46 +1153,71 @@ function createView(urlOverride) {
       player.apply();
     }
   });
-  wc.on('did-frame-navigate', () => {
+  wc.on('did-frame-navigate', (_event, _url, _httpCode, _statusText, isMainFrame) => {
+    if (isMainFrame) return;
     cosmetics.injectFrameStyles().catch(() => {});
-    chatEnhancements.apply(wc);
-    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+    const isChatUrl = chat.isChatPanelUrl(wc.getURL());
+    if (isChatUrl || chatEnhancements.hasChatSubframe(wc)) {
+      chatEnhancements.apply(wc);
+      chatEnhancements.scheduleApply(wc, 1500);
+    }
+    if (isChatUrl || process.env.OCTO_E2E === '1') {
       require('./replies')
         .apply(wc)
         .catch(() => {});
     }
-    chatEnhancements.scheduleApply(wc, 1500);
   });
   wc.on('devtools-closed', () => autoTheme.sync(wc).catch(() => {}));
   wc.on('did-navigate-in-page', () => {
-    cosmetics.schedule(500);
-    chatEnhancements.apply(wc);
-    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+    const currentUrl = wc.getURL();
+    if (lastSpaFeedSwipe) {
+      // Перелистывание роликов внутри ленты: не запускаем полный перескан
+      // промо/сайдбара/фреймов и не переинжектим плеер на каждый свайп.
+      cosmetics.schedule(900, wc, { light: true });
+    } else {
+      cosmetics.schedule(500);
+    }
+    const isChatUrl = chat.isChatPanelUrl(currentUrl);
+    if (isChatUrl || chatEnhancements.hasChatSubframe(wc)) {
+      chatEnhancements.apply(wc);
+      chatEnhancements.scheduleApply(wc, 1500);
+    }
+    if (isChatUrl || (process.env.OCTO_E2E === '1' && !lastSpaFeedSwipe)) {
       require('./replies')
         .apply(wc)
         .catch(() => {});
     }
-    chatEnhancements.scheduleApply(wc, 1500);
-    player.apply();
-    require('./library').syncSeekMarkers(wc);
-    plugins.onPageNavigate(
-      { url: wc.getURL(), title: wc.getTitle(), tabId: 'feed', spa: true },
-      wc,
-    );
+    if (playerAppliedToken !== navToken) {
+      playerAppliedToken = navToken;
+      player.apply();
+    }
+    require('./library').syncSeekMarkers(wc, { spa: true });
+    plugins.onPageNavigate({ url: currentUrl, title: wc.getTitle(), tabId: 'feed', spa: true }, wc);
     syncOwnProfile(wc, ses, partition, isCurrent, 0, { skipIfKnown: true }).catch(() => {});
   });
   wc.on('did-stop-loading', () => {
     if (!isCurrent()) return;
     clearLoadTimers();
     setViewLoading(false);
+    if (!loadFailed && ctx.offline && !/^chrome-error:/i.test(wc.getURL() || '')) {
+      setOffline(false);
+    }
+    // Chromium шлёт did-stop-loading ещё и после SPA history.pushState на каждом
+    // свайпе видео. Полный перескан нужен только один раз на реальную загрузку документа.
+    if (stopLoadingAppliedToken === navToken) return;
+    stopLoadingAppliedToken = navToken;
     cosmetics.schedule(600);
-    chatEnhancements.apply(wc);
-    if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
+    const currentUrl = wc.getURL();
+    const isChatUrl = chat.isChatPanelUrl(currentUrl);
+    if (isChatUrl || chatEnhancements.hasChatSubframe(wc)) {
+      chatEnhancements.apply(wc);
+      chatEnhancements.scheduleApply(wc, 1500);
+    }
+    if (isChatUrl || process.env.OCTO_E2E === '1') {
       require('./replies')
         .apply(wc)
         .catch(() => {});
     }
-    chatEnhancements.scheduleApply(wc, 1500);
   });
 
   // --- Поиск по странице ---------------------------------------------------
@@ -1162,6 +1268,7 @@ function createView(urlOverride) {
     )
     .finally(() => {
       const target = initialTarget || deepLinks.takePending() || startUrl();
+      lastAttemptedUrl = target;
       logger.info('view', 'initial loadURL', {
         url: logger.sanitizeUrl(target),
         prepareMs: Date.now() - viewCreatedAt,
@@ -1169,6 +1276,16 @@ function createView(urlOverride) {
       if (!wc.isDestroyed() && isCurrent()) wc.loadURL(target);
       deepLinks.setReady();
     });
+}
+
+function retryLoad() {
+  if (typeof currentRetryHandler === 'function') {
+    return currentRetryHandler();
+  }
+  const wc = ctx.view?.webContents;
+  if (!wc || wc.isDestroyed()) return false;
+  wc.reload();
+  return true;
 }
 
 function recreateView() {
@@ -1203,4 +1320,4 @@ function recreateView() {
 
 profiles.setSwitcher(() => recreateView());
 
-module.exports = { createView, recreateView, authWindowOptions, attachOAuthChrome };
+module.exports = { createView, recreateView, retryLoad, authWindowOptions, attachOAuthChrome };

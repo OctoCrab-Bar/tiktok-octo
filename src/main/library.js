@@ -188,8 +188,14 @@ function buildSeekMarkers(list = items) {
   return markers.slice(0, 260);
 }
 
+const syncedSeekMarkersByWc = new WeakMap();
+
+function resetSeekMarkerCache(wc) {
+  if (wc) syncedSeekMarkersByWc.delete(wc);
+}
+
 /** Передать список закладок с таймкодами во вкладки и основной view для меток на seekbar. */
-function syncSeekMarkers(targetWc = null) {
+function syncSeekMarkers(targetWc = null, { spa = false } = {}) {
   const targets = [];
   const pushTarget = (wc) => {
     if (!wc || typeof wc.isDestroyed !== 'function' || wc.isDestroyed()) return;
@@ -212,16 +218,30 @@ function syncSeekMarkers(targetWc = null) {
   }
 
   if (!targets.length) return;
-  const payload = JSON.stringify(buildSeekMarkers());
-  const script = `(() => {
+  const markers = buildSeekMarkers();
+  const payload = JSON.stringify(markers);
+  const empty = markers.length === 0;
+  let script = '';
+  for (const wc of targets) {
+    const url = typeof wc.getURL === 'function' ? wc.getURL() : '';
+    if (url && !/^https?:/i.test(url)) continue;
+    const prev = syncedSeekMarkersByWc.get(wc);
+    // Если закладок с таймкодами нет и в странице их тоже не было (или уже очищены),
+    // не гоняем executeJavaScript и перерисовку seekbar на каждый свайп.
+    if (empty && (!prev || prev === '[]')) {
+      syncedSeekMarkersByWc.set(wc, '[]');
+      continue;
+    }
+    if (!spa && prev === payload && empty) continue;
+    if (!script) {
+      script = `(() => {
     window.__octoSeekBookmarks = ${payload};
     if (window.__octoMd3 && typeof window.__octoMd3.refreshSeekMarkers === 'function') {
       window.__octoMd3.refreshSeekMarkers();
     }
   })();`;
-  for (const wc of targets) {
-    const url = typeof wc.getURL === 'function' ? wc.getURL() : '';
-    if (url && !/^https?:/i.test(url)) continue;
+    }
+    syncedSeekMarkersByWc.set(wc, payload);
     wc.executeJavaScript(script, true).catch(() => {});
   }
 }
@@ -669,4 +689,5 @@ module.exports = {
   normalizePageKey,
   buildSeekMarkers,
   syncSeekMarkers,
+  resetSeekMarkerCache,
 };

@@ -239,19 +239,20 @@ function isAuthorizedSender(sender) {
   );
 }
 
+function getBridgeTokenForSender(sender) {
+  if (!isAuthorizedSender(sender)) return { token: '', e2e: false };
+  return {
+    token: bridgeToken,
+    e2e: process.env.OCTO_E2E === '1',
+  };
+}
+
 function installIpc() {
   if (ipcInstalled) return;
   ipcInstalled = true;
 
   ipcMain.on('octo:chat-bridge-token', (event) => {
-    if (!isAuthorizedSender(event.sender)) {
-      event.returnValue = { token: '', e2e: false };
-      return;
-    }
-    event.returnValue = {
-      token: bridgeToken,
-      e2e: process.env.OCTO_E2E === '1',
-    };
+    event.returnValue = getBridgeTokenForSender(event.sender);
   });
 
   ipcMain.on('octo:streak-update', (event, payload) => {
@@ -500,6 +501,7 @@ async function diagnose() {
 module.exports = {
   init,
   getBridgeToken,
+  getBridgeTokenForSender,
   getSnapshot,
   diagnose,
   mergePayload,

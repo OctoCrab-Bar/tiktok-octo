@@ -468,7 +468,10 @@ const SHADOW_STYLE_ID = 'octo-shadow-css';
 function googleFontFaceCss() {
   try {
     const css = fs.readFileSync(FONT_CSS_FILE, 'utf8');
-    return css.replace(/url\('assets\/fonts\/([^']+)'\)/g, (_match, name) => {
+    // На сайте применяется только Inter (FONT_STACK); Onest используется только в оболочке.
+    const interBlocks = css.match(/@font-face\s*\{[^}]*font-family\s*:\s*'Inter'[^}]*\}/g);
+    const source = interBlocks && interBlocks.length ? interBlocks.join('\n') : css;
+    return source.replace(/url\('assets\/fonts\/([^']+)'\)/g, (_match, name) => {
       const file = path.join(FONT_DIR, name);
       return `url('data:font/woff2;base64,${fs.readFileSync(file).toString('base64')}')`;
     });
@@ -1409,7 +1412,9 @@ const NATIVE_NAV_HIDE_JS = `(() => {
 
   if (!window.__octoNativeNavHide) {
     const IGNORE_MUTATION_SCOPE =
-      '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [data-octo-md3-surface="player-seekbar"], [data-octo-md3-surface="player-controls"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [class*="DivBasicPlayerWrapper"]';
+      '[class*="SeekBar"], [class*="ProgressBar"], [role="slider"], [data-octo-md3-surface="player-seekbar"], [data-octo-md3-surface="player-controls"], [class*="DivVideoControlBottom"], [class*="DivPlayerControls"], [class*="DivBottomControls"], [class*="DivMediaControl"], [class*="DivControlBottom"], [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [class*="xgplayer"], [class*="DivBrowserModeContainer"], [class*="DivVideoDetailContainer"], [class*="Loading" i], [class*="Spinner" i], [data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [class*="DivItemContainerV2"], [class*="DivCommentList"]';
+    const FEED_ADDED_IGNORE =
+      'article[data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [class*="DivItemContainerV2"], [class*="DivCommentItemContainer"]';
     const LAYOUT_ATTR_TARGET =
       '[' +
       MARK +
@@ -1459,7 +1464,14 @@ const NATIVE_NAV_HIDE_JS = `(() => {
               if (
                 node.nodeType === 1 &&
                 !isOctoEl(node) &&
-                !SKIP_ADDED_TAGS.has(node.tagName)
+                !SKIP_ADDED_TAGS.has(node.tagName) &&
+                !node.matches?.(FEED_ADDED_IGNORE) &&
+                !(
+                  node.querySelector &&
+                  node.querySelector(FEED_ADDED_IGNORE) &&
+                  !node.matches?.('nav, aside, [class*="SideNav"], [class*="Sidebar"]') &&
+                  !node.querySelector('nav, aside, [class*="SideNav"], [class*="Sidebar"]')
+                )
               ) {
                 schedule();
                 return;
@@ -2390,16 +2402,18 @@ async function runScripts(wc = ctx.view?.webContents) {
 }
 
 const SCRIPT_GLOBALS = [
-  { id: 'octo-brand', global: '__octoBrand', method: 'scan' },
-  { id: 'md3-design', global: '__octoMd3', method: 'apply' },
-  { id: 'rainbow-theme', global: '__octoRainbow', method: 'sync' },
-  { id: 'hide-app-promo', global: '__octoPromo', method: 'scan' },
-  { id: 'comments-panel', global: '__octoCommentsPanel', method: '' },
-  { id: 'user-badges', global: '__octoBadges', method: 'scan' },
-  { id: 'feed-publish-date', global: '__octoVideoDate', method: 'scan' },
+  { id: 'octo-brand', global: '__octoBrand', method: 'scan', light: false },
+  { id: 'md3-design', global: '__octoMd3', method: 'refresh', light: true },
+  { id: 'rainbow-theme', global: '__octoRainbow', method: 'sync', light: false },
+  { id: 'hide-app-promo', global: '__octoPromo', method: 'scan', light: false },
+  { id: 'comments-panel', global: '__octoCommentsPanel', method: '', light: false },
+  // user-badges и feed-publish-date сами слушают DOM/медиа в странице —
+  // не гоняем их полные сканы через IPC на каждый media-started-playing.
+  { id: 'user-badges', global: '__octoBadges', method: 'scan', light: false },
+  { id: 'feed-publish-date', global: '__octoVideoDate', method: 'scan', light: false },
 ];
 
-async function rescanScripts(wc = ctx.view?.webContents) {
+async function rescanScripts(wc = ctx.view?.webContents, { light = false } = {}) {
   if (!wc || wc.isDestroyed()) return;
   if (scriptRunning.has(wc)) {
     scriptPending.add(wc);
@@ -2407,7 +2421,7 @@ async function rescanScripts(wc = ctx.view?.webContents) {
   }
 
   const required = ['__octoNativeNavHide', '__octoEmoji'];
-  const calls = ['window.__octoNativeNavHide.scan?.()'];
+  const calls = light ? [] : ['window.__octoNativeNavHide.scan?.()'];
   const forbidden = [];
 
   for (const entry of SCRIPT_GLOBALS) {
@@ -2415,7 +2429,9 @@ async function rescanScripts(wc = ctx.view?.webContents) {
       entry.id === 'rainbow-theme' ? isEnabled(entry.id) && !lowSpec : isEnabled(entry.id);
     if (active) {
       required.push(entry.global);
-      if (entry.method) calls.push(`window.${entry.global}.${entry.method}?.()`);
+      if (entry.method && (!light || entry.light)) {
+        calls.push(`window.${entry.global}.${entry.method}?.()`);
+      }
     } else {
       forbidden.push(entry.global);
     }
@@ -2444,6 +2460,17 @@ async function rescanScripts(wc = ctx.view?.webContents) {
     logger.debug('cosmetics', 'rescan miss -> full runScripts');
     await runScripts(wc);
   }
+}
+
+/** Точечный перезапуск скрипта одного правила (без повторного прогона всего MD3). */
+async function applyRuleScript(ruleId, wc = ctx.view?.webContents) {
+  if (!wc || wc.isDestroyed()) return;
+  const rule = RULES.find((candidate) => candidate.id === ruleId);
+  if (!rule) return;
+  const active = ruleId === 'rainbow-theme' ? isEnabled(ruleId) && !lowSpec : isEnabled(ruleId);
+  const code = active ? resolveValue(rule.js) : resolveValue(rule.cleanupJs);
+  if (!code) return;
+  await evalInPage(wc, [code]);
 }
 
 function scheduleScripts(delay = 500) {
@@ -2501,7 +2528,7 @@ function setLowSpec(value) {
 }
 
 /** SPA-переходы и поздние баннеры: пересканировать DOM без перевставки CSS ленты. */
-function schedule(delay = 300, wc = ctx.view?.webContents, { force = false } = {}) {
+function schedule(delay = 300, wc = ctx.view?.webContents, { force = false, light = false } = {}) {
   if (!wc || wc.isDestroyed()) return;
   const previous = scheduleTimers.get(wc);
   if (previous) {
@@ -2512,8 +2539,8 @@ function schedule(delay = 300, wc = ctx.view?.webContents, { force = false } = {
     activeScheduleTimers.delete(id);
     if (scheduleTimers.get(wc) === id) scheduleTimers.delete(wc);
     if (wc.isDestroyed()) return;
-    if (force || (!eco && !lowSpec)) rescanScripts(wc).catch(() => {});
-    injectFrameStyles(wc).catch(() => {});
+    if (force || (!eco && !lowSpec)) rescanScripts(wc, { light }).catch(() => {});
+    if (!light) injectFrameStyles(wc).catch(() => {});
   }, delay);
   scheduleTimers.set(wc, id);
   activeScheduleTimers.add(id);
@@ -2608,16 +2635,16 @@ function applyThemeRainbow(patch) {
   invalidateCache();
   syncThemeContext();
   if (isEnabled('rainbow-theme')) {
-    runScripts();
+    applyRuleScript('rainbow-theme').catch(() => {});
     injectFrameStyles().catch(() => {});
     const chatWc = ctx.chatView?.webContents;
     if (chatWc && !chatWc.isDestroyed()) {
-      runScripts(chatWc);
+      applyRuleScript('rainbow-theme', chatWc).catch(() => {});
       injectFrameStyles(chatWc).catch(() => {});
     }
     for (const tabWc of tabWebContents()) {
       if (!tabWc || tabWc.isDestroyed()) continue;
-      runScripts(tabWc);
+      applyRuleScript('rainbow-theme', tabWc).catch(() => {});
       injectFrameStyles(tabWc).catch(() => {});
     }
   }
@@ -2747,6 +2774,7 @@ try {
 module.exports = {
   RULES,
   apply,
+  applyRuleScript,
   schedule,
   scheduleScripts,
   injectFrameStyles,

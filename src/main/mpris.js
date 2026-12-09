@@ -16,7 +16,7 @@ let player = null;
 let metadataTimer = null;
 let metadataPending = false;
 let positionSyncPending = false;
-let lastMeta = { title: '', artist: '', art: '', duration: 0 };
+let lastMeta = { title: '', artist: '', art: '', duration: 0, url: '' };
 let basePosition = 0;
 let baseTimestamp = 0;
 let playbackRate = 1;
@@ -98,12 +98,12 @@ function runInPage(script, userGesture = false) {
   });
 }
 
-function setPlaying(playing) {
+function setPlaying(playing, { skipPositionSync = false } = {}) {
   if (!player) return;
   basePosition = currentExtrapolatedPosition();
   baseTimestamp = Date.now();
   player.playbackStatus = playing ? 'Playing' : 'Paused';
-  if (playing) syncPositionOnce();
+  if (playing && !skipPositionSync) syncPositionOnce();
 }
 
 /** Заголовок страницы доступен без executeJavaScript — обновляемся им. */
@@ -161,7 +161,13 @@ function publishMetadata(title, artist, url, art = '', duration = 0) {
   ) {
     return;
   }
-  lastMeta = { title: safeTitle, artist: safeArtist, art: safeArt, duration: safeDuration };
+  lastMeta = {
+    title: safeTitle,
+    artist: safeArtist,
+    art: safeArt,
+    duration: safeDuration,
+    url: url || '',
+  };
 
   try {
     player.metadata = {
@@ -244,9 +250,13 @@ async function refreshMetadata() {
   metadataPending = true;
   try {
     // Сначала публикуем хотя бы заголовок страницы — «сейчас играет» должно
-    // существовать даже если DOM ещё не отдал описание видео.
+    // существовать даже если DOM ещё не отдал описание видео. Если для текущего
+    // адреса метаданные уже были опубликованы, не перезатираем их заглушкой.
+    const curUrl = wc.getURL();
     const fallback = wc.getTitle() || 'TikTok';
-    publishMetadata(fallback, 'TikTok', wc.getURL());
+    if (!lastMeta.title || lastMeta.title === 'TikTok' || lastMeta.url !== curUrl) {
+      publishMetadata(fallback, 'TikTok', curUrl);
+    }
 
     const info = await wc.executeJavaScript(`(() => {
       const video = (${ACTIVE_VIDEO_FN_SRC})(document.querySelectorAll('video'), true);
@@ -258,14 +268,14 @@ async function refreshMetadata() {
       const pick = (selectors) => {
         for (const selector of selectors) {
           const el = scope.querySelector(selector);
-          const text = el && (el.innerText || '').trim();
+          const text = el && (el.textContent || '').trim();
           if (text) return text;
         }
         return '';
       };
 
       const authorLink = [...scope.querySelectorAll('a[href^="/@"]')].find(
-        (el) => (el.innerText || '').trim().length > 0,
+        (el) => (el.textContent || '').trim().length > 0,
       );
 
       return {
@@ -282,7 +292,7 @@ async function refreshMetadata() {
         ]),
         artist:
           pick(['[data-e2e="browse-username"]', '[data-e2e="cinema-creator-identity"]']) ||
-          (authorLink ? authorLink.innerText : ''),
+          (authorLink ? authorLink.textContent : ''),
       };
     })()`);
 

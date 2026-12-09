@@ -398,11 +398,16 @@ function buildLinkScript({ allowAuto }) {
 })()`;
 }
 
+const injectedLinkWcs = new WeakSet();
+
 function injectLinks(wc, { allowAuto }) {
   if (!wc || wc.isDestroyed()) return;
   const currentUrl = wc.getURL();
   if (currentUrl && !isTikTokUrl(currentUrl) && currentUrl !== 'about:blank') return;
-  evalInPage(wc, [buildLinkScript({ allowAuto })], { userGesture: false }).catch(() => {});
+  injectedLinkWcs.add(wc);
+  evalInPage(wc, [buildLinkScript({ allowAuto })], { userGesture: false }).catch(() => {
+    injectedLinkWcs.delete(wc);
+  });
 }
 
 function attachLinkInterceptor(wc, { allowAuto }) {
@@ -424,9 +429,16 @@ function attachLinkInterceptor(wc, { allowAuto }) {
   });
 
   const apply = () => injectLinks(wc, { allowAuto });
+  wc.on('did-navigate', () => injectedLinkWcs.delete(wc));
   wc.on('dom-ready', apply);
-  wc.on('did-navigate-in-page', apply);
-  wc.once('destroyed', () => feedControllers.delete(wc));
+  wc.on('did-navigate-in-page', () => {
+    // document-слушатель переживает SPA-переходы — не перекомпилируем скрипт на каждый свайп.
+    if (!injectedLinkWcs.has(wc)) apply();
+  });
+  wc.once('destroyed', () => {
+    injectedLinkWcs.delete(wc);
+    feedControllers.delete(wc);
+  });
 }
 
 function attachFeed(wc) {
@@ -795,30 +807,61 @@ function open(rawUrl, options = {}) {
   });
 
   let pendingSeek = Number(options.seekTo) > 0 ? Number(options.seekTo) : 0;
+  let lastTabUrl = '';
+  let tabPlayerApplied = false;
+  let tabStopLoadingApplied = false;
+  const isTabFeedRoute = (rawUrl) => {
+    if (!rawUrl || typeof rawUrl !== 'string') return false;
+    try {
+      const p = new URL(rawUrl).pathname;
+      if (p === '/' || /^\/(?:foryou|following|friends)(?:\/|$)/i.test(p)) return true;
+      return /^\/@[^/]+\/(?:video|photo)\/\d+/i.test(p);
+    } catch {
+      return false;
+    }
+  };
 
   wc.on('did-start-loading', syncMeta);
   wc.on('did-stop-loading', () => {
     syncMeta();
+    if (tabStopLoadingApplied) return;
+    tabStopLoadingApplied = true;
     cosmetics.schedule(600, wc);
-    chatEnhancements.apply(wc);
+    if (chatEnhancements.isChatPageUrl(wc.getURL()) || chatEnhancements.hasChatSubframe(wc)) {
+      chatEnhancements.apply(wc);
+    }
   });
   wc.on('did-navigate', () => {
+    lastTabUrl = wc.getURL();
+    tabPlayerApplied = false;
+    tabStopLoadingApplied = false;
     cosmetics.resetFrameState(wc);
     chatEnhancements.resetFrameState(wc);
+    require('./library').resetSeekMarkerCache(wc);
     if (activeId === entry.id) find.resetOnNavigate();
-    history.noteVideo(wc.getURL(), wc.getTitle());
+    history.noteVideo(lastTabUrl, wc.getTitle());
     syncMeta();
   });
   wc.on('did-navigate-in-page', () => {
-    history.noteVideo(wc.getURL(), wc.getTitle());
-    cosmetics.schedule(500, wc);
-    chatEnhancements.apply(wc);
-    player.applyToContents(wc);
-    require('./library').syncSeekMarkers(wc);
+    const prevTabUrl = lastTabUrl;
+    const curTabUrl = wc.getURL();
+    lastTabUrl = curTabUrl;
+    const feedSwipe = isTabFeedRoute(prevTabUrl) && isTabFeedRoute(curTabUrl);
+    history.noteVideo(curTabUrl, wc.getTitle());
+    if (feedSwipe) cosmetics.schedule(900, wc, { light: true });
+    else cosmetics.schedule(500, wc);
+    if (chatEnhancements.isChatPageUrl(curTabUrl) || chatEnhancements.hasChatSubframe(wc)) {
+      chatEnhancements.apply(wc);
+    }
+    if (!tabPlayerApplied) {
+      tabPlayerApplied = true;
+      player.applyToContents(wc);
+    }
+    require('./library').syncSeekMarkers(wc, { spa: true });
     syncMeta();
     try {
       require('./plugins').onPageNavigate(
-        { url: wc.getURL(), title: wc.getTitle(), tabId: entry.id, spa: true },
+        { url: curTabUrl, title: wc.getTitle(), tabId: entry.id, spa: true },
         wc,
       );
     } catch {
@@ -831,6 +874,8 @@ function open(rawUrl, options = {}) {
   });
 
   wc.on('dom-ready', () => {
+    lastTabUrl = wc.getURL();
+    tabPlayerApplied = true;
     cosmetics.apply(wc);
     chatEnhancements.apply(wc);
     autoTheme.sync(wc).catch(() => {});

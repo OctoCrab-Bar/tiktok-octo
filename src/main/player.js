@@ -773,7 +773,8 @@ function pageScript(config) {
         rules.push('  text-shadow: 0 1px 2px #000, 0 0 4px #000 !important;');
       }
       rules.push('}');
-      node.textContent = rules.join('\\n');
+      const css = rules.join('\\n');
+      if (node.textContent !== css) node.textContent = css;
     };
 
     const extractVideoTimestamp = (${videoDate.EXTRACT_TIMESTAMP_FN_SRC});
@@ -948,6 +949,8 @@ function pageScript(config) {
       }
     };
 
+    const reapplyTimers = new WeakMap();
+
     const handle = (event) => {
       if (handledEvents.has(event)) return;
       handledEvents.add(event);
@@ -968,11 +971,21 @@ function pageScript(config) {
 
       apply(media);
       if (isVideo(media)) {
-        ensureCaptions();
-        captionStyles();
+        if (current.captionEnabled) {
+          ensureCaptions();
+          captionStyles();
+        } else if (document.getElementById('octo-caption-style')) {
+          captionStyles();
+        }
       }
       // Сайт иногда выставляет свою скорость и громкость уже после play.
-      setTimeout(() => apply(media), 600);
+      const prevTimer = reapplyTimers.get(media);
+      if (prevTimer) clearTimeout(prevTimer);
+      const timer = setTimeout(() => {
+        if (reapplyTimers.get(media) === timer) reapplyTimers.delete(media);
+        if (media.isConnected) apply(media);
+      }, 600);
+      reapplyTimers.set(media, timer);
     };
 
     const reapplyMedia = (event) => {
