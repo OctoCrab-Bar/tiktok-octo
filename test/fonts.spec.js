@@ -101,9 +101,8 @@ test('шрифт сайта применяется ко всем элемент�
       .poll(() =>
         site.evaluate(() => {
           const doc = document.getElementById('octo-font-frame')?.contentDocument;
-          return doc
-            ? getComputedStyle(doc.getElementById('octo-font-inner')).fontFamily
-            : 'нет фрейма';
+          const inner = doc?.getElementById('octo-font-inner');
+          return inner ? getComputedStyle(inner).fontFamily : 'нет фрейма';
         }),
       )
       .toContain('Inter');

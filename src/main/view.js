@@ -946,9 +946,15 @@ function createView(urlOverride) {
       chat.scheduleDomDiagnostic(wc, 'view');
     }
     syncOwnProfile(wc, ses, partition, isCurrent).catch(() => {});
-    // did-finish-load приходит и после сетевой ошибки, когда документ пустой.
-    // В этом случае оставляем свой экран и не сбрасываем счётчик повторов.
-    if (loadFailed) {
+    // did-finish-load приходит и после сетевой ошибки (в т.ч. для chrome-error://).
+    // В этом случае оставляем свой экран «Нет соединения» и не сбрасываем счётчик повторов.
+    if (loadFailed || /^chrome-error:/i.test(loadedUrl || '')) {
+      if (/^chrome-error:/i.test(loadedUrl || '')) {
+        loadFailed = true;
+        setViewLoading(false);
+        setOffline(true);
+        return;
+      }
       wc.executeJavaScript(
         '!document.body || (document.body.childElementCount === 0 && !document.body.innerText.trim())',
         true,
