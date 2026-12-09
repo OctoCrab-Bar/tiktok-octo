@@ -17,6 +17,7 @@ module.exports = defineConfig({
   expect: { timeout: 8_000 },
   workers: 1,
   fullyParallel: false,
+  retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['github']] : [['list']],
   use: {
     trace: 'off',

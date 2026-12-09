@@ -323,6 +323,17 @@ test('библиотека: теги закладок, оффлайн-плеер
     const firstCard = page1.locator('#libraryList .library-item').first();
     await firstCard.locator('[data-library-note]').fill('Секретный LUT');
     await firstCard.locator('[data-library-note]').press('Tab');
+    // Дожидаемся перерисовки списка после сохранения заметки, чтобы не потерять ввод тегов.
+    await expect
+      .poll(() =>
+        app1.evaluate(
+          ({ app }) =>
+            process.mainModule.require(`${app.getAppPath()}/src/main/app-context.js`).ctx.library
+              ?.items?.[0]?.note || '',
+        ),
+      )
+      .toBe('Секретный LUT');
+    await expect(firstCard.locator('[data-library-note]')).toHaveValue('Секретный LUT');
     await firstCard.locator('[data-library-tags]').fill('Монтаж, Референсы');
     await firstCard.locator('[data-library-tags]').press('Tab');
 

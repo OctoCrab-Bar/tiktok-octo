@@ -95,7 +95,15 @@ test('коды TikTok заменяются в основном окне, бок�
     await shell.locator('#btnChat').click();
     const chat = await waitForPage(app, 'data:text/html');
     await expect(chat.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
-    await expect(chat.frameLocator('iframe').locator('#frame-reply')).toHaveText('😍');
+    await expect
+      .poll(() =>
+        chat.evaluate(
+          () =>
+            document.querySelector('iframe')?.contentDocument?.getElementById('frame-reply')
+              ?.textContent || '',
+        ),
+      )
+      .toBe('😍');
     await expect(chat.locator('#editor')).toHaveText('[loveface]');
     await chat.reload();
     await expect(chat.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
