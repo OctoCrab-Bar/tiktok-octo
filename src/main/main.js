@@ -214,7 +214,6 @@ if (!gotLock) {
     resilience.init();
     webCache.init();
     initUpdateChannelState();
-    initUpdateChannelState();
     safeModeNoticePending = resilience.isSafeMode();
     cosmetics.initThemeListener();
     app.setAppUserModelId('app.octo.tiktok');
@@ -236,6 +235,7 @@ if (!gotLock) {
     stickers.init();
     chatBridge.installProtocol();
     chatBridge.installIpc();
+    require('./replies').installIpc();
     offlinePlayer.init();
     streaks.init();
     badges.init({

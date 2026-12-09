@@ -1844,12 +1844,12 @@ function watchPanel(active) {
     const dateTs = Number(info.dateTs) || 0;
     const date =
       rawDate || (dateTs > 0 ? videoDate.formatFullDate(dateTs, i18n.currentLanguage()) : '');
-    logger.throttled('player-video-date', 15000, 'DEBUG', 'player', 'videoDate', {
-      hasDomDate: Boolean(rawDate),
-      hasTs: dateTs > 0,
-    });
     if (date !== ctx.videoDate) {
       ctx.videoDate = date;
+      logger.throttled('player-video-date', 15000, 'DEBUG', 'player', 'videoDate', {
+        hasDomDate: Boolean(rawDate),
+        hasTs: dateTs > 0,
+      });
       changed = true;
     }
 

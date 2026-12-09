@@ -4752,7 +4752,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
     const INTERACTIVE_CONTROL_SELECTOR =
       'button, [role="button"], [role="switch"], [role="checkbox"], [role="radio"], [role="slider"], [role="progressbar"]';
 
-    const syncSurfacesNow = (root) => {
+    const syncSurfacesNow = (root, precomputedMediaRects = null) => {
       if (window.innerWidth < 1 || window.innerHeight < 1) {
         zeroViewportPending = true;
         return;
@@ -4762,7 +4762,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const nextSurface = new Map();
       const nextFg = new Map();
       const lumCache = new WeakMap();
-      const mediaRects = collectMediaRects(root);
+      const mediaRects = precomputedMediaRects || collectMediaRects(root);
       const hasPlannedAncestor = (el, value, includeSelf = false) => {
         let cur = includeSelf ? el : el.parentElement;
         while (cur && cur.nodeType === 1) {
@@ -5489,12 +5489,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const el of els) el.removeAttribute(PROBE);
     };
 
-    const syncSurfaces = (root) => {
+    const syncSurfaces = (root, mediaRects = null) => {
       const probed = MODE === 'dark' ? Array.from(root.querySelectorAll(PROBED_SELECTOR)) : [];
       const probedFg = Array.from(root.querySelectorAll('[' + FG + ']'));
       beginProbe(probed, probedFg);
       try {
-        syncSurfacesNow(root);
+        syncSurfacesNow(root, mediaRects);
       } finally {
         endProbe(probed.concat(probedFg));
       }
@@ -7715,6 +7715,8 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const entries = [];
       const toProbe = [];
       for (const ctrl of controls) {
+        const ctrlRect = ctrl.getBoundingClientRect();
+        if (ctrlRect.width <= 0 && ctrlRect.height <= 0) continue;
         const svgs = ctrl.matches('svg') ? [ctrl] : Array.from(ctrl.querySelectorAll('svg'));
         const shapes = [];
         for (const svg of svgs) {
@@ -7935,6 +7937,16 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       SURFACE +
       '="live-chat"] [class*="Heart" i]';
 
+    const CAPTION_NOISE_SCOPE =
+      'xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
+    const isCaptionNoiseEl = (el) =>
+      Boolean(
+        el instanceof Element &&
+          !el.matches('button, [role="button"], [role="dialog"], [aria-modal="true"]') &&
+          !el.closest('button, [role="button"], [role="dialog"], [aria-modal="true"]') &&
+          (el.matches(CAPTION_NOISE_SCOPE) || el.closest(CAPTION_NOISE_SCOPE)),
+      );
+
     const scanFragment = (frag) => {
       if (!frag || !frag.isConnected || !frag.querySelectorAll) return;
       const bgCache = new WeakMap();
@@ -7942,7 +7954,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       for (const node of frag.querySelectorAll(
         'span, p, div, a, strong, em, b, i, small, label, time, button, h1, h2, h3, h4, h5, h6, li',
       )) {
-        if (isOctoEl(node)) continue;
+        if (isOctoEl(node) || isCaptionNoiseEl(node)) continue;
         let hasDirectText = false;
         for (const child of node.childNodes) {
           if (child.nodeType === 3 && child.textContent.trim()) {
@@ -7995,6 +8007,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       }
       syncActionIcons(frag, null, bgCache, mediaRects);
       const accentWrites = { set: new Map(), del: new Set() };
+      if (frag instanceof Element && frag.matches(CLASSIFY_SELECTOR)) classify(frag, accentWrites);
       for (const el of frag.querySelectorAll(CLASSIFY_SELECTOR)) classify(el, accentWrites);
       for (const el of accentWrites.del) delAttrIfSet(el, ACCENT);
       for (const [el, val] of accentWrites.set) setAttrIfDiff(el, ACCENT, val);
@@ -8070,7 +8083,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       const bgCache = new WeakMap();
       const mediaRects = runSafe('collectMediaRects', () => collectMediaRects(root), []);
       for (const scopeRoot of allRoots) {
-        runSafe('syncSurfaces', () => syncSurfaces(scopeRoot));
+        runSafe('syncSurfaces', () =>
+          syncSurfaces(scopeRoot, scopeRoot === root ? mediaRects : null),
+        );
       }
       if (root === document) {
         runSafe('syncSidebarNav', () => syncSidebarNav());
@@ -8174,7 +8189,17 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     let dirtyWhileHidden = false;
     let fullScanPending = false;
+    let urgentScanPending = false;
     const pendingFragments = new Set();
+
+    const isVideoPlaying = () => {
+      const vids = document.getElementsByTagName('video');
+      for (let i = 0; i < vids.length; i += 1) {
+        const v = vids[i];
+        if (!v.paused && !v.ended && v.readyState >= 2) return true;
+      }
+      return false;
+    };
 
     const apply = () => {
       if (window.__octoMd3) {
@@ -8186,6 +8211,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
         }
       }
       fullScanPending = false;
+      urgentScanPending = false;
       pendingFragments.clear();
       seekThemeCache = null;
       invalidateMsgContextCache();
@@ -8220,6 +8246,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     let timer = null;
     let scrolling = false;
+    let lastScrollAt = 0;
     let scrollScanTimer = null;
     const runScan = () => {
       if (scrolling || isOctoPipActive()) {
@@ -8231,10 +8258,12 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       lastScanAt = Date.now();
       if (fullScanPending || pendingFragments.size === 0 || pendingFragments.size > 8) {
         fullScanPending = false;
+        urgentScanPending = false;
         pendingFragments.clear();
         scan(document);
         return;
       }
+      urgentScanPending = false;
       const list = Array.from(pendingFragments);
       pendingFragments.clear();
       for (const frag of list) {
@@ -8252,6 +8281,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       if (forceImmediate) {
         shadowDirty = true;
         fullScanPending = true;
+        urgentScanPending = false;
         pendingFragments.clear();
         clearTimeout(timer);
         timer = null;
@@ -8261,9 +8291,31 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
       if (timer) return;
       const hidden = document.visibilityState === 'hidden';
       const inFullscreen = Boolean(document.fullscreenElement);
-      const elapsed = Date.now() - lastScanAt;
-      const minGap = hidden || inFullscreen ? 2400 : LOW_SPEC ? 1500 : 800;
-      const minDelay = hidden || inFullscreen ? 1200 : LOW_SPEC ? 600 : 220;
+      const now = Date.now();
+      const playingSteady =
+        fullScanPending &&
+        !urgentScanPending &&
+        !hidden &&
+        !inFullscreen &&
+        !isMessagesContext() &&
+        now - lastScrollAt > 1500 &&
+        isVideoPlaying();
+      const elapsed = now - lastScanAt;
+      let minGap;
+      let minDelay;
+      if (hidden || inFullscreen) {
+        minGap = 2400;
+        minDelay = 1200;
+      } else if (playingSteady) {
+        minGap = LOW_SPEC ? 4500 : 2400;
+        minDelay = LOW_SPEC ? 1000 : 600;
+      } else if (!fullScanPending && pendingFragments.size > 0) {
+        minGap = LOW_SPEC ? 1200 : 500;
+        minDelay = LOW_SPEC ? 400 : 180;
+      } else {
+        minGap = LOW_SPEC ? 2200 : 800;
+        minDelay = LOW_SPEC ? 700 : 220;
+      }
       const delay = elapsed < minGap ? Math.max(minDelay, minGap - elapsed) : minDelay;
       timer = setTimeout(() => {
         timer = null;
@@ -8273,6 +8325,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     const onScroll = () => {
       scrolling = true;
+      lastScrollAt = Date.now();
       clearTimeout(scrollScanTimer);
       scrollScanTimer = setTimeout(() => {
         scrolling = false;
@@ -8488,8 +8541,18 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
 
     const SCOPED_CONTENT_CONTAINER =
       '[' + SURFACE + '="live-chat"], [' + SURFACE + '="comments"], [class*="DivCommentList"]';
+    const ACTION_BAR_CONTAINER = '[class*="DivActionItemContainer"], [class*="ActionBar"]';
+    const STYLE_MD3_RE = /\\b(?:color|background|fill|stroke|display)\\b/i;
     const SCOPED_INPUT_GUARD =
       '[' + SURFACE + '="live-chat-input"], [' + SURFACE + '="comment-input"], [contenteditable], textarea, input';
+    const resolveActionScope = (el) => {
+      if (!(el instanceof Element)) return null;
+      return (
+        el.closest(ACTION_BAR_CONTAINER) ||
+        el.closest('[class*="ButtonActionItem"]')?.parentElement ||
+        null
+      );
+    };
 
     state.ensureObservers = () => {
       const root = document.documentElement;
@@ -8522,6 +8585,7 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             if (t instanceof Element) {
               if (
                 isOctoEl(t) ||
+                isCaptionNoiseEl(t) ||
                 t.closest(
                   '#octo-badge-modal, .octo-user-badge, [data-octo-streak], .octo-dm-sticker-fallback, .octo-md3-seek-markers, .octo-md3-seek-marker',
                 )
@@ -8529,13 +8593,26 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                 continue;
               }
               if (mutation.type === 'attributes') {
+                const inNavOrPlayer = Boolean(
+                  t.closest(
+                    '[class*="DivSideNavContainer"], [' +
+                      SURFACE +
+                      '="sidenav"], ' +
+                      PLAYER_MUTATION_SCOPE,
+                  ),
+                );
                 if (mutation.attributeName === 'fill' || mutation.attributeName === 'stroke') {
-                  if (
-                    !msgAttrCtx &&
-                    !t.matches(ACTION_TARGET_SELECTOR) &&
-                    !t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"], ' + PLAYER_MUTATION_SCOPE)
-                  ) {
+                  const isAction = t.matches(ACTION_TARGET_SELECTOR);
+                  if (!msgAttrCtx && !isAction && !inNavOrPlayer) {
                     continue;
+                  }
+                  if (!msgAttrCtx && isAction && !inNavOrPlayer) {
+                    const actionScope = resolveActionScope(t);
+                    if (actionScope) {
+                      pendingFragments.add(actionScope);
+                      shouldSchedule = true;
+                      continue;
+                    }
                   }
                   fullScanPending = true;
                   shouldSchedule = true;
@@ -8543,16 +8620,44 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                 }
                 if (mutation.attributeName === 'style') {
                   if (t.closest(SEEKBAR_SCOPE)) continue;
-                  if (!msgAttrCtx && !t.matches(ACTION_TARGET_SELECTOR) && !t.closest(PLAYER_MUTATION_SCOPE)) continue;
+                  const isAction = t.matches(ACTION_TARGET_SELECTOR);
+                  const inPlayer = Boolean(t.closest(PLAYER_MUTATION_SCOPE));
+                  if (!msgAttrCtx && !isAction && !inPlayer) continue;
+                  if (!msgAttrCtx) {
+                    const rawStyle = t.getAttribute('style');
+                    if (rawStyle && !STYLE_MD3_RE.test(rawStyle)) continue;
+                    if (isAction && !inPlayer) {
+                      const actionScope = resolveActionScope(t);
+                      if (actionScope) {
+                        pendingFragments.add(actionScope);
+                        shouldSchedule = true;
+                        continue;
+                      }
+                    }
+                  }
                 } else if (mutation.attributeName === 'class') {
+                  const isAction = t.matches(ACTION_TARGET_SELECTOR);
                   if (
                     !msgAttrCtx &&
                     !t.matches(CLASS_TARGET_SELECTOR) &&
-                    !t.matches(ACTION_TARGET_SELECTOR) &&
+                    !isAction &&
                     !t.closest(PLAYER_MUTATION_SCOPE) &&
                     !t.closest('[class*="DivVideoInfo"], [class*="DivDescription"], [data-e2e="video-desc"]')
                   ) {
                     continue;
+                  }
+                  if (
+                    !msgAttrCtx &&
+                    isAction &&
+                    !inNavOrPlayer &&
+                    !t.closest('[role="dialog"], [aria-modal="true"]')
+                  ) {
+                    const actionScope = resolveActionScope(t);
+                    if (actionScope) {
+                      pendingFragments.add(actionScope);
+                      shouldSchedule = true;
+                      continue;
+                    }
                   }
                 }
                 fullScanPending = true;
@@ -8562,21 +8667,34 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
             }
             if (mutation.addedNodes.length > 0) {
               const hostEl = t instanceof Element ? t : null;
+              if (hostEl && isCaptionNoiseEl(hostEl)) continue;
               const inTimerOrSeek = Boolean(hostEl && hostEl.closest(SEEKBAR_SCOPE + ', time'));
               const scopedHost =
                 hostEl &&
                 !hostEl.closest(SCOPED_INPUT_GUARD) &&
                 hostEl.closest(SCOPED_CONTENT_CONTAINER);
+              const actionBarHost =
+                hostEl &&
+                !hostEl.closest(SCOPED_INPUT_GUARD) &&
+                hostEl.closest(ACTION_BAR_CONTAINER);
               for (const n of mutation.addedNodes) {
                 if (
                   n.nodeType === 1 &&
                   !isOctoEl(n) &&
+                  !isCaptionNoiseEl(n) &&
+                  n.tagName !== 'VIDEO' &&
+                  n.tagName !== 'SOURCE' &&
+                  n.tagName !== 'TRACK' &&
+                  n.tagName !== 'CANVAS' &&
                   !n.classList?.contains('octo-user-badge') &&
                   !n.hasAttribute?.('data-octo-streak') &&
                   !n.classList?.contains('octo-dm-sticker-fallback') &&
                   !n.classList?.contains('octo-md3-seek-markers') &&
                   !n.classList?.contains('octo-md3-seek-marker')
                 ) {
+                  if (inTimerOrSeek && !n.matches('[role="slider"], button, [role="button"]')) {
+                    continue;
+                  }
                   if (n.shadowRoot) {
                     knownShadowHosts.add(n);
                   } else if ((n.tagName && n.tagName.includes('-')) || n.childElementCount > 0) {
@@ -8587,7 +8705,13 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                       pendingShadowSubtrees.add(n);
                     }
                   }
-                  if (scopedHost && !n.matches('[role="dialog"], [aria-modal="true"]')) {
+                  const isDialog = n.matches('[role="dialog"], [aria-modal="true"]');
+                  if (isDialog) {
+                    urgentScanPending = true;
+                    fullScanPending = true;
+                  } else if (actionBarHost) {
+                    pendingFragments.add(actionBarHost);
+                  } else if (scopedHost) {
                     pendingFragments.add(n);
                   } else {
                     fullScanPending = true;
@@ -8601,7 +8725,9 @@ function syncScript(dark = true, amoled = false, lowSpec = false) {
                   n.textContent.trim() &&
                   !/^\\d{1,2}:\\d{2}/.test(n.textContent.trim())
                 ) {
-                  if (scopedHost && hostEl) {
+                  if (actionBarHost) {
+                    pendingFragments.add(actionBarHost);
+                  } else if (scopedHost && hostEl) {
                     pendingFragments.add(hostEl);
                   } else {
                     fullScanPending = true;

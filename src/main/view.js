@@ -1,5 +1,6 @@
 'use strict';
 
+const path = require('node:path');
 const { WebContentsView, session, webFrameMain } = require('electron');
 const {
   HOME_URL,
@@ -379,7 +380,15 @@ function createView(urlOverride) {
     urlOverride: urlOverride ? logger.sanitizeUrl(urlOverride) : '',
   });
 
+  const viewCreatedAt = Date.now();
   const wc = view.webContents;
+  try {
+    // Стартовый view не должен тормозиться фоновым троттлингом Chromium,
+    // пока окно ещё скрыто или показан экран загрузки до dom-ready.
+    wc.setBackgroundThrottling(false);
+  } catch {
+    /* платформа не поддерживает переключение */
+  }
   documentPip.install(wc);
   // Окно пересоздали, пока открыт мастер: новый view тоже должен молчать.
   if (ctx.welcome.open) applyWelcomeAudio(true, wc);
@@ -553,6 +562,8 @@ function createView(urlOverride) {
   wc.on('did-navigate', (_event, navUrl, httpResponseCode, httpStatusText) => {
     const previousUrl = lastUrl;
     lastUrl = wc.getURL();
+    navCommittedAt = Date.now();
+    scheduleCommitWatchdogs(navToken, lastUrl || navUrl);
     chat.resetSubframeWatch(wc);
     cosmetics.resetFrameState(wc);
     chatEnhancements.resetFrameState(wc);
@@ -649,7 +660,106 @@ function createView(urlOverride) {
   let crashCount = 0;
   let retryTimer = null;
   let crashTimer = null;
+  let stallRevealTimer = null;
+  let stallDiagTimer = null;
   let navToken = 0;
+  let navStartedAt = 0;
+  let navCommittedAt = 0;
+  let domReadyLoggedToken = -1;
+
+  const clearLoadTimers = () => {
+    clearTimeout(stallRevealTimer);
+    stallRevealTimer = null;
+    clearTimeout(stallDiagTimer);
+    stallDiagTimer = null;
+  };
+
+  const describeRunningServiceWorkers = () => {
+    try {
+      const running = ses.serviceWorkers?.getAllRunning?.();
+      if (!running || typeof running !== 'object') return { swCount: 0, swScopes: [] };
+      const list = Object.values(running);
+      const swScopes = list
+        .slice(0, 4)
+        .map((info) => logger.sanitizeUrl(info?.scope || ''))
+        .filter(Boolean);
+      return { swCount: list.length, swScopes };
+    } catch {
+      return { swCount: 0, swScopes: [] };
+    }
+  };
+
+  const scheduleCommitWatchdogs = (commitToken, commitUrl) => {
+    clearLoadTimers();
+    if (/^chrome-error:/i.test(commitUrl || '') || commitUrl === 'about:blank') return;
+
+    // Если dom-ready не пришёл за 5 с после HTTP 200, раскрываем view заранее:
+    // скрытый WebContentsView (Visibility::HIDDEN) в Chromium на Windows может
+    // откладывать отрисовку/завершение загрузки, а фон view уже окрашен в цвет темы.
+    stallRevealTimer = setTimeout(() => {
+      stallRevealTimer = null;
+      if (!isCurrent() || wc.isDestroyed() || loadFailed || commitToken !== navToken) return;
+      if (domReadyLoggedToken === commitToken || !ctx.viewLoading) return;
+      if (/^chrome-error:/i.test(wc.getURL() || '')) return;
+      const now = Date.now();
+      logger.warn('view', 'slow dom-ready after commit: revealing view early', {
+        url: logger.sanitizeUrl(wc.getURL()),
+        sinceCreateMs: now - viewCreatedAt,
+        commitMs: navCommittedAt ? now - navCommittedAt : null,
+        isLoading: wc.isLoading(),
+        isLoadingMainFrame: wc.isLoadingMainFrame(),
+        backgroundThrottling:
+          typeof wc.getBackgroundThrottling === 'function' ? wc.getBackgroundThrottling() : null,
+        winVisible: Boolean(ctx.win && !ctx.win.isDestroyed() && ctx.win.isVisible()),
+      });
+      try {
+        wc.setBackgroundThrottling(false);
+      } catch {
+        /* уже уничтожен */
+      }
+      setViewLoading(false);
+    }, 5000);
+    if (typeof stallRevealTimer.unref === 'function') stallRevealTimer.unref();
+
+    // Если dom-ready всё ещё не наступил через 8 с — пишем диагностический срез
+    // (состояние renderer main thread, readyState и активные Service Worker).
+    stallDiagTimer = setTimeout(() => {
+      stallDiagTimer = null;
+      if (!isCurrent() || wc.isDestroyed() || loadFailed || commitToken !== navToken) return;
+      if (domReadyLoggedToken === commitToken) return;
+      const now = Date.now();
+      const sw = describeRunningServiceWorkers();
+      const probeStart = Date.now();
+      let probeDone = false;
+      const probe = (wc.mainFrame || wc)
+        .executeJavaScript('document.readyState', false)
+        .then((rs) => String(rs || ''))
+        .catch((err) => `error:${err?.message || 'unknown'}`)
+        .finally(() => {
+          probeDone = true;
+        });
+      const probeTimeout = new Promise((resolve) => {
+        const t = setTimeout(() => resolve(probeDone ? '' : 'timeout'), 2000);
+        if (typeof t.unref === 'function') t.unref();
+      });
+      Promise.race([probe, probeTimeout]).then((readyState) => {
+        if (!isCurrent() || wc.isDestroyed() || domReadyLoggedToken === commitToken) return;
+        logger.warn('view', 'dom-ready stalled after commit', {
+          url: logger.sanitizeUrl(wc.getURL()),
+          sinceCreateMs: now - viewCreatedAt,
+          commitMs: navCommittedAt ? now - navCommittedAt : null,
+          isLoading: wc.isLoading(),
+          isLoadingMainFrame: wc.isLoadingMainFrame(),
+          readyState,
+          probeMs: Date.now() - probeStart,
+          swCount: sw.swCount,
+          swScopes: sw.swScopes,
+          osPid: typeof wc.getOSProcessId === 'function' ? wc.getOSProcessId() : null,
+        });
+      });
+    }, 8000);
+    if (typeof stallDiagTimer.unref === 'function') stallDiagTimer.unref();
+  };
 
   wc.on('did-start-navigation', (details) => {
     if (!isCurrent()) return;
@@ -657,6 +767,9 @@ function createView(urlOverride) {
       logger.info('view', 'did-start-navigation', { url: logger.sanitizeUrl(details.url) });
       if (!/^chrome-error:/i.test(details.url || '')) {
         navToken += 1;
+        navStartedAt = Date.now();
+        navCommittedAt = 0;
+        clearLoadTimers();
         setViewLoading(true);
       }
     }
@@ -680,6 +793,7 @@ function createView(urlOverride) {
       }
       return;
     }
+    clearLoadTimers();
     setViewLoading(false);
     if (code === -3 /* ERR_ABORTED */) {
       logger.debug('view', 'main did-fail-load ERR_ABORTED', { url: logger.sanitizeUrl(url) });
@@ -834,16 +948,28 @@ function createView(urlOverride) {
     clearTimeout(retryTimer);
     clearTimeout(crashTimer);
     clearTimeout(hangTimer);
+    clearLoadTimers();
   });
 
+  wc.on('preload-error', (_event, preloadPath, err) => {
+    logger.error('view', 'preload-error', {
+      file: preloadPath ? path.basename(String(preloadPath)) : '',
+      error: err?.message || String(err || ''),
+    });
+  });
+
+  const NOISY_SITE_CONSOLE_RE =
+    /data:,octo|deprecatedStyle|sibyl_sdk_collector_init_result|check _loadingTrack fail|\[i18n\] missing key|powerPreference option is currently ignored|\[TikTok desktop app SDK Monitor\]|\[audio-equalizer\]|upgrade-insecure-requests.*report-only/i;
   wc.on('console-message', (event) => {
     if (event.level === 'error' || event.level === 'warning') {
+      const msg = String(event.message || '');
+      if (NOISY_SITE_CONSOLE_RE.test(msg)) return;
       logger.throttled(
-        `view-console:${String(event.message).slice(0, 60)}`,
-        3000,
+        `view-console:${msg.slice(0, 60)}`,
+        event.level === 'error' ? 15_000 : 30_000,
         event.level === 'error' ? 'ERROR' : 'WARN',
         'view:console',
-        event.message,
+        msg,
       );
     }
   });
@@ -852,6 +978,15 @@ function createView(urlOverride) {
   wc.on('dom-ready', () => {
     const readyToken = navToken;
     const readyUrl = wc.getURL();
+    domReadyLoggedToken = readyToken;
+    clearLoadTimers();
+    const now = Date.now();
+    logger.info('view', 'dom-ready', {
+      url: logger.sanitizeUrl(readyUrl),
+      sinceCreateMs: now - viewCreatedAt,
+      navMs: navStartedAt ? now - navStartedAt : null,
+      commitMs: navCommittedAt ? now - navCommittedAt : null,
+    });
     const cosmeticsReady = cosmetics.apply();
     chatEnhancements.apply(wc);
     if (chat.isChatPanelUrl(wc.getURL()) || process.env.OCTO_E2E === '1') {
@@ -967,6 +1102,7 @@ function createView(urlOverride) {
   });
   wc.on('did-stop-loading', () => {
     if (!isCurrent()) return;
+    clearLoadTimers();
     setViewLoading(false);
     cosmetics.schedule(600);
     chatEnhancements.apply(wc);
@@ -1026,7 +1162,10 @@ function createView(urlOverride) {
     )
     .finally(() => {
       const target = initialTarget || deepLinks.takePending() || startUrl();
-      logger.info('view', 'initial loadURL', { url: logger.sanitizeUrl(target) });
+      logger.info('view', 'initial loadURL', {
+        url: logger.sanitizeUrl(target),
+        prepareMs: Date.now() - viewCreatedAt,
+      });
       if (!wc.isDestroyed() && isCurrent()) wc.loadURL(target);
       deepLinks.setReady();
     });

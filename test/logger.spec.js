@@ -66,6 +66,17 @@ test('санитайзер скрывает токены, пароли, пути
     const afterClear = logger.readAllLogs();
     expect(afterClear).not.toContain('login attempt');
     expect(afterClear).toContain('logs cleared');
+
+    // Экспорт логов не раздувается на мегабайты и отдаёт приоритет текущему файлу.
+    fs.writeFileSync(logger.prevLogFile(), `${'OLD_LINE '.repeat(40)}\n`.repeat(1000), 'utf8');
+    fs.writeFileSync(
+      logger.activeLogFile(),
+      `${'CUR_LINE '.repeat(20)}\n`.repeat(900) + 'LATEST_MARKER\n',
+      'utf8',
+    );
+    const bounded = logger.readAllLogs();
+    expect(Buffer.byteLength(bounded, 'utf8')).toBeLessThanOrEqual(256 * 1024 + 512);
+    expect(bounded).toContain('LATEST_MARKER');
   } finally {
     if (prevDir === undefined) delete process.env.OCTO_LOGS_DIR;
     else process.env.OCTO_LOGS_DIR = prevDir;

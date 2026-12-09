@@ -94,6 +94,11 @@ contextBridge.exposeInMainWorld('octo', {
     action(action, payload) {
       return ipcRenderer.invoke('octo:ai', action, payload);
     },
+    onStream(callback) {
+      const listener = (_event, payload) => callback(payload);
+      ipcRenderer.on('octo:ai-stream', listener);
+      return () => ipcRenderer.removeListener('octo:ai-stream', listener);
+    },
   },
   log(level, scope, message, meta) {
     ipcRenderer.send('octo:log', { level, scope, message, meta });

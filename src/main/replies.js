@@ -689,9 +689,14 @@ async function insert(index) {
   return res.ok;
 }
 
+// preload страницы синхронно запрашивает токен слэш-команд при каждой загрузке
+// документа (region-preload.js). Без зарегистрированного обработчика sendSync
+// блокирует главный поток рендерера на 30 секунд.
+installIpc();
 sync();
 
 module.exports = {
+  installIpc,
   sync,
   set,
   insert,

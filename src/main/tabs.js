@@ -425,7 +425,6 @@ function attachLinkInterceptor(wc, { allowAuto }) {
 
   const apply = () => injectLinks(wc, { allowAuto });
   wc.on('dom-ready', apply);
-  wc.on('did-navigate', apply);
   wc.on('did-navigate-in-page', apply);
   wc.once('destroyed', () => feedControllers.delete(wc));
 }

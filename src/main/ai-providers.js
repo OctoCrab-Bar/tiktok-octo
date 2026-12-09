@@ -15,20 +15,20 @@ const AI_PROVIDER_PRESETS = [
     label: 'OpenAI',
     protocol: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
+    defaultModel: 'gpt-4.1-mini',
     requiresKey: true,
-    models: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4o', 'o4-mini'],
+    models: ['gpt-4.1-mini', 'gpt-4.1', 'gpt-4o-mini', 'gpt-4o', 'o4-mini'],
   },
   {
     id: 'openrouter',
     label: 'OpenRouter',
     protocol: 'openai',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'openai/gpt-4o-mini',
+    defaultModel: 'openai/gpt-4.1-mini',
     requiresKey: true,
     models: [
       'openrouter/free',
-      'openai/gpt-4o-mini',
+      'openai/gpt-4.1-mini',
       'anthropic/claude-sonnet-4',
       'google/gemini-2.5-flash',
       'deepseek/deepseek-chat-v3-0324',
@@ -41,7 +41,7 @@ const AI_PROVIDER_PRESETS = [
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
     defaultModel: 'gemini-2.5-flash',
     requiresKey: true,
-    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+    models: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'],
   },
   {
     id: 'anthropic',
@@ -93,9 +93,18 @@ const AI_PROVIDER_PRESETS = [
     label: 'Ollama (локально)',
     protocol: 'openai',
     baseUrl: 'http://127.0.0.1:11434/v1',
-    defaultModel: 'llama3.2',
+    defaultModel: 'qwen2.5:7b',
     requiresKey: false,
-    models: ['llama3.2', 'qwen2.5:7b', 'mistral'],
+    models: ['qwen2.5:7b', 'llama3.2', 'gemma3:12b', 'mistral'],
+  },
+  {
+    id: 'lmstudio',
+    label: 'LM Studio (локально)',
+    protocol: 'openai',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    defaultModel: 'local-model',
+    requiresKey: false,
+    models: ['local-model'],
   },
   {
     id: 'custom',
@@ -167,6 +176,9 @@ function normalizeConfig(raw = {}) {
   const baseUrl = baseUrlCheck.ok ? baseUrlCheck.url : preset.baseUrl;
   const modelRaw = typeof src.model === 'string' ? src.model.trim().slice(0, 160) : '';
 
+  const customInstructions =
+    typeof src.customInstructions === 'string' ? src.customInstructions.trim().slice(0, 2000) : '';
+
   return {
     enabled: src.enabled === true,
     provider: preset.id,
@@ -175,6 +187,301 @@ function normalizeConfig(raw = {}) {
     model: modelRaw || preset.defaultModel,
     confirmActions: src.confirmActions !== false,
     useAppProxy: src.useAppProxy === true,
+    autoFixPlugins: src.autoFixPlugins !== false,
+    customInstructions,
+    wideDrawer: src.wideDrawer === true,
+  };
+}
+
+const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 502, 503, 504, 529]);
+
+function isTransientNetworkError(err) {
+  if (!err || err.name === 'AbortError') return false;
+  const code = String(err.code || err.cause?.code || '').toUpperCase();
+  if (
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'EPIPE' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    code === 'UND_ERR_SOCKET'
+  ) {
+    return true;
+  }
+  return /fetch failed|network error|socket hang up|econnreset|etimedout/i.test(
+    String(err.message || ''),
+  );
+}
+
+function parseRetryAfterMs(response) {
+  try {
+    const raw = response?.headers?.get?.('retry-after');
+    if (!raw) return 0;
+    const secs = Number(raw);
+    if (Number.isFinite(secs) && secs > 0) return Math.min(4000, Math.max(200, secs * 1000));
+    const dateMs = Date.parse(raw) - Date.now();
+    if (Number.isFinite(dateMs) && dateMs > 0) return Math.min(4000, Math.max(200, dateMs));
+  } catch {
+    /* ignore invalid Retry-After */
+  }
+  return 0;
+}
+
+function sleepAbortable(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (signal && typeof signal.removeEventListener === 'function') {
+        signal.removeEventListener('abort', onAbort);
+      }
+      resolve();
+    }, ms);
+    if (typeof timer.unref === 'function') timer.unref();
+    function onAbort() {
+      clearTimeout(timer);
+      reject(signal.reason || Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+    }
+    if (signal && typeof signal.addEventListener === 'function') {
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+  });
+}
+
+async function fetchWithRetry(
+  fetchFn,
+  url,
+  init,
+  { signal, maxRetries = 2, baseDelayMs = 300 } = {},
+) {
+  let attempt = 0;
+  while (true) {
+    try {
+      const response = await fetchFn(url, init);
+      if (
+        response &&
+        !response.ok &&
+        attempt < maxRetries &&
+        RETRYABLE_HTTP_STATUSES.has(Number(response.status))
+      ) {
+        const delay = parseRetryAfterMs(response) || baseDelayMs * 2 ** attempt;
+        // Сбрасываем тело ответа перед повтором, чтобы не держать сокет.
+        if (response.body && typeof response.body.cancel === 'function') {
+          response.body.cancel().catch(() => {});
+        }
+        attempt += 1;
+        await sleepAbortable(delay, signal);
+        continue;
+      }
+      return response;
+    } catch (err) {
+      if (attempt < maxRetries && !signal?.aborted && isTransientNetworkError(err)) {
+        const delay = baseDelayMs * 2 ** attempt;
+        attempt += 1;
+        await sleepAbortable(delay, signal);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+/**
+ * Потоковый фильтр тегов `<think>...</think>`: скрывает блок рассуждений на лету,
+ * не задерживая обычный текст и корректно склеивая разорванные границы тегов.
+ */
+function createThinkStreamFilter(onDelta) {
+  const OPEN_TAG = '<think>';
+  const CLOSE_TAG = '</think>';
+  let inThink = false;
+  let pending = '';
+  let emittedAny = false;
+
+  const emit = (chunk) => {
+    if (!chunk) return;
+    let out = chunk;
+    if (!emittedAny) {
+      out = out.replace(/^\s+/, '');
+      if (!out) return;
+      emittedAny = true;
+    }
+    if (typeof onDelta === 'function') onDelta(out);
+  };
+
+  const trailingPartialLength = (str, tag) => {
+    const lower = str.toLowerCase();
+    const maxLen = Math.min(lower.length, tag.length - 1);
+    for (let len = maxLen; len >= 1; len -= 1) {
+      if (tag.startsWith(lower.slice(lower.length - len))) return len;
+    }
+    return 0;
+  };
+
+  return {
+    push(chunk) {
+      if (!chunk) return;
+      pending += String(chunk);
+      while (pending.length) {
+        if (!inThink) {
+          const idx = pending.toLowerCase().indexOf(OPEN_TAG);
+          if (idx >= 0) {
+            emit(pending.slice(0, idx));
+            pending = pending.slice(idx + OPEN_TAG.length);
+            inThink = true;
+            continue;
+          }
+          const keep = trailingPartialLength(pending, OPEN_TAG);
+          if (pending.length > keep) {
+            emit(pending.slice(0, pending.length - keep));
+            pending = pending.slice(pending.length - keep);
+          }
+          break;
+        } else {
+          const idx = pending.toLowerCase().indexOf(CLOSE_TAG);
+          if (idx >= 0) {
+            pending = pending.slice(idx + CLOSE_TAG.length);
+            inThink = false;
+            continue;
+          }
+          const keep = trailingPartialLength(pending, CLOSE_TAG);
+          pending = keep > 0 ? pending.slice(pending.length - keep) : '';
+          break;
+        }
+      }
+    },
+    flush() {
+      if (!inThink && pending) {
+        emit(pending);
+      }
+      pending = '';
+    },
+  };
+}
+
+/**
+ * Безопасная обрезка истории диалога для LLM:
+ * - никогда не разрывает пары assistant(toolCalls) + tool(results);
+ * - никогда не начинает историю с «осиротевшего» tool-сообщения;
+ * - убирает тяжёлые base64-картинки из старых ходов;
+ * - подрезает слишком длинные старые ответы инструментов.
+ */
+function trimConversation(
+  messages = [],
+  { maxMessages = 100, keepImagesLastTurns = 2, maxOldToolChars = 6000 } = {},
+) {
+  const list = Array.isArray(messages) ? messages.filter(Boolean) : [];
+  if (!list.length) return [];
+
+  // Группируем в неделимые сегменты: [assistant(toolCalls), ...toolResults] или одиночное сообщение.
+  const segments = [];
+  let i = 0;
+  while (i < list.length) {
+    const msg = list[i];
+    if (msg.role === 'tool') {
+      // Осиротевший tool-результат без предшествующего assistant.toolCalls пропускаем.
+      i += 1;
+      continue;
+    }
+    if (msg.role === 'assistant' && Array.isArray(msg.toolCalls) && msg.toolCalls.length > 0) {
+      const seg = [msg];
+      let j = i + 1;
+      while (j < list.length && list[j]?.role === 'tool') {
+        seg.push(list[j]);
+        j += 1;
+      }
+      // Если после toolCalls вообще нет tool-ответов (например, прерванный ход),
+      // сохраняем только текстовую часть assistant без висящих toolCalls.
+      if (seg.length === 1) {
+        if (msg.content) {
+          segments.push([{ role: 'assistant', content: String(msg.content) }]);
+        }
+      } else {
+        segments.push(seg);
+      }
+      i = j;
+      continue;
+    }
+    segments.push([msg]);
+    i += 1;
+  }
+
+  // Набираем с конца сегменты, не превышая maxMessages (минимум 1 последний сегмент).
+  const kept = [];
+  let count = 0;
+  for (let idx = segments.length - 1; idx >= 0; idx -= 1) {
+    const seg = segments[idx];
+    if (kept.length > 0 && count + seg.length > maxMessages) break;
+    kept.unshift(seg);
+    count += seg.length;
+  }
+
+  // Считаем сколько user-сообщений с конца оставляем с изображениями.
+  const flat = kept.flat();
+  let userImgBudget = keepImagesLastTurns;
+  const keepImgIndices = new Set();
+  for (let idx = flat.length - 1; idx >= 0; idx -= 1) {
+    if (flat[idx].role === 'user' && Array.isArray(flat[idx].images) && flat[idx].images.length) {
+      if (userImgBudget > 0) {
+        keepImgIndices.add(idx);
+        userImgBudget -= 1;
+      }
+    }
+  }
+
+  // Последняя группа tool-ответов остаётся полной, более старые длинные — подрезаются.
+  let lastToolIdx = -1;
+  for (let idx = flat.length - 1; idx >= 0; idx -= 1) {
+    if (flat[idx].role === 'tool') {
+      lastToolIdx = idx;
+      break;
+    }
+  }
+
+  return flat.map((msg, idx) => {
+    if (
+      msg.role === 'user' &&
+      Array.isArray(msg.images) &&
+      msg.images.length &&
+      !keepImgIndices.has(idx)
+    ) {
+      const next = { ...msg };
+      delete next.images;
+      const baseText = String(next.content || '').trim();
+      next.content = baseText
+        ? `${baseText} [изображение скрыто из старого хода]`
+        : '[изображение]';
+      return next;
+    }
+    if (
+      msg.role === 'tool' &&
+      idx < lastToolIdx - 6 &&
+      typeof msg.content === 'string' &&
+      msg.content.length > maxOldToolChars
+    ) {
+      return {
+        ...msg,
+        content: `${msg.content.slice(0, maxOldToolChars)}… [усечено для экономии контекста]`,
+      };
+    }
+    return msg;
+  });
+}
+
+function normalizeUsage(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const inputTokens = Number(raw.prompt_tokens ?? raw.input_tokens ?? raw.promptTokenCount ?? 0);
+  const outputTokens = Number(
+    raw.completion_tokens ?? raw.output_tokens ?? raw.candidatesTokenCount ?? 0,
+  );
+  const totalRaw = Number(raw.total_tokens ?? raw.totalTokenCount ?? 0);
+  const totalTokens = totalRaw > 0 ? totalRaw : inputTokens + outputTokens;
+  if (!inputTokens && !outputTokens && !totalTokens) return null;
+  return {
+    inputTokens: Math.max(0, Math.round(inputTokens)),
+    outputTokens: Math.max(0, Math.round(outputTokens)),
+    totalTokens: Math.max(0, Math.round(totalTokens)),
   };
 }
 
@@ -500,7 +807,8 @@ function parseOpenAiResponse(data) {
       args: parseJsonArgs(tc.function.arguments),
     });
   }
-  return { text, toolCalls };
+  const usage = normalizeUsage(data?.usage);
+  return usage ? { text, toolCalls, usage } : { text, toolCalls };
 }
 
 function parseAnthropicResponse(data) {
@@ -520,7 +828,10 @@ function parseAnthropicResponse(data) {
       });
     }
   }
-  return { text: stripThinkTags(textParts.join('\n')), toolCalls };
+  const usage = normalizeUsage(data?.usage);
+  return usage
+    ? { text: stripThinkTags(textParts.join('\n')), toolCalls, usage }
+    : { text: stripThinkTags(textParts.join('\n')), toolCalls };
 }
 
 function parseGeminiResponse(data) {
@@ -551,7 +862,10 @@ function parseGeminiResponse(data) {
       });
     }
   }
-  return { text: stripThinkTags(textParts.join('\n')), toolCalls };
+  const usage = normalizeUsage(data?.usageMetadata);
+  return usage
+    ? { text: stripThinkTags(textParts.join('\n')), toolCalls, usage }
+    : { text: stripThinkTags(textParts.join('\n')), toolCalls };
 }
 
 /**
@@ -566,6 +880,7 @@ async function completeTurn({
   fetchFn = globalThis.fetch,
   signal,
   allowTools = true,
+  retries = 2,
 }) {
   if (typeof fetchFn !== 'function') {
     throw new Error('HTTP-клиент недоступен');
@@ -599,12 +914,17 @@ async function completeTurn({
     };
     if (effectiveTools.length) body.tools = formatToolsForAnthropic(effectiveTools);
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
+    const response = await fetchWithRetry(
+      fetchFn,
+      url,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      },
+      { signal, maxRetries: retries },
+    );
     if (!response.ok) throw new Error(await readErrorMessage(response));
     return parseAnthropicResponse(await response.json());
   }
@@ -621,12 +941,17 @@ async function completeTurn({
     const decls = formatToolsForGemini(effectiveTools);
     if (decls) body.tools = decls;
 
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
+    const response = await fetchWithRetry(
+      fetchFn,
+      url,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      },
+      { signal, maxRetries: retries },
+    );
     if (!response.ok) throw new Error(await readErrorMessage(response));
     return parseGeminiResponse(await response.json());
   }
@@ -650,12 +975,17 @@ async function completeTurn({
     body.tool_choice = 'auto';
   }
 
-  const response = await fetchFn(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    signal,
-  });
+  const response = await fetchWithRetry(
+    fetchFn,
+    url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    },
+    { signal, maxRetries: retries },
+  );
   if (!response.ok) {
     const errText = await readErrorMessage(response);
     // Часть совместимых провайдеров/моделей не умеет tool_choice или tools.
@@ -673,6 +1003,7 @@ async function completeTurn({
         fetchFn,
         signal,
         allowTools: false,
+        retries,
       });
     }
     throw new Error(errText);
@@ -686,14 +1017,13 @@ function resolveGeminiStreamUrl(baseUrl, model) {
   return `${clean}/models/${encodeURIComponent(cleanModel)}:streamGenerateContent?alt=sse`;
 }
 
-async function readSseDeltas(response, extractDelta, onDelta) {
+async function readSseEvents(response, onEvent) {
   if (!response.body || typeof response.body.getReader !== 'function') {
-    return '';
+    return;
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buf = '';
-  let full = '';
   const handleLine = (rawLine) => {
     const line = String(rawLine || '').trim();
     if (!line.startsWith('data:')) return;
@@ -705,11 +1035,7 @@ async function readSseDeltas(response, extractDelta, onDelta) {
     } catch {
       return;
     }
-    const delta = extractDelta(parsed);
-    if (delta) {
-      full += delta;
-      if (typeof onDelta === 'function') onDelta(delta);
-    }
+    onEvent(parsed);
   };
 
   while (true) {
@@ -724,20 +1050,23 @@ async function readSseDeltas(response, extractDelta, onDelta) {
   if (tail) {
     for (const line of tail.split(/\r?\n/)) handleLine(line);
   }
-  return stripThinkTags(full);
 }
 
 /**
- * Потоковый ход обращения к выбранному провайдеру (SSE или fallback на JSON).
+ * Потоковый ход обращения к выбранному провайдеру (SSE или fallback на JSON)
+ * с полной поддержкой tool calling across OpenAI, Anthropic и Gemini.
  */
 async function streamTurn({
   config,
   apiKey = '',
   systemPrompt = '',
   messages = [],
+  tools = [],
+  allowTools = true,
   fetchFn = globalThis.fetch,
   signal,
   onDelta,
+  retries = 2,
 }) {
   if (typeof fetchFn !== 'function') {
     throw new Error('HTTP-клиент недоступен');
@@ -753,6 +1082,8 @@ async function streamTurn({
     throw new Error('Не задан API-ключ провайдера');
   }
 
+  const effectiveTools = allowTools && Array.isArray(tools) ? tools : [];
+
   if (normalized.protocol === 'anthropic') {
     const url = resolveAnthropicMessagesUrl(endpointCheck.url);
     const headers = {
@@ -760,35 +1091,86 @@ async function streamTurn({
       'anthropic-version': '2023-06-01',
     };
     if (key) headers['x-api-key'] = key;
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify({
-        model: normalized.model,
-        max_tokens: 4096,
-        temperature: 0.2,
-        stream: true,
-        system: systemPrompt || undefined,
-        messages: buildAnthropicMessages(messages),
-      }),
-      signal,
-    });
+    const body = {
+      model: normalized.model,
+      max_tokens: 4096,
+      temperature: 0.2,
+      stream: true,
+      system: systemPrompt || undefined,
+      messages: buildAnthropicMessages(messages),
+    };
+    if (effectiveTools.length) body.tools = formatToolsForAnthropic(effectiveTools);
+
+    const response = await fetchWithRetry(
+      fetchFn,
+      url,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      },
+      { signal, maxRetries: retries },
+    );
     if (!response.ok) throw new Error(await readErrorMessage(response));
     const ct = String(response.headers?.get?.('content-type') || '').toLowerCase();
     if (ct.includes('application/json')) {
       const parsed = parseAnthropicResponse(await response.json());
       if (parsed.text && typeof onDelta === 'function') onDelta(parsed.text);
-      return { text: parsed.text };
+      return parsed;
     }
-    const text = await readSseDeltas(
-      response,
-      (p) =>
-        p?.type === 'content_block_delta' && p?.delta?.type === 'text_delta'
-          ? p.delta.text || ''
-          : '',
-      onDelta,
-    );
-    return { text };
+
+    let rawFull = '';
+    const thinkFilter = createThinkStreamFilter(onDelta);
+    const blocks = new Map();
+    let inputTokens = 0;
+    let outputTokens = 0;
+
+    await readSseEvents(response, (ev) => {
+      if (ev?.type === 'message_start' && ev.message?.usage) {
+        inputTokens = Number(ev.message.usage.input_tokens) || inputTokens;
+      } else if (ev?.type === 'message_delta' && ev.usage) {
+        outputTokens = Number(ev.usage.output_tokens) || outputTokens;
+      } else if (ev?.type === 'content_block_start' && ev.content_block) {
+        const idx = Number(ev.index) || 0;
+        if (ev.content_block.type === 'tool_use') {
+          blocks.set(idx, {
+            id: String(ev.content_block.id || `toolu_${Date.now()}_${idx}`),
+            name: String(ev.content_block.name || ''),
+            argsStr: '',
+            initialInput:
+              ev.content_block.input && typeof ev.content_block.input === 'object'
+                ? ev.content_block.input
+                : null,
+          });
+        }
+      } else if (ev?.type === 'content_block_delta' && ev.delta) {
+        if (ev.delta.type === 'text_delta' && typeof ev.delta.text === 'string') {
+          rawFull += ev.delta.text;
+          thinkFilter.push(ev.delta.text);
+        } else if (ev.delta.type === 'input_json_delta') {
+          const idx = Number(ev.index) || 0;
+          const b = blocks.get(idx);
+          if (b && typeof ev.delta.partial_json === 'string') {
+            b.argsStr += ev.delta.partial_json;
+          }
+        }
+      }
+    });
+    thinkFilter.flush();
+
+    const toolCalls = [];
+    for (const [, b] of [...blocks.entries()].sort((a, b) => a[0] - b[0])) {
+      if (!b.name) continue;
+      toolCalls.push({
+        id: b.id,
+        name: b.name,
+        args: b.argsStr.trim() ? parseJsonArgs(b.argsStr) : b.initialInput || {},
+      });
+    }
+    const usage = normalizeUsage({ input_tokens: inputTokens, output_tokens: outputTokens });
+    const text = stripThinkTags(rawFull);
+    return usage ? { text, toolCalls, usage } : { text, toolCalls };
   }
 
   if (normalized.protocol === 'gemini') {
@@ -800,30 +1182,64 @@ async function streamTurn({
       generationConfig: { temperature: 0.2 },
     };
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
-    const response = await fetchFn(url, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(body),
-      signal,
-    });
+    const decls = formatToolsForGemini(effectiveTools);
+    if (decls) body.tools = decls;
+
+    const response = await fetchWithRetry(
+      fetchFn,
+      url,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        signal,
+      },
+      { signal, maxRetries: retries },
+    );
     if (!response.ok) throw new Error(await readErrorMessage(response));
     const ct = String(response.headers?.get?.('content-type') || '').toLowerCase();
     if (ct.includes('application/json')) {
       const parsed = parseGeminiResponse(await response.json());
       if (parsed.text && typeof onDelta === 'function') onDelta(parsed.text);
-      return { text: parsed.text };
+      return parsed;
     }
-    const text = await readSseDeltas(
-      response,
-      (p) =>
-        (Array.isArray(p?.candidates?.[0]?.content?.parts) ? p.candidates[0].content.parts : [])
-          .map((part) => (typeof part?.text === 'string' ? part.text : ''))
-          .join(''),
-      onDelta,
-    );
-    return { text };
+
+    let rawFull = '';
+    const thinkFilter = createThinkStreamFilter(onDelta);
+    const toolCalls = [];
+    let usage = null;
+
+    await readSseEvents(response, (ev) => {
+      if (ev?.usageMetadata) {
+        usage = normalizeUsage(ev.usageMetadata) || usage;
+      }
+      const parts = Array.isArray(ev?.candidates?.[0]?.content?.parts)
+        ? ev.candidates[0].content.parts
+        : [];
+      for (const part of parts) {
+        if (!part) continue;
+        if (typeof part.text === 'string' && !part.thought) {
+          rawFull += part.text;
+          thinkFilter.push(part.text);
+        } else if (part.functionCall && part.functionCall.name) {
+          toolCalls.push({
+            id: `gemini_${Date.now()}_${toolCalls.length}`,
+            name: String(part.functionCall.name),
+            args:
+              part.functionCall.args && typeof part.functionCall.args === 'object'
+                ? part.functionCall.args
+                : {},
+            rawPart: part,
+          });
+        }
+      }
+    });
+    thinkFilter.flush();
+    const text = stripThinkTags(rawFull);
+    return usage ? { text, toolCalls, usage } : { text, toolCalls };
   }
 
+  // OpenAI-совместимый протокол
   const url = resolveChatCompletionsUrl(endpointCheck.url);
   const headers = { 'Content-Type': 'application/json' };
   if (key) headers.Authorization = `Bearer ${key}`;
@@ -831,33 +1247,106 @@ async function streamTurn({
     headers['HTTP-Referer'] = 'https://github.com/octomood/tiktok-octo';
     headers['X-Title'] = 'TikTok Octo';
   }
-  const response = await fetchFn(url, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
-      model: normalized.model,
-      messages: buildOpenAiMessages(systemPrompt, messages),
-      temperature: 0.2,
-      stream: true,
-    }),
-    signal,
-  });
-  if (!response.ok) throw new Error(await readErrorMessage(response));
+  const body = {
+    model: normalized.model,
+    messages: buildOpenAiMessages(systemPrompt, messages),
+    temperature: 0.2,
+    stream: true,
+  };
+  if (effectiveTools.length) {
+    body.tools = formatToolsForOpenAi(effectiveTools);
+    body.tool_choice = 'auto';
+  }
+
+  const response = await fetchWithRetry(
+    fetchFn,
+    url,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    },
+    { signal, maxRetries: retries },
+  );
+  if (!response.ok) {
+    const errText = await readErrorMessage(response);
+    if (
+      effectiveTools.length &&
+      (response.status === 400 || response.status === 422) &&
+      /\btools?\b|\bfunction/i.test(errText)
+    ) {
+      return streamTurn({
+        config: normalized,
+        apiKey: key,
+        systemPrompt,
+        messages,
+        tools: [],
+        allowTools: false,
+        fetchFn,
+        signal,
+        onDelta,
+        retries,
+      });
+    }
+    throw new Error(errText);
+  }
   const ct = String(response.headers?.get?.('content-type') || '').toLowerCase();
   if (ct.includes('application/json')) {
     const parsed = parseOpenAiResponse(await response.json());
     if (parsed.text && typeof onDelta === 'function') onDelta(parsed.text);
-    return { text: parsed.text };
+    return parsed;
   }
-  const text = await readSseDeltas(
-    response,
-    (p) => {
-      const d = p?.choices?.[0]?.delta?.content ?? p?.choices?.[0]?.text ?? '';
-      return typeof d === 'string' ? d : '';
-    },
-    onDelta,
-  );
-  return { text };
+
+  let rawFull = '';
+  const thinkFilter = createThinkStreamFilter(onDelta);
+  const toolMap = new Map();
+  let usage = null;
+
+  await readSseEvents(response, (ev) => {
+    if (ev?.usage) usage = normalizeUsage(ev.usage) || usage;
+    const choice = ev?.choices?.[0];
+    if (!choice) return;
+    const delta = choice.delta || {};
+    const piece = typeof delta.content === 'string' ? delta.content : choice.text || '';
+    if (typeof piece === 'string' && piece) {
+      rawFull += piece;
+      thinkFilter.push(piece);
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (let i = 0; i < delta.tool_calls.length; i += 1) {
+        const tc = delta.tool_calls[i];
+        const idx = Number.isInteger(tc?.index) ? tc.index : i;
+        let entry = toolMap.get(idx);
+        if (!entry) {
+          entry = {
+            id: String(tc?.id || `call_${Date.now()}_${idx}`),
+            name: '',
+            argsStr: '',
+          };
+          toolMap.set(idx, entry);
+        }
+        if (tc?.id) entry.id = String(tc.id);
+        if (tc?.function?.name) entry.name += String(tc.function.name);
+        if (typeof tc?.function?.arguments === 'string') {
+          entry.argsStr += tc.function.arguments;
+        }
+      }
+    }
+  });
+  thinkFilter.flush();
+
+  const toolCalls = [];
+  for (const [, entry] of [...toolMap.entries()].sort((a, b) => a[0] - b[0])) {
+    if (!entry.name) continue;
+    toolCalls.push({
+      id: entry.id,
+      name: entry.name,
+      args: parseJsonArgs(entry.argsStr),
+    });
+  }
+  const text = stripThinkTags(rawFull);
+  return usage ? { text, toolCalls, usage } : { text, toolCalls };
 }
 
 /**
@@ -924,6 +1413,10 @@ module.exports = {
   normalizeConfig,
   parseJsonArgs,
   stripThinkTags,
+  createThinkStreamFilter,
+  trimConversation,
+  normalizeUsage,
+  fetchWithRetry,
   parseOpenAiResponse,
   parseAnthropicResponse,
   parseGeminiResponse,

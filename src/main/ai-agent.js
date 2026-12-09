@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const { session, safeStorage } = require('electron');
-const { ctx, activeContents, pushState, setPopover, toast } = require('./app-context');
+const { ctx, activeContents, pushState, setPopover, layout, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { parseProxy } = require('./proxy-url');
 const pageNetwork = require('./plugins/page-network');
@@ -12,6 +12,7 @@ const {
   validateEndpointUrl,
   maskApiKey,
   normalizeConfig,
+  trimConversation,
   completeTurn,
   streamTurn,
   fetchModels,
@@ -21,21 +22,27 @@ const {
   executeTool,
   executeConfirmation,
   verifyInstalledPluginRuntime,
+  captureCurrentFrame,
+  isToolParallelSafe,
+  sanitizeToolResultForLlm,
 } = require('./ai-tools');
+const { defaultStore: aiStore } = require('./ai-store');
 const logger = require('./logger');
 
 /**
- * ИИ-агент «Окти» в TikTok Octo.
+ * ИИ-агент «Окти» в TikTok Octo (версия 2.0).
  *
  * Хранит настройки провайдера и зашифрованный API-ключ в main-процессе,
- * ведёт диалог с поддержкой tool calling (управление клиентом, поиск,
- * настройки, скачивание видео, чат, создание и применение плагинов) и
- * отдаёт в renderer только безопасную сводку без сырых секретов.
+ * поддерживает потоковый вывод с tool calling, параллельный запуск
+ * инструментов чтения, зрение (снимок экрана/кадра + вложения пользователя),
+ * сохраняемые многопоточные диалоги и долговременную память.
  */
 
-const MAX_TOOL_STEPS = 10;
-const MAX_CHAT_HISTORY = 60;
-const REQUEST_TIMEOUT_MS = 90_000;
+const MAX_TOOL_STEPS = 14;
+const MAX_CHAT_HISTORY = 80;
+const STEP_TIMEOUT_MS = 65_000;
+const TOTAL_TIMEOUT_MS = 240_000;
+const STREAM_THROTTLE_MS = 35;
 
 const SYSTEM_PROMPT = [
   'Ты — Окти (Octi), точный, умный и дружелюбный встроенный ИИ-ассистент десктоп-клиента TikTok Octo.',
@@ -44,13 +51,16 @@ const SYSTEM_PROMPT = [
   'Выбор правильного инструмента (СТРОГАЯ ИЕРАРХИЯ):',
   '1) Правки интерфейса самого приложения TikTok Octo (изменить цвет, шрифт, размер, текст, иконку или скрыть кнопку «Настройки»/шапку/элементы оболочки, добавить кнопку в верхнюю полосу, поменять кастомную палитру цветов, радужное переливание или шрифт оболочки) → ВСЕГДА используй `customize_ui` (НИКОГДА не пиши для этого плагин!).',
   '2) Настройки клиента, тема, AMOLED, палитра, косметика, фильтры, фокус, таймер сна, картинка видео, субтитры, плеер → `configure_settings` / `control_player`.',
-  '3) Действия на странице TikTok (лайк, избранное, подписка, комментарии, поиск, переходы, вкладки, скачивание, чат) → `tiktok_interact`, `tiktok_search`, `tiktok_navigate`, `manage_tabs`, `download_current_video`, `library_and_notes`, `chat_action`, `app_actions`.',
-  '4) Сборки и официальный каталог плагинов → `bundle_tools`.',
-  '5) Новые самостоятельные функции (окно-инструмент вроде калькулятора/блокнота/таймера ИЛИ изменения сайта tiktok.com через CSS/скрипт) → `plugin_tools`.',
+  '3) Действия на странице TikTok (лайк, избранное, подписка, комментарии, список роликов/субтитры, поиск, переходы, вкладки, скачивание, библиотека, чат) → `tiktok_interact`, `tiktok_search`, `tiktok_navigate`, `manage_tabs`, `download_current_video`, `library_and_notes`, `chat_action`, `app_actions`.',
+  '4) Визуальный анализ («что на экране/видео», текст на кадре, проверка вёрстки) → `inspect_visual` (получит реальный снимок экрана для анализа).',
+  '5) Статистика просмотров и управление загрузками → `watch_stats_and_downloads`.',
+  '6) Долговременная память о предпочтениях пользователя («запомни…», «забудь…», «что ты помнишь») → `agent_memory`. Сохраняй только устойчивые предпочтения, не засоряй память разовыми просьбами.',
+  '7) Сборки и официальный каталог плагинов → `bundle_tools`.',
+  '8) Новые самостоятельные функции (окно-инструмент вроде калькулятора/блокнота/таймера ИЛИ изменения сайта tiktok.com через CSS/скрипт) → `plugin_tools`. Для точечных правок существующего плагина предпочитай `patch_file` вместо полной перезаписи; чтобы сразу открыть окно/кнопку активного плагина — используй `trigger_action`.',
   '',
   'Железные правила послушания:',
   '1) Всегда делай ровно то, что попросил пользователь — не подменяй просьбу другим действием и не трогай чужие плагины.',
-  '2) НИКОГДА не перезаписывай существующий плагин с другой задачей по чужому id: для новой идеи придумывай новый id (например `ai.<slug>`). Перед изменением существующего плагина сначала прочитай его файлы (`read_files`) и обнови с `updateExisting: true`.',
+  '2) НИКОГДА не перезаписывай существующий плагин с другой задачей по чужому id: для новой идеи придумывай новый id (например `ai.<slug>`). Перед изменением существующего плагина сначала прочитай его файлы (`read_files`) и обнови с `patch_file` или `create_or_update` (`updateExisting: true`).',
   '3) Перед созданием плагина вызови `plugin_tools(action="get_docs")`, если ещё не читал спецификацию в этом диалоге.',
   '4) Правила написания UI-плагинов:',
   '   - Для инструментов, виджетов и калькуляторов — отдельное окно (`permissions: ["ui:window"]`), кнопка через `octo.ui.toolbar.add({ id, title, icon, run: () => octo.ui.window.open({ id, title, file: "panel.html", width, height }) })`.',
@@ -60,7 +70,7 @@ const SYSTEM_PROMPT = [
   '   - `page:css` работает ТОЛЬКО на `tiktok.com` и не может менять оболочку клиента (`#btnPanel` и т. п.).',
   '   - В `panel.html` подключай `<link rel="stylesheet" href="__octo_ui.css" />` и внешний `<script src="panel.js"></script>` (строгий CSP: без inline `<script>` и без `onclick=`).',
   '5) Если инструмент вернул `requiresConfirmation=true`, карточка подтверждения уже показана в чате внизу — просто объясни, что готово, и попроси нажать «Подтвердить» в карточке.',
-  '6) Никогда не упоминай в ответе пользователю внутренние технические имена инструментов и полей (`customize_ui`, `tiktok_interact`, `library_and_notes` и т. д.) и не выдумывай несуществующие меню.',
+  '6) Никогда не упоминай в ответе пользователю внутренние технические имена инструментов и полей (`customize_ui`, `tiktok_interact`, `inspect_visual`, `agent_memory`, `library_and_notes` и т. д.) и не выдумывай несуществующие меню.',
 ].join('\n');
 
 function buildSystemPrompt(cfg) {
@@ -83,16 +93,35 @@ function buildSystemPrompt(cfg) {
     })`;
   });
   const customizedIds = Object.keys(ctx.uiCustom || {});
+  const statsToday = ctx.stats?.today;
+  const memories = aiStore.listMemories();
 
   const contextLines = [
     '',
     'Текущее состояние TikTok Octo (живой снимок):',
     `- Страница: ${pageUrl || 'не открыта'}${pageTitle ? ` (${String(pageTitle).slice(0, 80)})` : ''}`,
     `- Тема: режим=${ctx.themeMode || 'dark'}, палитра=${ctx.themePalette || 'octo-lavender'}, AMOLED=${Boolean(ctx.themeAmoled)}`,
+    `- Статистика сегодня: ${statsToday ? `${statsToday.minutes || 0} мин, ${statsToday.videos || 0} роликов` : 'нет данных'}`,
     `- Кастомно оформленные компоненты оболочки: ${customizedIds.length ? customizedIds.slice(0, 20).join(', ') : 'нет'}`,
     `- Подтверждение перед плагинами/чатом: ${cfg?.confirmActions !== false ? 'включено' : 'выключено'}`,
+    `- Автопочинка плагинов при сбое запуска: ${cfg?.autoFixPlugins !== false ? 'включена' : 'выключена'}`,
     `- Установленные плагины (${pluginsList.length}): ${pluginsList.length ? pluginsList.join('; ') : 'нет'}`,
   ];
+
+  if (memories.length) {
+    contextLines.push('', 'Долговременная память о пользователе:');
+    for (const m of memories.slice(0, 25)) {
+      contextLines.push(`- [${m.category}] ${m.text}`);
+    }
+  }
+
+  if (cfg?.customInstructions) {
+    contextLines.push(
+      '',
+      'Персональные инструкции пользователя (соблюдай их, если не противоречат безопасности):',
+      cfg.customInstructions,
+    );
+  }
 
   return `${SYSTEM_PROMPT}\n${contextLines.join('\n')}`;
 }
@@ -106,8 +135,6 @@ let lastError = '';
 let testStatus = { state: 'idle', text: '' };
 let modelsStatus = { state: 'idle', text: '' };
 let availableModels = [];
-let chatMessages = [];
-let llmConversation = [];
 const pendingConfirmations = new Map();
 
 function canEncryptKey() {
@@ -176,11 +203,27 @@ function writeConfig(patch) {
   return merged;
 }
 
+function emitStream(threadId, messageId, text, streaming = true) {
+  const win = ctx.win;
+  if (!win || win.isDestroyed() || !win.webContents || win.webContents.isDestroyed()) return;
+  try {
+    win.webContents.send('octo:ai-stream', {
+      threadId,
+      messageId,
+      text: String(text || ''),
+      streaming: Boolean(streaming),
+    });
+  } catch {
+    /* окно могло закрыться */
+  }
+}
+
 function buildStateSnapshot() {
   const cfg = readConfig();
   const apiKey = readApiKey();
   const preset = getPreset(cfg.provider);
   const effectiveModels = availableModels.length ? availableModels : preset.models || [];
+  const activeThread = aiStore.getActiveThread();
   return {
     enabled: cfg.enabled,
     mood,
@@ -191,6 +234,9 @@ function buildStateSnapshot() {
     model: cfg.model,
     confirmActions: cfg.confirmActions,
     useAppProxy: cfg.useAppProxy,
+    autoFixPlugins: cfg.autoFixPlugins,
+    customInstructions: cfg.customInstructions,
+    wideDrawer: cfg.wideDrawer,
     requiresKey: Boolean(preset.requiresKey),
     hasApiKey: Boolean(apiKey),
     apiKeyMask: maskApiKey(apiKey),
@@ -207,9 +253,16 @@ function buildStateSnapshot() {
       requiresKey: p.requiresKey,
       models: p.models,
     })),
-    messages: chatMessages.map((m) => ({
+    activeThreadId: activeThread.id,
+    threads: aiStore.listThreadsSummary(),
+    memories: aiStore.listMemories(),
+    messages: (activeThread.messages || []).map((m) => ({
       ...m,
-      steps: Array.isArray(m.steps) ? m.steps.slice() : [],
+      images: Array.isArray(m.images) ? m.images.map((img) => ({ ...img })) : undefined,
+      steps: Array.isArray(m.steps)
+        ? m.steps.map((s) => (typeof s === 'string' ? { label: s, status: 'done' } : { ...s }))
+        : [],
+      usage: m.usage ? { ...m.usage } : null,
       confirmation: m.confirmation ? { ...m.confirmation } : null,
     })),
   };
@@ -222,6 +275,7 @@ function publish() {
 }
 
 function sync() {
+  aiStore.load();
   publish();
 }
 
@@ -269,10 +323,22 @@ function updateConfig(patch = {}) {
   if (typeof patch.model === 'string') nextPatch.model = patch.model.trim();
   if (typeof patch.confirmActions === 'boolean') nextPatch.confirmActions = patch.confirmActions;
   if (typeof patch.useAppProxy === 'boolean') nextPatch.useAppProxy = patch.useAppProxy;
+  if (typeof patch.autoFixPlugins === 'boolean') nextPatch.autoFixPlugins = patch.autoFixPlugins;
+  if (typeof patch.customInstructions === 'string') {
+    nextPatch.customInstructions = patch.customInstructions.trim().slice(0, 2000);
+  }
+  if (typeof patch.wideDrawer === 'boolean') nextPatch.wideDrawer = patch.wideDrawer;
   if (typeof patch.enabled === 'boolean') nextPatch.enabled = patch.enabled;
 
   const saved = writeConfig(nextPatch);
-  testStatus = { state: 'idle', text: '' };
+  if (
+    'provider' in nextPatch ||
+    'protocol' in nextPatch ||
+    'baseUrl' in nextPatch ||
+    'model' in nextPatch
+  ) {
+    testStatus = { state: 'idle', text: '' };
+  }
   if (mood === 'error') {
     mood = 'normal';
     lastError = '';
@@ -282,8 +348,13 @@ function updateConfig(patch = {}) {
     protocol: saved.protocol,
     confirmActions: saved.confirmActions,
     useAppProxy: saved.useAppProxy,
+    autoFixPlugins: saved.autoFixPlugins,
+    wideDrawer: saved.wideDrawer,
   });
   publish();
+  if ('wideDrawer' in nextPatch && ctx.popover === 'agent') {
+    layout();
+  }
   return { ok: true, state: ctx.aiAgent };
 }
 
@@ -356,6 +427,7 @@ async function testConnection() {
       tools: [],
       fetchFn,
       signal: controller.signal,
+      retries: 1,
     });
     const text = `Подключено (${cfg.model})`;
     testStatus = { state: 'done', text };
@@ -411,6 +483,29 @@ function stepLabel(toolName, args = {}) {
   switch (toolName) {
     case 'get_app_context':
       return 'Читаю состояние клиента';
+    case 'inspect_visual':
+      return args.target === 'video_frame' ? 'Смотрю кадр видео' : 'Смотрю экран TikTok';
+    case 'agent_memory': {
+      const labels = {
+        list: 'Читаю память',
+        save: 'Запоминаю предпочтение',
+        delete: 'Удаляю из памяти',
+        clear: 'Очищаю память',
+      };
+      return labels[args.action] || 'Работа с памятью';
+    }
+    case 'watch_stats_and_downloads': {
+      const labels = {
+        get_stats: 'Читаю статистику просмотров',
+        list_downloads: 'Смотрю список загрузок',
+        open_download: 'Открываю файл загрузки',
+        pause_download: 'Ставлю загрузку на паузу',
+        resume_download: 'Возобновляю загрузку',
+        cancel_download: 'Отменяю загрузку',
+        clear_finished_downloads: 'Очищаю завершённые загрузки',
+      };
+      return labels[args.action] || 'Статистика и загрузки';
+    }
     case 'tiktok_interact': {
       const labels = {
         like: 'Ставлю лайк',
@@ -426,6 +521,8 @@ function stepLabel(toolName, args = {}) {
         copy_link: 'Копирую ссылку',
         open_author: 'Открываю профиль автора',
         read_page: 'Читаю элементы страницы',
+        read_feed_items: 'Читаю список роликов',
+        read_subtitles: 'Читаю субтитры',
       };
       return labels[args.action] || 'Действие на странице';
     }
@@ -473,6 +570,10 @@ function stepLabel(toolName, args = {}) {
       if (args.action === 'get_docs') return 'Изучаю API плагинов';
       if (args.action === 'diagnose') return 'Проверяю работу плагина';
       if (args.action === 'create_or_update') return 'Собираю плагин';
+      if (args.action === 'patch_file') {
+        return `Правлю файл ${String(args.file || 'плагина').slice(0, 28)}`;
+      }
+      if (args.action === 'trigger_action') return 'Запускаю плагин';
       return 'Управление плагинами';
     default:
       if (typeof toolName === 'string' && toolName.startsWith('plugin__')) {
@@ -482,13 +583,28 @@ function stepLabel(toolName, args = {}) {
   }
 }
 
-function trimHistory() {
-  if (chatMessages.length > MAX_CHAT_HISTORY) {
-    chatMessages = chatMessages.slice(-MAX_CHAT_HISTORY);
+function summarizeStepResult(result) {
+  if (!result || typeof result !== 'object') return '';
+  if (result.requiresConfirmation) {
+    return result.summary || result.title || 'Требуется подтверждение';
   }
-  if (llmConversation.length > MAX_CHAT_HISTORY * 2) {
-    llmConversation = llmConversation.slice(-(MAX_CHAT_HISTORY * 2));
+  if (result.ok === false) return String(result.error || 'Ошибка').slice(0, 140);
+  if (result.mode && result.width) return `${result.width}×${result.height}`;
+  if (typeof result.count === 'number') return `Найдено: ${result.count}`;
+  if (result.plugin?.name) return `${result.plugin.name} v${result.plugin.version || ''}`.trim();
+  if (result.exported?.filename) return result.exported.filename;
+  if (result.memory?.text) return result.memory.text.slice(0, 80);
+  return '';
+}
+
+function trimActiveThreadHistory(thread) {
+  if (thread.messages.length > MAX_CHAT_HISTORY) {
+    thread.messages = thread.messages.slice(-MAX_CHAT_HISTORY);
   }
+  thread.llmConversation = trimConversation(thread.llmConversation, {
+    maxMessages: MAX_CHAT_HISTORY * 2,
+    keepImagesLastTurns: 2,
+  });
 }
 
 function sanitizeConfirmationCard(confirmId, res) {
@@ -507,9 +623,362 @@ function sanitizeConfirmationCard(confirmId, res) {
   };
 }
 
-async function sendMessage(rawText) {
-  const text = typeof rawText === 'string' ? rawText.trim() : '';
-  if (!text) return { ok: false, error: 'Введите сообщение для Окти' };
+function addUsage(acc, next) {
+  if (!next) return acc;
+  return {
+    inputTokens: (acc?.inputTokens || 0) + (next.inputTokens || 0),
+    outputTokens: (acc?.outputTokens || 0) + (next.outputTokens || 0),
+    totalTokens: (acc?.totalTokens || 0) + (next.totalTokens || 0),
+  };
+}
+
+function createStepAbortController(parentSignal, timeoutMs) {
+  const stepCtrl = new AbortController();
+  const onParentAbort = () => stepCtrl.abort(parentSignal.reason || new Error('stopped'));
+  if (parentSignal.aborted) {
+    onParentAbort();
+  } else {
+    parentSignal.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => stepCtrl.abort(new Error('timeout')), timeoutMs);
+  if (typeof timer.unref === 'function') timer.unref();
+  return {
+    controller: stepCtrl,
+    cleanup() {
+      clearTimeout(timer);
+      parentSignal.removeEventListener('abort', onParentAbort);
+    },
+  };
+}
+
+function normalizeUserChatImages(rawImages) {
+  if (!Array.isArray(rawImages) || !rawImages.length) return [];
+  const budget = { left: 4 * 1024 * 1024 };
+  const out = [];
+  for (const raw of rawImages) {
+    if (out.length >= 3) break;
+    const parsed = normalizePluginImageItem(raw, budget);
+    if (parsed) {
+      out.push({
+        mimeType: parsed.mimeType,
+        base64: parsed.base64,
+        dataUrl: `data:${parsed.mimeType};base64,${parsed.base64}`,
+      });
+    }
+  }
+  return out;
+}
+
+async function runAgentLoop({ thread, assistantMsg, cfg, apiKey }) {
+  const startedAt = Date.now();
+  activeBusy = true;
+  mood = 'writing';
+  lastError = '';
+  const controller = new AbortController();
+  activeController = controller;
+  const totalTimer = setTimeout(() => controller.abort(new Error('timeout')), TOTAL_TIMEOUT_MS);
+  if (typeof totalTimer.unref === 'function') totalTimer.unref();
+  publish();
+
+  let totalUsage = null;
+
+  const streamTurnLive = async ({ systemPrompt, messages, tools, allowTools = true, fetchFn }) => {
+    const stepScope = createStepAbortController(controller.signal, STEP_TIMEOUT_MS);
+    let streamedText = '';
+    let lastEmitAt = 0;
+    let pendingTimer = null;
+
+    const flushStream = () => {
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+      lastEmitAt = Date.now();
+      assistantMsg.text = streamedText;
+      emitStream(thread.id, assistantMsg.id, streamedText, true);
+    };
+
+    try {
+      const turn = await streamTurn({
+        config: cfg,
+        apiKey,
+        systemPrompt,
+        messages,
+        tools,
+        allowTools,
+        fetchFn,
+        signal: stepScope.controller.signal,
+        onDelta: (delta) => {
+          if (!delta) return;
+          streamedText += delta;
+          const now = Date.now();
+          if (now - lastEmitAt >= STREAM_THROTTLE_MS) {
+            flushStream();
+          } else if (!pendingTimer) {
+            pendingTimer = setTimeout(flushStream, STREAM_THROTTLE_MS);
+            if (typeof pendingTimer.unref === 'function') pendingTimer.unref();
+          }
+        },
+      });
+      if (pendingTimer) {
+        clearTimeout(pendingTimer);
+        pendingTimer = null;
+      }
+      if (turn.usage) totalUsage = addUsage(totalUsage, turn.usage);
+      return turn;
+    } finally {
+      if (pendingTimer) clearTimeout(pendingTimer);
+      stepScope.cleanup();
+    }
+  };
+
+  try {
+    const fetchFn = await getOutboundFetch(cfg);
+    let finalReply = '';
+    let preparedConfirmation = null;
+
+    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
+      if (controller.signal.aborted) throw new Error('Остановлено пользователем');
+      const sysPrompt = buildSystemPrompt(cfg);
+      const pluginTools = require('./plugins').getAiTools?.() || [];
+      const turnTools = pluginTools.length
+        ? [...TOOL_DEFINITIONS, ...pluginTools]
+        : TOOL_DEFINITIONS;
+      const safeMessages = trimConversation(thread.llmConversation, {
+        maxMessages: MAX_CHAT_HISTORY * 2,
+        keepImagesLastTurns: 2,
+      });
+
+      const turn = await streamTurnLive({
+        systemPrompt: sysPrompt,
+        messages: safeMessages,
+        tools: turnTools,
+        allowTools: true,
+        fetchFn,
+      });
+
+      if (!turn.toolCalls || turn.toolCalls.length === 0) {
+        finalReply = turn.text || 'Готово!';
+        thread.llmConversation.push({ role: 'assistant', content: finalReply });
+        break;
+      }
+
+      // Если перед вызовом инструмента пришёл предварительный текст, очищаем его из пузыря,
+      // чтобы финальный ответ после инструментов стримился чисто.
+      if (assistantMsg.text) {
+        assistantMsg.text = '';
+        emitStream(thread.id, assistantMsg.id, '', true);
+      }
+
+      thread.llmConversation.push({
+        role: 'assistant',
+        content: turn.text || '',
+        toolCalls: turn.toolCalls,
+      });
+
+      const canRunParallel =
+        turn.toolCalls.length > 1 &&
+        turn.toolCalls.every(
+          (tc) =>
+            !(typeof tc.name === 'string' && tc.name.startsWith('plugin__')) &&
+            isToolParallelSafe(tc.name, tc.args),
+        );
+
+      const stepEntries = turn.toolCalls.map((tc) => {
+        const entry = {
+          label: stepLabel(tc.name, tc.args),
+          tool: tc.name,
+          status: 'running',
+          detail: '',
+          durationMs: 0,
+        };
+        assistantMsg.steps.push(entry);
+        return entry;
+      });
+      publish();
+
+      const runOneTool = async (tc, stepEntry) => {
+        const t0 = Date.now();
+        let result;
+        try {
+          if (typeof tc.name === 'string' && tc.name.startsWith('plugin__')) {
+            result = await require('./plugins').invokeAiTool(tc.name, tc.args);
+          } else {
+            result = await executeTool(tc.name, tc.args, {
+              confirmActions: cfg.confirmActions,
+            });
+          }
+        } catch (err) {
+          result = { ok: false, error: err?.message || 'Ошибка инструмента' };
+        }
+        stepEntry.durationMs = Math.max(1, Date.now() - t0);
+        stepEntry.status = result?.ok === false ? 'error' : 'done';
+        stepEntry.detail = summarizeStepResult(result);
+        return result;
+      };
+
+      let results;
+      if (canRunParallel) {
+        results = await Promise.all(
+          turn.toolCalls.map((tc, idx) => runOneTool(tc, stepEntries[idx])),
+        );
+      } else {
+        results = [];
+        for (let idx = 0; idx < turn.toolCalls.length; idx += 1) {
+          if (controller.signal.aborted) throw new Error('Остановлено пользователем');
+          const res = await runOneTool(turn.toolCalls[idx], stepEntries[idx]);
+          results.push(res);
+          publish();
+        }
+      }
+
+      const attachedImages = [];
+
+      for (let idx = 0; idx < turn.toolCalls.length; idx += 1) {
+        const tc = turn.toolCalls[idx];
+        const result = results[idx];
+
+        if (result?._attachImage?.base64 && result?._attachImage?.mimeType) {
+          attachedImages.push({
+            mimeType: result._attachImage.mimeType,
+            base64: result._attachImage.base64,
+          });
+        }
+
+        if (result?.requiresConfirmation) {
+          if (preparedConfirmation) {
+            thread.llmConversation.push({
+              role: 'tool',
+              toolCallId: tc.id,
+              name: tc.name,
+              content: JSON.stringify({
+                ok: false,
+                skipped: true,
+                note: 'Карточка подтверждения уже показана пользователю.',
+              }),
+            });
+          } else {
+            preparedConfirmation = result;
+            const confirmId = crypto.randomUUID();
+            pendingConfirmations.set(confirmId, { ...result, threadId: thread.id });
+            assistantMsg.confirmation = sanitizeConfirmationCard(confirmId, result);
+            const llmToolResult = {
+              ok: true,
+              requiresConfirmation: true,
+              title: result.title,
+              summary: result.summary,
+              note: 'Карточка подтверждения показана пользователю в окне Окти.',
+            };
+            thread.llmConversation.push({
+              role: 'tool',
+              toolCallId: tc.id,
+              name: tc.name,
+              content: JSON.stringify(llmToolResult),
+            });
+          }
+        } else {
+          thread.llmConversation.push({
+            role: 'tool',
+            toolCallId: tc.id,
+            name: tc.name,
+            content: sanitizeToolResultForLlm(result),
+          });
+        }
+      }
+
+      if (attachedImages.length) {
+        thread.llmConversation.push({
+          role: 'user',
+          content: '[Система] Вот запрошенный снимок экрана для визуального анализа.',
+          images: attachedImages.slice(0, 2),
+        });
+      }
+      publish();
+
+      if (preparedConfirmation) {
+        const summaryMessages = trimConversation(thread.llmConversation, {
+          maxMessages: MAX_CHAT_HISTORY * 2,
+          keepImagesLastTurns: 2,
+        });
+        const summaryTurn = await streamTurnLive({
+          systemPrompt: buildSystemPrompt(cfg),
+          messages: summaryMessages,
+          tools: [],
+          allowTools: false,
+          fetchFn,
+        });
+        finalReply = summaryTurn.text || 'Готово! Нажмите «Подтвердить» в карточке ниже.';
+        thread.llmConversation.push({ role: 'assistant', content: finalReply });
+        break;
+      }
+
+      if (step === MAX_TOOL_STEPS - 1 && !finalReply) {
+        finalReply = turn.text || 'Действия выполнены.';
+        thread.llmConversation.push({ role: 'assistant', content: finalReply });
+      }
+    }
+
+    assistantMsg.text = finalReply;
+    assistantMsg.durationMs = Math.max(1, Date.now() - startedAt);
+    if (totalUsage) assistantMsg.usage = totalUsage;
+    mood = 'normal';
+    lastError = '';
+    activeBusy = false;
+    activeController = null;
+    trimActiveThreadHistory(thread);
+    aiStore.touchActiveThread();
+    emitStream(thread.id, assistantMsg.id, finalReply, false);
+    publish();
+    logger.info('ai-agent', 'turn completed', {
+      durationMs: assistantMsg.durationMs,
+      steps: assistantMsg.steps.length,
+      tokens: totalUsage?.totalTokens || 0,
+    });
+    return { ok: true, reply: finalReply };
+  } catch (err) {
+    const aborted = controller.signal.aborted || err?.name === 'AbortError';
+    const isTimeout = controller.signal.reason?.message === 'timeout' || err?.message === 'timeout';
+    const msg = isTimeout
+      ? 'Таймаут ожидания ответа от модели'
+      : aborted
+        ? 'Запрос остановлен'
+        : err?.message || 'Не удалось получить ответ от модели';
+    // Помечаем незавершённые running-шаги как ошибочные.
+    for (const s of assistantMsg.steps) {
+      if (s && typeof s === 'object' && s.status === 'running') {
+        s.status = 'error';
+      }
+    }
+    assistantMsg.error = msg;
+    assistantMsg.text = assistantMsg.text || msg;
+    assistantMsg.durationMs = Math.max(1, Date.now() - startedAt);
+    if (totalUsage) assistantMsg.usage = totalUsage;
+    mood = aborted && !isTimeout ? 'normal' : 'error';
+    lastError = mood === 'error' ? msg : '';
+    activeBusy = false;
+    activeController = null;
+    trimActiveThreadHistory(thread);
+    aiStore.touchActiveThread();
+    emitStream(thread.id, assistantMsg.id, assistantMsg.text, false);
+    logger.warn('ai-agent', 'turn failed', { aborted, isTimeout, error: msg });
+    publish();
+    return { ok: false, error: msg };
+  } finally {
+    clearTimeout(totalTimer);
+  }
+}
+
+async function sendMessage(rawInput) {
+  const payload =
+    rawInput && typeof rawInput === 'object' && !Array.isArray(rawInput)
+      ? rawInput
+      : { text: rawInput };
+  const rawText = typeof payload.text === 'string' ? payload.text.trim() : '';
+  const attachedImages = normalizeUserChatImages(payload.images);
+
+  if (!rawText && !attachedImages.length) {
+    return { ok: false, error: 'Введите сообщение для Окти' };
+  }
   if (activeBusy) return { ok: false, error: 'Окти уже отвечает на предыдущий запрос' };
 
   const cfg = readConfig();
@@ -530,10 +999,20 @@ async function sendMessage(rawText) {
     return { ok: false, error: lastError };
   }
 
+  const text = rawText || 'Что на этом изображении?';
+  const thread = aiStore.getActiveThread();
   const userMsg = {
     id: crypto.randomUUID(),
     role: 'user',
     text,
+    ...(attachedImages.length
+      ? {
+          images: attachedImages.map((img) => ({
+            mimeType: img.mimeType,
+            dataUrl: img.dataUrl,
+          })),
+        }
+      : {}),
     at: Date.now(),
   };
   const assistantMsg = {
@@ -543,165 +1022,121 @@ async function sendMessage(rawText) {
     steps: [],
     confirmation: null,
     error: '',
+    usage: null,
+    durationMs: 0,
     at: Date.now(),
   };
 
-  chatMessages.push(userMsg, assistantMsg);
-  llmConversation.push({ role: 'user', content: text });
-  trimHistory();
-
-  activeBusy = true;
-  mood = 'writing';
-  lastError = '';
-  const controller = new AbortController();
-  activeController = controller;
-  const timeout = setTimeout(() => controller.abort(new Error('timeout')), REQUEST_TIMEOUT_MS);
-  if (typeof timeout.unref === 'function') timeout.unref();
-  publish();
-
-  try {
-    const fetchFn = await getOutboundFetch(cfg);
-    let finalReply = '';
-    let preparedConfirmation = null;
-
-    for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
-      if (controller.signal.aborted) throw new Error('Остановлено пользователем');
-      const sysPrompt = buildSystemPrompt(cfg);
-      const pluginTools = require('./plugins').getAiTools?.() || [];
-      const turnTools = pluginTools.length
-        ? [...TOOL_DEFINITIONS, ...pluginTools]
-        : TOOL_DEFINITIONS;
-      const turn = await completeTurn({
-        config: cfg,
-        apiKey,
-        systemPrompt: sysPrompt,
-        messages: llmConversation,
-        tools: turnTools,
-        fetchFn,
-        signal: controller.signal,
-      });
-
-      if (!turn.toolCalls || turn.toolCalls.length === 0) {
-        finalReply = turn.text || 'Готово!';
-        llmConversation.push({ role: 'assistant', content: finalReply });
-        break;
-      }
-
-      llmConversation.push({
-        role: 'assistant',
-        content: turn.text || '',
-        toolCalls: turn.toolCalls,
-      });
-
-      for (const tc of turn.toolCalls) {
-        if (controller.signal.aborted) throw new Error('Остановлено пользователем');
-        assistantMsg.steps.push(stepLabel(tc.name, tc.args));
-        publish();
-
-        let result;
-        try {
-          if (typeof tc.name === 'string' && tc.name.startsWith('plugin__')) {
-            result = await require('./plugins').invokeAiTool(tc.name, tc.args);
-          } else {
-            result = await executeTool(tc.name, tc.args, {
-              confirmActions: cfg.confirmActions,
-            });
-          }
-        } catch (err) {
-          result = { ok: false, error: err?.message || 'Ошибка инструмента' };
+  thread.messages.push(userMsg, assistantMsg);
+  thread.llmConversation.push({
+    role: 'user',
+    content: text,
+    ...(attachedImages.length
+      ? {
+          images: attachedImages.map((img) => ({
+            mimeType: img.mimeType,
+            base64: img.base64,
+          })),
         }
+      : {}),
+  });
+  trimActiveThreadHistory(thread);
+  aiStore.touchActiveThread();
 
-        if (result?.requiresConfirmation) {
-          if (preparedConfirmation) {
-            llmConversation.push({
-              role: 'tool',
-              toolCallId: tc.id,
-              name: tc.name,
-              content: JSON.stringify({
-                ok: false,
-                skipped: true,
-                note: 'Карточка подтверждения уже показана пользователю.',
-              }),
-            });
-          } else {
-            preparedConfirmation = result;
-            const confirmId = crypto.randomUUID();
-            pendingConfirmations.set(confirmId, result);
-            assistantMsg.confirmation = sanitizeConfirmationCard(confirmId, result);
-            const llmToolResult = {
-              ok: true,
-              requiresConfirmation: true,
-              title: result.title,
-              summary: result.summary,
-              note: 'Карточка подтверждения показана пользователю в окне Окти.',
-            };
-            llmConversation.push({
-              role: 'tool',
-              toolCallId: tc.id,
-              name: tc.name,
-              content: JSON.stringify(llmToolResult),
-            });
-          }
-        } else {
-          llmConversation.push({
-            role: 'tool',
-            toolCallId: tc.id,
-            name: tc.name,
-            content: JSON.stringify(result),
-          });
-        }
-        publish();
-      }
+  return runAgentLoop({ thread, assistantMsg, cfg, apiKey });
+}
 
-      if (preparedConfirmation) {
-        const summaryTurn = await completeTurn({
-          config: cfg,
-          apiKey,
-          systemPrompt: buildSystemPrompt(cfg),
-          messages: llmConversation,
-          tools: [],
-          fetchFn,
-          signal: controller.signal,
-          allowTools: false,
-        });
-        finalReply = summaryTurn.text || 'Готово! Нажмите «Подтвердить» в карточке ниже.';
-        llmConversation.push({ role: 'assistant', content: finalReply });
-        break;
-      }
-
-      if (step === MAX_TOOL_STEPS - 1 && !finalReply) {
-        finalReply = turn.text || 'Действия выполнены.';
-        llmConversation.push({ role: 'assistant', content: finalReply });
-      }
-    }
-
-    assistantMsg.text = finalReply;
-    mood = 'normal';
-    lastError = '';
-    activeBusy = false;
-    activeController = null;
-    trimHistory();
-    publish();
-    return { ok: true, reply: finalReply };
-  } catch (err) {
-    const aborted = controller.signal.aborted;
-    const msg = aborted
-      ? controller.signal.reason?.message === 'timeout'
-        ? 'Таймаут ожидания ответа от модели'
-        : 'Запрос остановлен'
-      : err?.message || 'Не удалось получить ответ от модели';
-    assistantMsg.error = msg;
-    assistantMsg.text = assistantMsg.text || msg;
-    mood = aborted && controller.signal.reason?.message !== 'timeout' ? 'normal' : 'error';
-    lastError = mood === 'error' ? msg : '';
-    activeBusy = false;
-    activeController = null;
-    logger.warn('ai-agent', 'turn failed', { aborted, error: msg });
-    publish();
-    return { ok: false, error: msg };
-  } finally {
-    clearTimeout(timeout);
+async function regenerateLast(targetMessageId = '') {
+  if (activeBusy) return { ok: false, error: 'Окти уже отвечает на предыдущий запрос' };
+  const cfg = readConfig();
+  if (!cfg.enabled) {
+    return { ok: false, error: 'Включите ИИ-агента в экспериментальных настройках' };
   }
+  const apiKey = readApiKey();
+  const preset = getPreset(cfg.provider);
+  if (
+    preset.requiresKey &&
+    !apiKey &&
+    !/^https?:\/\/(?:127\.0\.0\.1|localhost|\[::1\])/i.test(cfg.baseUrl)
+  ) {
+    mood = 'error';
+    lastError = 'Привяжите API-ключ провайдера в настройках агента';
+    publish();
+    return { ok: false, error: lastError };
+  }
+
+  const thread = aiStore.getActiveThread();
+  const msgs = thread.messages;
+  if (!msgs.length) return { ok: false, error: 'Нечего повторять' };
+
+  let assistIdx = msgs.length - 1;
+  if (targetMessageId) {
+    const found = msgs.findIndex((m) => m.id === targetMessageId && m.role === 'assistant');
+    if (found >= 0) assistIdx = found;
+  }
+  if (msgs[assistIdx]?.role !== 'assistant') {
+    return { ok: false, error: 'Выберите ответ Окти для повтора' };
+  }
+  const userIdx = assistIdx - 1;
+  if (userIdx < 0 || msgs[userIdx]?.role !== 'user') {
+    return { ok: false, error: 'Исходный запрос не найден' };
+  }
+
+  const prevUser = msgs[userIdx];
+  // Отрезаем удаляемый ответ и всё после него, пересобираем llmConversation до этого user-сообщения.
+  thread.messages = msgs.slice(0, userIdx + 1);
+  thread.llmConversation = rebuildLlmFromUiMessages(thread.messages);
+
+  const assistantMsg = {
+    id: crypto.randomUUID(),
+    role: 'assistant',
+    text: '',
+    steps: [],
+    confirmation: null,
+    error: '',
+    usage: null,
+    durationMs: 0,
+    at: Date.now(),
+  };
+  thread.messages.push(assistantMsg);
+  logger.info('ai-agent', 'regenerate message', { threadId: thread.id, userMsgId: prevUser.id });
+  return runAgentLoop({ thread, assistantMsg, cfg, apiKey });
+}
+
+function rebuildLlmFromUiMessages(uiMessages = []) {
+  const out = [];
+  for (const m of uiMessages) {
+    if (!m) continue;
+    if (m.role === 'user') {
+      const imgs = normalizeUserChatImages(m.images);
+      out.push({
+        role: 'user',
+        content: m.text || '',
+        ...(imgs.length
+          ? { images: imgs.map((i) => ({ mimeType: i.mimeType, base64: i.base64 })) }
+          : {}),
+      });
+    } else if (m.role === 'assistant' && m.text) {
+      out.push({ role: 'assistant', content: m.text });
+    }
+  }
+  return out;
+}
+
+async function editUserMessage(messageId, newText) {
+  if (activeBusy) return { ok: false, error: 'Окти уже отвечает на предыдущий запрос' };
+  const clean = typeof newText === 'string' ? newText.trim() : '';
+  if (!clean) return { ok: false, error: 'Введите текст сообщения' };
+  const thread = aiStore.getActiveThread();
+  const idx = thread.messages.findIndex((m) => m.id === messageId && m.role === 'user');
+  if (idx < 0) return { ok: false, error: 'Сообщение не найдено' };
+
+  const oldImages = thread.messages[idx].images || [];
+  thread.messages = thread.messages.slice(0, idx);
+  thread.llmConversation = rebuildLlmFromUiMessages(thread.messages);
+  aiStore.touchActiveThread();
+  logger.info('ai-agent', 'edit user message', { threadId: thread.id, idx });
+  return sendMessage({ text: clean, images: oldImages });
 }
 
 function stopActive() {
@@ -720,17 +1155,84 @@ function stopActive() {
 
 function clearChat() {
   stopActive();
-  chatMessages = [];
-  llmConversation = [];
-  pendingConfirmations.clear();
+  const active = aiStore.getActiveThread();
+  for (const [cid, item] of pendingConfirmations.entries()) {
+    if (item.threadId === active.id) pendingConfirmations.delete(cid);
+  }
+  aiStore.clearActiveThread();
   mood = 'normal';
   lastError = '';
+  logger.info('ai-agent', 'chat cleared', { threadId: active.id });
   publish();
   return { ok: true };
 }
 
+function newThread() {
+  if (activeBusy) return { ok: false, error: 'Дождитесь завершения ответа Окти' };
+  const created = aiStore.createThread();
+  mood = 'normal';
+  lastError = '';
+  logger.info('ai-agent', 'thread created', { threadId: created.id });
+  publish();
+  return { ok: true, threadId: created.id };
+}
+
+function switchThread(id) {
+  if (activeBusy) return { ok: false, error: 'Дождитесь завершения ответа Окти' };
+  const switched = aiStore.switchThread(String(id || ''));
+  if (!switched) return { ok: false, error: 'Диалог не найден' };
+  mood = 'normal';
+  lastError = '';
+  logger.info('ai-agent', 'thread switched', { threadId: switched.id });
+  publish();
+  return { ok: true, threadId: switched.id };
+}
+
+function deleteThread(id) {
+  if (activeBusy) return { ok: false, error: 'Дождитесь завершения ответа Окти' };
+  const cleanId = String(id || '');
+  const ok = aiStore.deleteThread(cleanId);
+  if (!ok) return { ok: false, error: 'Диалог не найден' };
+  for (const [cid, item] of pendingConfirmations.entries()) {
+    if (item.threadId === cleanId) pendingConfirmations.delete(cid);
+  }
+  mood = 'normal';
+  lastError = '';
+  logger.info('ai-agent', 'thread deleted', { threadId: cleanId });
+  publish();
+  return { ok: true };
+}
+
+function renameThread(id, title) {
+  const ok = aiStore.renameThread(String(id || ''), title);
+  if (!ok) return { ok: false, error: 'Не удалось переименовать диалог' };
+  publish();
+  return { ok: true };
+}
+
+async function captureFrameForComposer(mode = 'viewport') {
+  const shot = await captureCurrentFrame({ mode, maxWidth: 1200, quality: 80 });
+  if (!shot.ok) return shot;
+  logger.info('ai-agent', 'composer frame captured', {
+    mode: shot.mode,
+    width: shot.width,
+    height: shot.height,
+  });
+  return {
+    ok: true,
+    mode: shot.mode,
+    width: shot.width,
+    height: shot.height,
+    mimeType: shot.mimeType,
+    dataUrl: shot.dataUrl,
+  };
+}
+
 function findMessageWithConfirm(confirmId) {
-  return chatMessages.find((m) => m.confirmation && m.confirmation.id === confirmId) || null;
+  const active = aiStore.getActiveThread();
+  return (
+    (active.messages || []).find((m) => m.confirmation && m.confirmation.id === confirmId) || null
+  );
 }
 
 async function confirmAction(confirmId) {
@@ -743,6 +1245,7 @@ async function confirmAction(confirmId) {
     return { ok: false, error: 'Карточка подтверждения уже устарела' };
   }
 
+  const thread = aiStore.getActiveThread();
   msg.confirmation.status = 'running';
   mood = 'writing';
   publish();
@@ -756,11 +1259,12 @@ async function confirmAction(confirmId) {
       msg.confirmation.error = res?.error || 'Не удалось выполнить действие';
       mood = 'error';
       lastError = msg.confirmation.error;
-      llmConversation.push({
+      thread.llmConversation.push({
         role: 'user',
         content: `[Система] Подтверждённое действие «${msg.confirmation.title}» завершилось ошибкой: ${msg.confirmation.error}`,
       });
-      trimHistory();
+      trimActiveThreadHistory(thread);
+      aiStore.touchActiveThread();
       publish();
       return { ok: false, error: msg.confirmation.error };
     }
@@ -775,14 +1279,14 @@ async function confirmAction(confirmId) {
           msg.confirmation.fixPluginId = res.record.id;
           mood = 'error';
           lastError = msg.confirmation.error;
-          llmConversation.push({
+          thread.llmConversation.push({
             role: 'user',
             content:
               `[Система] Пользователь подтвердил установку плагина "${res.record.id}", ` +
               `но при запуске возникла ошибка: ${reason}` +
               (runtime.logs.length ? ` Логи: ${runtime.logs.slice(-5).join(' | ')}` : ''),
           });
-          trimHistory();
+          trimActiveThreadHistory(thread);
         } else {
           msg.confirmation.status = 'done';
           msg.confirmation.fixPluginId = '';
@@ -796,11 +1300,11 @@ async function confirmAction(confirmId) {
             parts.push(`команд: ${runtime.commands}`);
           }
           msg.confirmation.summary = `${res.record.name} v${res.record.version} — ${parts.join(' · ')}`;
-          llmConversation.push({
+          thread.llmConversation.push({
             role: 'user',
             content: `[Система] Пользователь подтвердил установку плагина "${res.record.id}" v${res.record.version}. Плагин активен (${parts.join(', ')}).`,
           });
-          trimHistory();
+          trimActiveThreadHistory(thread);
         }
       } else {
         msg.confirmation.status = 'done';
@@ -808,22 +1312,23 @@ async function confirmAction(confirmId) {
         mood = 'normal';
         lastError = '';
         msg.confirmation.summary = `${res.record.name} v${res.record.version} — установлен (выключен)`;
-        llmConversation.push({
+        thread.llmConversation.push({
           role: 'user',
           content: `[Система] Пользователь подтвердил установку плагина "${res.record.id}" v${res.record.version} (установлен выключенным).`,
         });
-        trimHistory();
+        trimActiveThreadHistory(thread);
       }
     } else {
       msg.confirmation.status = 'done';
       mood = 'normal';
       lastError = '';
-      llmConversation.push({
+      thread.llmConversation.push({
         role: 'user',
         content: `[Система] Пользователь подтвердил и выполнил «${msg.confirmation.title}».`,
       });
-      trimHistory();
+      trimActiveThreadHistory(thread);
     }
+    aiStore.touchActiveThread();
     publish();
     return { ok: true, result: res };
   } catch (err) {
@@ -832,6 +1337,7 @@ async function confirmAction(confirmId) {
     msg.confirmation.error = err?.message || 'Ошибка выполнения';
     mood = 'error';
     lastError = msg.confirmation.error;
+    aiStore.touchActiveThread();
     publish();
     return { ok: false, error: msg.confirmation.error };
   }
@@ -841,12 +1347,14 @@ function rejectAction(confirmId) {
   pendingConfirmations.delete(confirmId);
   const msg = findMessageWithConfirm(confirmId);
   if (msg && msg.confirmation) {
+    const thread = aiStore.getActiveThread();
     msg.confirmation.status = 'rejected';
-    llmConversation.push({
+    thread.llmConversation.push({
       role: 'user',
       content: `[Система] Пользователь отменил действие «${msg.confirmation.title}». Не повторяй его без новой просьбы.`,
     });
-    trimHistory();
+    trimActiveThreadHistory(thread);
+    aiStore.touchActiveThread();
     publish();
   }
   return { ok: true };
@@ -866,7 +1374,7 @@ async function fixPlugin(payload = {}) {
       : 'ошибка при запуске';
   return sendMessage(
     `Почини плагин ${id}: при запуске возникла ошибка «${errText}». ` +
-      `Сначала вызови read_files и diagnose для этого плагина, исправь ошибку и обнови плагин с updateExisting: true.`,
+      `Сначала вызови read_files и diagnose для этого плагина, исправь ошибку (через patch_file или create_or_update с updateExisting: true).`,
   );
 }
 
@@ -1107,11 +1615,40 @@ async function handleIpc(action, payload = {}) {
     case 'fetchModels':
       return refreshModels();
     case 'send':
-      return sendMessage(payload?.text ?? payload);
+      return sendMessage(payload);
     case 'stop':
       return stopActive();
     case 'clearChat':
       return clearChat();
+    case 'newThread':
+      return newThread();
+    case 'switchThread':
+      return switchThread(payload?.id ?? payload);
+    case 'deleteThread':
+      return deleteThread(payload?.id ?? payload);
+    case 'renameThread':
+      return renameThread(payload?.id, payload?.title);
+    case 'regenerate':
+      return regenerateLast(String(payload?.id ?? ''));
+    case 'editMessage':
+      return editUserMessage(String(payload?.id ?? ''), payload?.text ?? '');
+    case 'captureFrame':
+      return captureFrameForComposer(payload?.mode === 'video' ? 'video' : 'viewport');
+    case 'saveMemory': {
+      const res = aiStore.saveMemory(payload?.text, payload?.category || 'general');
+      if (res.ok) publish();
+      return res;
+    }
+    case 'deleteMemory': {
+      const res = aiStore.deleteMemory(payload?.id ?? payload);
+      if (res.ok) publish();
+      return res;
+    }
+    case 'clearMemories': {
+      const res = aiStore.clearMemories();
+      publish();
+      return res;
+    }
     case 'confirm':
       return confirmAction(String(payload?.id ?? payload ?? ''));
     case 'reject':
@@ -1134,6 +1671,13 @@ module.exports = {
   sendMessage,
   stopActive,
   clearChat,
+  newThread,
+  switchThread,
+  deleteThread,
+  renameThread,
+  regenerateLast,
+  editUserMessage,
+  captureFrameForComposer,
   confirmAction,
   rejectAction,
   fixPlugin,

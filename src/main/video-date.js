@@ -1322,14 +1322,13 @@ function feedDateScript(locale = 'ru') {
     document.addEventListener('loadedmetadata', onMediaEvent, true);
     document.addEventListener('durationchange', onMediaEvent, true);
 
+    const IGNORE_MUTATION_SCOPE =
+      '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
     const observer = new MutationObserver((mutations) => {
       for (const m of mutations) {
         if (
           m.target instanceof Element &&
-          (m.target.id?.startsWith('octo-') ||
-            m.target.closest(
-              '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"]',
-            ))
+          (m.target.id?.startsWith('octo-') || m.target.closest(IGNORE_MUTATION_SCOPE))
         ) {
           continue;
         }
@@ -1341,7 +1340,12 @@ function feedDateScript(locale = 'ru') {
               !node.classList?.contains(CLS) &&
               !node.classList?.contains('octo-user-badge') &&
               node.tagName !== 'SVG' &&
-              node.tagName !== 'PATH'
+              node.tagName !== 'PATH' &&
+              node.tagName !== 'VIDEO' &&
+              node.tagName !== 'SOURCE' &&
+              node.tagName !== 'TRACK' &&
+              node.tagName !== 'CANVAS' &&
+              !node.matches?.(IGNORE_MUTATION_SCOPE)
             ) {
               schedule();
               return;

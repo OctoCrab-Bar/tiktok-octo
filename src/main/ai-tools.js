@@ -11,6 +11,8 @@ const {
   validatePluginStatic,
 } = require('./ai-plugin-check');
 const { ctx, activeContents } = require('./app-context');
+const { readState } = require('./store');
+const { defaultStore: aiStore } = require('./ai-store');
 const { isTikTokUrl } = require('./shared');
 const { COSMETIC_RULES } = require('./cosmetic-catalog');
 const { listPalettes, normalizePaletteId, normalizeHex } = require('./md3-palettes');
@@ -339,6 +341,8 @@ async function getAppContext() {
     })),
     downloadsCount: Array.isArray(ctx.downloads) ? ctx.downloads.length : 0,
     libraryCount: Array.isArray(ctx.library?.items) ? ctx.library.items.length : 0,
+    stats: ctx.stats || null,
+    memoriesCount: aiStore.listMemories().length,
   };
 }
 
@@ -900,6 +904,65 @@ async function execTikTokInteract(args = {}, options = {}) {
       true,
     );
     return res || { ok: false, error: 'Не удалось прочитать содержимое страницы' };
+  }
+
+  if (action === 'read_feed_items') {
+    const maxItems = Math.max(1, Math.min(15, Number(args.limit) || 10));
+    const res = await wc.executeJavaScript(
+      `((limit) => {
+        const nodes = [...document.querySelectorAll(
+          '[data-e2e="recommend-list-item-container"], [data-e2e="user-post-item"], [data-e2e="search_top-item"], [data-e2e="search_video-item"], [data-e2e="explore-item"], article'
+        )];
+        const seen = new Set();
+        const items = [];
+        for (const el of nodes) {
+          if (items.length >= limit) break;
+          const link = el.querySelector('a[href*="/video/"], a[href*="/photo/"]') || el.querySelector('a[href^="/@"]');
+          const href = link ? link.href || link.getAttribute('href') || '' : '';
+          const authorEl = el.querySelector('[data-e2e="video-author-uniqueid"], [data-e2e="search-card-user-unique-id"], a[href^="/@"]');
+          const descEl = el.querySelector('[data-e2e="video-desc"], [data-e2e="browse-video-desc"], [data-e2e="search-card-desc"], [data-e2e="user-post-item-desc"], p');
+          const viewsEl = el.querySelector('[data-e2e="video-views"], strong[data-e2e="like-count"]');
+          const author = (authorEl?.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
+          const desc = (descEl?.textContent || el.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 220);
+          const stats = (viewsEl?.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 40);
+          const key = href || (author + ':' + desc.slice(0, 40));
+          if (!key || seen.has(key)) continue;
+          seen.add(key);
+          items.push({ index: items.length + 1, author, desc, stats, url: href });
+        }
+        return { ok: true, action: 'read_feed_items', url: location.href, count: items.length, items };
+      })(${maxItems})`,
+      true,
+    );
+    return res || { ok: false, error: 'Не удалось прочитать список роликов со страницы' };
+  }
+
+  if (action === 'read_subtitles') {
+    const res = await wc.executeJavaScript(
+      `(() => {
+        const captions = [];
+        const domNodes = document.querySelectorAll(
+          '[class*="Caption" i], [data-e2e*="caption" i], [class*="Subtitle" i], .octo-subtitles-text'
+        );
+        for (const node of domNodes) {
+          const text = (node.textContent || '').replace(/\\s+/g, ' ').trim();
+          if (text && text.length <= 500 && !captions.includes(text)) captions.push(text);
+        }
+        const tracks = [];
+        for (const video of document.querySelectorAll('video')) {
+          for (const track of video.textTracks || []) {
+            const active = [...(track.activeCues || [])].map((c) => String(c.text || '').trim()).filter(Boolean);
+            const all = [...(track.cues || [])].slice(0, 40).map((c) => String(c.text || '').trim()).filter(Boolean);
+            if (active.length || all.length) {
+              tracks.push({ label: track.label || track.language || 'track', active, cues: all });
+            }
+          }
+        }
+        return { ok: true, action: 'read_subtitles', visibleText: captions.slice(0, 12), tracks };
+      })()`,
+      true,
+    );
+    return res || { ok: false, error: 'Не удалось прочитать субтитры' };
   }
 
   return { ok: false, error: `Неизвестное действие на странице: ${action}` };
@@ -2186,7 +2249,236 @@ async function execLibraryAndNotes(args = {}) {
     library.openItem(id, { inTab: args.inTab === true });
     return { ok: true, id };
   }
+  if (action === 'search_library') {
+    const q = String(args.query || args.author || '')
+      .trim()
+      .toLowerCase();
+    const tag = String(args.tag || '')
+      .trim()
+      .toLowerCase();
+    const snap = library.snapshot();
+    const all = [...(snap.items || []), ...(snap.queue || [])];
+    const filtered = all.filter((item) => {
+      if (tag) {
+        const tags = Array.isArray(item.tags) ? item.tags.map((t) => String(t).toLowerCase()) : [];
+        if (!tags.includes(tag)) return false;
+      }
+      if (!q) return true;
+      const hay = [
+        item.title || '',
+        item.author || '',
+        item.note || '',
+        item.url || '',
+        ...(Array.isArray(item.tags) ? item.tags : []),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+    return { ok: true, count: filtered.length, items: filtered.slice(0, 25) };
+  }
+  if (action === 'list_creator_notes') {
+    const raw = ctx.creatorNotes || readState().creatorNotes || {};
+    const notes = Object.entries(raw)
+      .slice(0, 50)
+      .map(([author, val]) => ({
+        author,
+        note: typeof val === 'string' ? val : String(val?.note || ''),
+      }))
+      .filter((item) => item.note);
+    return { ok: true, count: notes.length, notes };
+  }
   return { ok: false, error: `Неизвестное действие библиотеки: ${action}` };
+}
+
+/**
+ * Снимает кадр текущей страницы или области <video> для мультимодального анализа
+ * (используется как инструментом inspect_visual, так и кнопкой «Кадр» в чате Окти).
+ */
+async function captureCurrentFrame({ mode = 'viewport', maxWidth = 1280, quality = 82 } = {}) {
+  const wc =
+    activeContents() ||
+    (ctx.view && !ctx.view.webContents.isDestroyed() ? ctx.view.webContents : null);
+  if (!wc || wc.isDestroyed()) {
+    return { ok: false, error: 'Активная страница TikTok не открыта' };
+  }
+
+  let cropRect = null;
+  if (mode === 'video') {
+    try {
+      const rect = await (wc.mainFrame || wc).executeJavaScript(
+        `(() => {
+          const vids = [...document.querySelectorAll('video')].filter((v) => {
+            const r = v.getBoundingClientRect();
+            return r.width >= 120 && r.height >= 120 && r.bottom > 0 && r.top < window.innerHeight;
+          });
+          const best = vids.find((v) => !v.paused && v.readyState >= 2) || vids[0];
+          if (!best) return null;
+          const r = best.getBoundingClientRect();
+          const x = Math.max(0, Math.round(r.left));
+          const y = Math.max(0, Math.round(r.top));
+          const width = Math.round(Math.min(window.innerWidth - x, r.width));
+          const height = Math.round(Math.min(window.innerHeight - y, r.height));
+          if (width < 120 || height < 120) return null;
+          return { x, y, width, height };
+        })()`,
+        false,
+      );
+      if (rect && rect.width >= 120 && rect.height >= 120) {
+        cropRect = rect;
+      }
+    } catch {
+      cropRect = null;
+    }
+  }
+
+  try {
+    let image = cropRect ? await wc.capturePage(cropRect) : await wc.capturePage();
+    if (!image || image.isEmpty()) {
+      image = await wc.capturePage();
+    }
+    if (!image || image.isEmpty()) {
+      return { ok: false, error: 'Не удалось захватить кадр экрана' };
+    }
+    const size = image.getSize();
+    if (size.width > maxWidth && maxWidth > 0) {
+      image = image.resize({ width: maxWidth, quality: 'good' });
+    }
+    const finalSize = image.getSize();
+    const jpegBuf = image.toJPEG(Math.max(40, Math.min(95, Number(quality) || 82)));
+    const base64 = jpegBuf.toString('base64');
+    return {
+      ok: true,
+      mode: cropRect ? 'video' : 'viewport',
+      width: finalSize.width,
+      height: finalSize.height,
+      bytes: jpegBuf.length,
+      url: wc.getURL(),
+      title: wc.getTitle(),
+      mimeType: 'image/jpeg',
+      base64,
+      dataUrl: `data:image/jpeg;base64,${base64}`,
+    };
+  } catch (err) {
+    logger.warn('ai-tools', 'captureCurrentFrame failed', { error: err?.message });
+    return { ok: false, error: `Ошибка захвата экрана: ${err?.message || 'недоступно'}` };
+  }
+}
+
+async function execInspectVisual(args = {}) {
+  const target = String(args.target || 'viewport').trim();
+  const mode = target === 'video_frame' || target === 'video' ? 'video' : 'viewport';
+  const shot = await captureCurrentFrame({ mode, maxWidth: 1200, quality: 80 });
+  if (!shot.ok) return shot;
+  logger.info('ai-tools', 'visual frame inspected', {
+    mode: shot.mode,
+    width: shot.width,
+    height: shot.height,
+    bytes: shot.bytes,
+  });
+  return {
+    ok: true,
+    mode: shot.mode,
+    width: shot.width,
+    height: shot.height,
+    url: shot.url,
+    title: shot.title,
+    note: 'Изображение кадра приложено в следующем сообщении для визуального анализа.',
+    _attachImage: {
+      mimeType: shot.mimeType,
+      base64: shot.base64,
+    },
+  };
+}
+
+function execAgentMemory(args = {}) {
+  const action = String(args.action || 'list').trim();
+  if (action === 'list') {
+    const memories = aiStore.listMemories();
+    return { ok: true, count: memories.length, memories };
+  }
+  if (action === 'save') {
+    const res = aiStore.saveMemory(args.text, args.category || 'general');
+    if (res.ok) logger.info('ai-tools', 'memory saved', { category: res.memory?.category });
+    return res;
+  }
+  if (action === 'delete') {
+    const res = aiStore.deleteMemory(args.id || args.query || args.text);
+    if (res.ok) logger.info('ai-tools', 'memory deleted');
+    return res;
+  }
+  if (action === 'clear') {
+    const res = aiStore.clearMemories();
+    logger.info('ai-tools', 'memories cleared', { count: res.removedCount });
+    return res;
+  }
+  return { ok: false, error: `Неизвестное действие памяти: ${action}` };
+}
+
+function execWatchStatsAndDownloads(args = {}) {
+  const action = String(args.action || '').trim();
+  if (action === 'get_stats') {
+    const summary = ctx.stats || {
+      today: { minutes: 0, seconds: 0, videos: 0 },
+      week: { minutes: 0, videos: 0 },
+      topAuthors: [],
+    };
+    const savedDays = readState().stats?.days || {};
+    const recentDays = Object.keys(savedDays)
+      .sort()
+      .slice(-14)
+      .map((day) => ({
+        date: day,
+        minutes: Math.round((Number(savedDays[day]?.ms) || 0) / 60000),
+        videos: Number(savedDays[day]?.videos) || 0,
+      }));
+    return { ok: true, summary, recentDays };
+  }
+  if (action === 'list_downloads') {
+    const items = downloads.list().slice(0, 30);
+    return { ok: true, count: items.length, items };
+  }
+  if (
+    action === 'open_download' ||
+    action === 'pause_download' ||
+    action === 'resume_download' ||
+    action === 'cancel_download'
+  ) {
+    const items = downloads.list();
+    const id = String(args.id || '').trim();
+    const q = String(args.query || '')
+      .trim()
+      .toLowerCase();
+    const entry =
+      (id && items.find((d) => d.id === id)) ||
+      (q &&
+        items.find((d) =>
+          String(d.name || '')
+            .toLowerCase()
+            .includes(q),
+        )) ||
+      (!id && !q ? items[0] : null);
+    if (!entry) return { ok: false, error: 'Загрузка не найдена в списке' };
+    if (action === 'open_download') {
+      downloads.showInFolder(entry.id);
+      return { ok: true, action, id: entry.id, name: entry.name };
+    }
+    if (action === 'pause_download') {
+      downloads.pause(entry.id);
+      return { ok: true, action, id: entry.id, name: entry.name };
+    }
+    if (action === 'resume_download') {
+      downloads.resume(entry.id);
+      return { ok: true, action, id: entry.id, name: entry.name };
+    }
+    downloads.cancel(entry.id);
+    return { ok: true, action, id: entry.id, name: entry.name };
+  }
+  if (action === 'clear_finished_downloads') {
+    downloads.clearFinished();
+    return { ok: true, action };
+  }
+  return { ok: false, error: `Неизвестное действие статистики/загрузок: ${action}` };
 }
 
 function getChatWebContents() {
@@ -2716,9 +3008,137 @@ async function execPluginTools(args = {}, options = {}) {
         error: `Плагин «${res.record.name}» установлен, но возникла ошибка запуска: ${runtime.lastError}`,
         plugin: res.record,
         runtime,
+        autoFixHint:
+          'Исправь ошибку через plugin_tools(action="patch_file") или create_or_update с updateExisting: true и проверь снова.',
       };
     }
     return { ok: true, plugin: res.record, runtime };
+  }
+
+  if (action === 'patch_file') {
+    const id = String(args.id || '').trim();
+    const targetFile = String(args.file || '')
+      .replace(/^\/+/, '')
+      .replace(/\\/g, '/')
+      .trim();
+    if (!id) return { ok: false, error: 'Укажите id плагина для точечной правки' };
+    if (!targetFile) return { ok: false, error: 'Укажите относительный путь файла (file)' };
+
+    const readRes = plugins.readPluginFiles(id);
+    if (!readRes?.ok || !readRes.files) {
+      return { ok: false, error: readRes?.error || `Не удалось прочитать файлы плагина "${id}"` };
+    }
+    const existingFiles = { ...readRes.files };
+    let manifestObj = null;
+    try {
+      manifestObj = JSON.parse(existingFiles['plugin.json'] || '{}');
+    } catch {
+      return { ok: false, error: 'Некорректный plugin.json у существующего плагина' };
+    }
+    delete existingFiles['plugin.json'];
+
+    if (typeof args.content === 'string') {
+      if (targetFile === 'plugin.json') {
+        try {
+          manifestObj = JSON.parse(args.content);
+        } catch (err) {
+          return { ok: false, error: `Некорректный JSON в plugin.json: ${err.message}` };
+        }
+      } else {
+        existingFiles[targetFile] = args.content;
+      }
+    } else if (Array.isArray(args.edits) && args.edits.length) {
+      const currentText =
+        targetFile === 'plugin.json'
+          ? JSON.stringify(manifestObj, null, 2)
+          : existingFiles[targetFile];
+      if (typeof currentText !== 'string') {
+        return {
+          ok: false,
+          error: `Файл "${targetFile}" не найден в плагине "${id}". Доступны: ${Object.keys(
+            existingFiles,
+          ).join(', ')}`,
+        };
+      }
+      let patched = currentText;
+      for (let i = 0; i < args.edits.length; i += 1) {
+        const edit = args.edits[i];
+        const find = typeof edit?.find === 'string' ? edit.find : '';
+        const replace = typeof edit?.replace === 'string' ? edit.replace : '';
+        if (!find) {
+          return { ok: false, error: `Правка #${i + 1}: пустое поле find` };
+        }
+        if (!patched.includes(find)) {
+          return {
+            ok: false,
+            error: `Правка #${i + 1}: фрагмент не найден в "${targetFile}". Прочитай файл через read_files и укажи точный фрагмент.`,
+          };
+        }
+        patched = patched.replace(find, () => replace);
+      }
+      if (targetFile === 'plugin.json') {
+        try {
+          manifestObj = JSON.parse(patched);
+        } catch (err) {
+          return { ok: false, error: `После правки plugin.json стал невалидным: ${err.message}` };
+        }
+      } else {
+        existingFiles[targetFile] = patched;
+      }
+    } else {
+      return {
+        ok: false,
+        error:
+          'Для patch_file передайте массив edits ([{find, replace}]) или новое содержимое content',
+      };
+    }
+
+    const manifestPatch = coerceJsonObject(args.manifestPatch);
+    if (manifestPatch) {
+      manifestObj = { ...manifestObj, ...manifestPatch };
+    }
+    manifestObj.id = id;
+
+    return execPluginTools(
+      {
+        action: 'create_or_update',
+        updateExisting: true,
+        manifest: manifestObj,
+        files: existingFiles,
+        enable: args.enable !== false,
+      },
+      options,
+    );
+  }
+
+  if (action === 'trigger_action') {
+    const id = String(args.id || '').trim();
+    if (!id) return { ok: false, error: 'Укажите id плагина' };
+    const entry = pluginsHost.getHost(id);
+    if (!entry || !entry.active) {
+      return { ok: false, error: `Плагин "${id}" не активен или не установлен` };
+    }
+    const buttonId = String(args.buttonId || '').trim();
+    const commandName = String(args.command || '').trim();
+    if (commandName) {
+      const ran = pluginsHost.runCommand(`plugin:${id}:${commandName}`);
+      return ran
+        ? { ok: true, id, command: commandName }
+        : { ok: false, error: `Команда "${commandName}" не найдена у плагина "${id}"` };
+    }
+    const buttons = [...(entry.toolbarButtons?.values?.() || [])];
+    const targetBtn = buttonId ? buttons.find((b) => b.id === buttonId) : buttons[0];
+    if (!targetBtn) {
+      return {
+        ok: false,
+        error: `У плагина "${id}" нет кнопок в верхней полосе`,
+        commands: [...(entry.commands?.keys?.() || [])],
+      };
+    }
+    const ran = pluginsHost.runCommand(`plugin:${id}:toolbar:${targetBtn.id}`);
+    return ran
+      ? { ok: true, id, buttonId: targetBtn.id, title: targetBtn.title }
+      : { ok: false, error: `Не удалось запустить кнопку "${targetBtn.id}" плагина "${id}"` };
   }
 
   if (action === 'manage') {
@@ -2763,7 +3183,7 @@ const TOOL_DEFINITIONS = [
   {
     name: 'tiktok_interact',
     description:
-      'Взаимодействовать со страницей TikTok: поставить/убрать лайк (like, unlike, toggle_like), добавить/убрать избранное (favorite, unfavorite), подписаться/отписаться (follow, unfollow), открыть или прочитать комментарии (open_comments, read_comments), оставить комментарий (post_comment), скопировать ссылку на видео (copy_link), открыть профиль автора (open_author) и прочитать элементы текущей страницы (read_page).',
+      'Взаимодействовать со страницей TikTok: поставить/убрать лайк (like, unlike, toggle_like), добавить/убрать избранное (favorite, unfavorite), подписаться/отписаться (follow, unfollow), открыть или прочитать комментарии (open_comments, read_comments), оставить комментарий (post_comment), скопировать ссылку на видео (copy_link), открыть профиль автора (open_author), прочитать элементы страницы (read_page), список роликов ленты/поиска/профиля (read_feed_items) и видимые субтитры (read_subtitles).',
     parameters: {
       type: 'object',
       properties: {
@@ -2783,10 +3203,15 @@ const TOOL_DEFINITIONS = [
             'copy_link',
             'open_author',
             'read_page',
+            'read_feed_items',
+            'read_subtitles',
           ],
         },
         text: { type: 'string', description: 'Текст комментария для post_comment' },
-        limit: { type: 'number', description: 'Сколько комментариев прочитать (1..30)' },
+        limit: {
+          type: 'number',
+          description: 'Сколько комментариев или роликов прочитать (1..30)',
+        },
         inTab: { type: 'boolean', description: 'Открыть профиль автора в новой вкладке' },
       },
       required: ['action'],
@@ -3060,15 +3485,81 @@ const TOOL_DEFINITIONS = [
             'add_current',
             'add_queue',
             'list_library',
+            'search_library',
             'list_history',
             'set_creator_note',
+            'list_creator_notes',
             'open_library_item',
           ],
         },
         author: { type: 'string' },
         note: { type: 'string' },
+        query: { type: 'string', description: 'Поиск по закладкам и заметкам для search_library' },
+        tag: { type: 'string', description: 'Фильтр по тегу для search_library' },
         id: { type: 'string' },
         inTab: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'inspect_visual',
+    description:
+      'Сделать и визуально посмотреть снимок текущей страницы TikTok или кадра видео (зрение Окти). Используй, когда пользователь спрашивает «что на экране / на видео», просит прочитать текст с картинки, оценить стиль/вёрстку или разобрать визуальную деталь.',
+    parameters: {
+      type: 'object',
+      properties: {
+        target: {
+          type: 'string',
+          enum: ['viewport', 'video_frame'],
+          description: 'viewport — вся открытая страница, video_frame — кадр активного видео',
+        },
+      },
+    },
+  },
+  {
+    name: 'agent_memory',
+    description:
+      'Долговременная память Окти между диалогами и перезапусками: прочитать заметки (list), запомнить факт или предпочтение пользователя (save), удалить конкретную запись (delete) или очистить память (clear).',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'save', 'delete', 'clear'],
+        },
+        text: { type: 'string', description: 'Краткий факт или предпочтение пользователя' },
+        category: {
+          type: 'string',
+          description: 'Категория: style, interests, authors, workflow, general',
+        },
+        id: { type: 'string', description: 'ID записи памяти для delete' },
+        query: { type: 'string', description: 'Фрагмент текста записи памяти для delete' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'watch_stats_and_downloads',
+    description:
+      'Статистика просмотров TikTok Octo (сколько времени и роликов сегодня/за неделю/по дням, топ авторов — get_stats) и управление списком загрузок (list_downloads, open_download, pause_download, resume_download, cancel_download, clear_finished_downloads).',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: [
+            'get_stats',
+            'list_downloads',
+            'open_download',
+            'pause_download',
+            'resume_download',
+            'cancel_download',
+            'clear_finished_downloads',
+          ],
+        },
+        id: { type: 'string', description: 'ID загрузки' },
+        query: { type: 'string', description: 'Часть имени файла для поиска загрузки' },
       },
       required: ['action'],
     },
@@ -3179,13 +3670,22 @@ const TOOL_DEFINITIONS = [
   {
     name: 'plugin_tools',
     description:
-      'Работа с системой плагинов TikTok Octo (Plugin 2.0): получить документацию API (get_docs), список установленных плагинов (list), прочитать код плагина (read_files), проверить логи/статус выполнения (diagnose), создать или обновить и применить плагин (create_or_update — для окон/виджетов всегда permissions:["ui:window"], octo.ui.toolbar.add с run и иконкой из TOOLBAR_ICON_PRESETS/эмодзи, octo.ui.window.open + внешний panel.js без inline-скриптов; никогда не перезаписывай чужой id без updateExisting:true!), включить/выключить/удалить/изменить настройки (manage).',
+      'Работа с системой плагинов TikTok Octo (Plugin 2.0): получить документацию API (get_docs), список установленных плагинов (list), прочитать код плагина (read_files), проверить логи/статус выполнения (diagnose), создать или обновить плагин целиком (create_or_update), точечно пропатчить один файл существующего плагина без перезаписи остальных (patch_file), запустить кнопку/команду активного плагина (trigger_action), включить/выключить/удалить/изменить настройки (manage).',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['get_docs', 'list', 'read_files', 'diagnose', 'create_or_update', 'manage'],
+          enum: [
+            'get_docs',
+            'list',
+            'read_files',
+            'diagnose',
+            'create_or_update',
+            'patch_file',
+            'trigger_action',
+            'manage',
+          ],
         },
         id: { type: 'string', description: 'ID плагина' },
         updateExisting: {
@@ -3202,6 +3702,32 @@ const TOOL_DEFINITIONS = [
           description:
             'Карта путь -> исходный код файлов плагина для create_or_update (например {"index.js": "...", "content.js": "..."})',
         },
+        file: {
+          type: 'string',
+          description: 'Относительный путь файла плагина для patch_file (например "panel.js")',
+        },
+        edits: {
+          type: 'array',
+          description: 'Список точечных замен [{find, replace}] для patch_file',
+          items: {
+            type: 'object',
+            properties: {
+              find: { type: 'string' },
+              replace: { type: 'string' },
+            },
+            required: ['find', 'replace'],
+          },
+        },
+        content: {
+          type: 'string',
+          description: 'Полное новое содержимое одного файла для patch_file (альтернатива edits)',
+        },
+        manifestPatch: {
+          type: 'object',
+          description: 'Необязательные поля для обновления plugin.json при patch_file',
+        },
+        buttonId: { type: 'string', description: 'ID кнопки полосы плагина для trigger_action' },
+        command: { type: 'string', description: 'ID команды плагина для trigger_action' },
         enable: {
           type: 'boolean',
           description: 'Включить плагин сразу после установки (по умолчанию true)',
@@ -3218,6 +3744,57 @@ const TOOL_DEFINITIONS = [
     },
   },
 ];
+
+function isToolParallelSafe(name, args = {}) {
+  if (name === 'get_app_context') return true;
+  if (name === 'manage_tabs' && args?.action === 'list') return true;
+  if (
+    name === 'watch_stats_and_downloads' &&
+    (args?.action === 'get_stats' || args?.action === 'list_downloads')
+  ) {
+    return true;
+  }
+  if (name === 'agent_memory' && args?.action === 'list') return true;
+  if (
+    name === 'library_and_notes' &&
+    (args?.action === 'list_library' ||
+      args?.action === 'search_library' ||
+      args?.action === 'list_history' ||
+      args?.action === 'list_creator_notes')
+  ) {
+    return true;
+  }
+  if (name === 'bundle_tools' && args?.action === 'list_catalog') return true;
+  if (
+    name === 'plugin_tools' &&
+    (args?.action === 'get_docs' ||
+      args?.action === 'list' ||
+      args?.action === 'read_files' ||
+      args?.action === 'diagnose')
+  ) {
+    return true;
+  }
+  return false;
+}
+
+const MAX_TOOL_RESULT_JSON_CHARS = 28_000;
+
+function sanitizeToolResultForLlm(result) {
+  if (!result || typeof result !== 'object') return JSON.stringify(result ?? {});
+  let clean = result;
+  if ('_attachImage' in result) {
+    clean = { ...result };
+    delete clean._attachImage;
+  }
+  const serialized = JSON.stringify(clean);
+  if (serialized.length <= MAX_TOOL_RESULT_JSON_CHARS) return serialized;
+  return JSON.stringify({
+    ok: Boolean(clean.ok),
+    truncated: true,
+    preview: serialized.slice(0, MAX_TOOL_RESULT_JSON_CHARS - 200),
+    note: 'Ответ инструмента усечён из-за большого объёма.',
+  });
+}
 
 async function executeTool(name, args = {}, options = {}) {
   switch (name) {
@@ -3241,6 +3818,12 @@ async function executeTool(name, args = {}, options = {}) {
       return execDownloadCurrentVideo(args);
     case 'library_and_notes':
       return execLibraryAndNotes(args);
+    case 'inspect_visual':
+      return execInspectVisual(args);
+    case 'agent_memory':
+      return execAgentMemory(args);
+    case 'watch_stats_and_downloads':
+      return execWatchStatsAndDownloads(args);
     case 'chat_action':
       return execChatAction(args, options);
     case 'app_actions':
@@ -3291,6 +3874,9 @@ module.exports = {
   executeTool,
   executeConfirmation,
   verifyInstalledPluginRuntime,
+  captureCurrentFrame,
+  isToolParallelSafe,
+  sanitizeToolResultForLlm,
   resolveColorHex,
   probeCurrentVideo,
   normalizePluginId,

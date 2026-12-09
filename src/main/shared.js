@@ -23,6 +23,7 @@ const PLUGINS_DRAWER_W = 320;
 
 // Ширина боковой панели ИИ-агента «Окти».
 const AGENT_DRAWER_W = 380;
+const AGENT_DRAWER_WIDE_W = 540;
 
 // Ширина боковой панели функций.
 const PANEL_W = 300;
@@ -202,6 +203,7 @@ module.exports = {
   MAX_CHROME_H,
   PLUGINS_DRAWER_W,
   AGENT_DRAWER_W,
+  AGENT_DRAWER_WIDE_W,
   PANEL_W,
   SIDENAV_W,
   SIDENAV_COLLAPSED_W,

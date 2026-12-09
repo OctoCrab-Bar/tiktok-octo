@@ -22,6 +22,7 @@ test('unit: parseReplyTemplate и mergeArchiveData объединяют данн
     const script = `
       const Module = require('node:module');
       const origLoad = Module._load;
+      const ipcChannels = [];
       Module._load = function(request, parent, isMain) {
         if (request === 'electron') {
           return {
@@ -31,13 +32,17 @@ test('unit: parseReplyTemplate и mergeArchiveData объединяют данн
               on: () => {},
             },
             BrowserWindow: { getAllWindows: () => [] },
-            ipcMain: { on() {}, handle() {} },
+            ipcMain: {
+              on(ch) { ipcChannels.push(ch); },
+              handle() {},
+            },
             dialog: {},
           };
         }
         return origLoad.apply(this, arguments);
       };
       const replies = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'replies.js'))});
+      const slashTokenRegisteredOnLoad = ipcChannels.includes('octo:slash-token');
       const archive = require(${JSON.stringify(path.join(__dirname, '..', 'src', 'main', 'archive.js'))});
 
       const parsed = {
@@ -120,10 +125,11 @@ test('unit: parseReplyTemplate и mergeArchiveData объединяют данн
       };
 
       const merged = archive.mergeArchiveData(currentState, archiveData);
-      process.stdout.write(JSON.stringify({ parsed, merged }));
+      process.stdout.write(JSON.stringify({ parsed, merged, slashTokenRegisteredOnLoad }));
     `;
 
     const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }));
+    expect(out.slashTokenRegisteredOnLoad).toBe(true);
     expect(out.parsed.explicit).toMatchObject({
       slash: 'привет',
       alias: '/привет',

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bodyGrad" gradientUnits="userSpaceOnUse" x1="160" y1="80" x2="360" y2="390">
+      <stop offset="0%" stop-color="#b4acd1"/>
+      <stop offset="55%" stop-color="#8f86b0"/>
+      <stop offset="100%" stop-color="#6d648f"/>
+    </linearGradient>
+    <linearGradient id="bellyGrad" gradientUnits="userSpaceOnUse" x1="200" y1="220" x2="310" y2="360">
+      <stop offset="0%" stop-color="#efe8f6" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#cfc4dc" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="backTentGrad" gradientUnits="userSpaceOnUse" x1="150" y1="280" x2="360" y2="430">
+      <stop offset="0%" stop-color="#6a618b"/>
+      <stop offset="100%" stop-color="#4e476b"/>
+    </linearGradient>
+    <linearGradient id="frontTentGrad" gradientUnits="userSpaceOnUse" x1="160" y1="290" x2="350" y2="440">
+      <stop offset="0%" stop-color="#a299c2"/>
+      <stop offset="100%" stop-color="#766d98"/>
+    </linearGradient>
+    <radialGradient id="shineGrad" gradientUnits="userSpaceOnUse" cx="205" cy="145" r="85">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.48"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accentGrad" gradientUnits="userSpaceOnUse" x1="150" y1="150" x2="360" y2="360">
+      <stop offset="0%" stop-color="#f5eff9"/>
+      <stop offset="100%" stop-color="#d5c9e0"/>
+    </linearGradient>
+  </defs>
+  <ellipse class="op-shadow" cx="256" cy="434" rx="92" ry="16" fill="#0e0b18" fill-opacity="0.34"/><g><g><g class="op-tent-back" fill="url(#backTentGrad)"><path d="M 164 310 C 116 322, 92 362, 114 386 C 132 406, 166 390, 178 354 Z"/><path d="M 242 332 C 236 378, 246 418, 266 418 C 286 418, 290 374, 276 332 Z"/><path d="M 348 310 C 396 322, 420 362, 398 386 C 380 406, 346 390, 334 354 Z"/></g><g transform="translate(0,0)"><path d="M 256 98 C 344 98, 378 164, 374 238 C 370 306, 330 342, 256 342 C 182 342, 142 306, 138 238 C 134 164, 168 98, 256 98 Z" fill="url(#bodyGrad)"/><ellipse cx="256" cy="274" rx="78" ry="52" fill="url(#bellyGrad)"/><ellipse cx="212" cy="148" rx="44" ry="22" transform="rotate(-24 212 148)" fill="url(#shineGrad)"/><circle cx="182" cy="176" r="8" fill="#ffffff" fill-opacity="0.35"/><path d="M 244 126 Q 256 116 268 126" fill="none" stroke="#efe8f6" stroke-opacity="0.45" stroke-width="5" stroke-linecap="round"/></g><g class="op-tent-front" fill="url(#frontTentGrad)"><path d="M 162 294 C 120 278, 92 238, 114 214 C 132 194, 160 220, 174 260 Z"/><path d="M 192 326 C 164 368, 144 416, 174 426 C 202 436, 222 386, 224 338 Z"/><path d="M 288 338 C 290 386, 310 436, 338 426 C 368 416, 348 368, 320 326 Z"/><path d="M 350 294 C 392 278, 420 238, 398 214 C 380 194, 352 220, 338 260 Z"/><circle cx="128" cy="236" r="6" fill="#ebe2f4" fill-opacity="0.55"/><circle cx="384" cy="236" r="6" fill="#ebe2f4" fill-opacity="0.55"/></g><g class="op-face" transform="translate(0,0)"><ellipse cx="180" cy="258" rx="18" ry="10" fill="#efb8c8" fill-opacity="0.68"/><ellipse cx="332" cy="258" rx="18" ry="10" fill="#efb8c8" fill-opacity="0.68"/><path d="M 190 232 Q 212 204 234 232" fill="none" stroke="#251f36" stroke-width="11" stroke-linecap="round"/><path d="M 278 232 Q 300 204 322 232" fill="none" stroke="#251f36" stroke-width="11" stroke-linecap="round"/><path d="M 234 252 Q 256 280 278 252 Z" fill="#322a47" stroke="#251f36" stroke-width="6" stroke-linejoin="round"/><ellipse cx="256" cy="264" rx="11" ry="6" fill="#efb8c8"/></g><g class="op-extra" fill="#efe7f6"><path d="M 116 146 C 116 160, 126 170, 140 170 C 126 170, 116 180, 116 194 C 116 180, 106 170, 92 170 C 106 170, 116 160, 116 146 Z"/><path d="M 392 126 C 392 137, 400 145, 411 145 C 400 145, 392 153, 392 164 C 392 153, 384 145, 373 145 C 384 145, 392 137, 392 126 Z" fill="#efb8c8"/></g></g></g>
+</svg>

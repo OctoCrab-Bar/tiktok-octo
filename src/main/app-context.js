@@ -14,6 +14,7 @@ const {
   MAX_CHROME_H,
   PLUGINS_DRAWER_W,
   AGENT_DRAWER_W,
+  AGENT_DRAWER_WIDE_W,
   PANEL_W,
   SIDENAV_W,
   SIDENAV_COLLAPSED_W,
@@ -479,10 +480,17 @@ function pluginsDrawerWidth(knownWinWidth) {
       : ctx.win && !ctx.win.isDestroyed()
         ? ctx.win.getContentSize()[0]
         : 1280;
-  const baseWidth = ctx.popover === 'agent' ? AGENT_DRAWER_W : PLUGINS_DRAWER_W;
+  const isWideAgent = ctx.popover === 'agent' && Boolean(ctx.aiAgent?.wideDrawer);
+  const baseWidth =
+    ctx.popover === 'agent'
+      ? isWideAgent
+        ? AGENT_DRAWER_WIDE_W
+        : AGENT_DRAWER_W
+      : PLUGINS_DRAWER_W;
+  const maxRatio = isWideAgent ? 0.56 : 0.45;
   return Math.min(
     Math.round(baseWidth * (ctx.uiScale || 1)),
-    Math.max(0, Math.round(winWidth * 0.45)),
+    Math.max(0, Math.round(winWidth * maxRatio)),
   );
 }
 
@@ -884,7 +892,7 @@ function syncBackgroundThrottling() {
   const tabs = getTabs();
   const activeTabWc = tabs && !tabs.isFeedActive() ? tabs.activeContents() : null;
   const feedThrottled = Boolean(
-    activeTabWc || (hiddenOrMinimized && !ctx.playing) || (ctx.lowSpecMode && hiddenOrMinimized),
+    activeTabWc || (hiddenOrMinimized && !ctx.playing && !ctx.viewLoading),
   );
   if (ctx.view?.webContents && !ctx.view.webContents.isDestroyed()) {
     try {

@@ -15,9 +15,9 @@ const app = electron && typeof electron === 'object' ? electron.app : null;
  * «Приватность» и отправить разработчикам при проблемах со входом или чатами.
  */
 
-const MAX_RING_LINES = 2500;
-const MAX_LINE_CHARS = 2000;
-const MAX_FILE_BYTES = 1536 * 1024;
+const MAX_RING_LINES = 1500;
+const MAX_LINE_CHARS = 1200;
+const MAX_FILE_BYTES = 256 * 1024;
 const FLUSH_INTERVAL_MS = 1500;
 const MAX_THROTTLE_KEYS = 500;
 
@@ -466,11 +466,12 @@ function readFileSafe(file, maxBytes) {
   }
 }
 
-function readAllLogs(maxBytes = 2 * 1024 * 1024) {
+function readAllLogs(maxBytes = 256 * 1024) {
   flush();
-  const half = Math.floor(maxBytes / 2);
-  const prev = readFileSafe(prevLogFile(), half);
-  const curr = readFileSafe(activeLogFile(), maxBytes - Buffer.byteLength(prev, 'utf8'));
+  const curr = readFileSafe(activeLogFile(), maxBytes);
+  const currBytes = Buffer.byteLength(curr, 'utf8');
+  const prevBudget = Math.max(0, maxBytes - currBytes);
+  const prev = prevBudget > 0 ? readFileSafe(prevLogFile(), prevBudget) : '';
   const combined = [prev.trim(), curr.trim()].filter(Boolean).join('\n');
   if (combined) return sanitizeText(combined);
   return ring.join('\n');

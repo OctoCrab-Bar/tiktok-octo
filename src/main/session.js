@@ -327,6 +327,12 @@ function headerValuesCount(headers, targetLower) {
   return 0;
 }
 
+function diagPathKey(rawUrl) {
+  const parsed = parseUrl(rawUrl);
+  if (parsed) return `${parsed.protocol}//${parsed.host}${parsed.pathname}`;
+  return logger.sanitizeUrl(rawUrl);
+}
+
 function installNetworkDiagnostics(ses) {
   const filter = { urls: ['https://*/*', 'http://*/*', 'wss://*/*', 'ws://*/*'] };
 
@@ -339,15 +345,18 @@ function installNetworkDiagnostics(ses) {
     ) {
       return;
     }
+    const fromKey = diagPathKey(details.url);
+    const toKey = diagPathKey(details.redirectURL);
+    if (!isFrame && `${fromKey}/` === toKey) return;
     logger.throttled(
-      `net-redir:${details.resourceType}:${logger.sanitizeUrl(details.url)}`,
-      1000,
+      `net-redir:${details.resourceType}:${fromKey}`,
+      30_000,
       'INFO',
       'net:redirect',
       `${details.statusCode} ${details.resourceType}`,
       {
-        from: logger.sanitizeUrl(details.url),
-        to: logger.sanitizeUrl(details.redirectURL),
+        from: fromKey,
+        to: toKey,
       },
     );
   });
@@ -416,14 +425,15 @@ function installNetworkDiagnostics(ses) {
         url: logger.sanitizeUrl(details.url),
       });
     } else if (isDiag) {
+      const pathKey = diagPathKey(details.url);
       logger.throttled(
-        `net-diag:${details.method}:${details.resourceType}:${logger.sanitizeUrl(details.url)}`,
-        500,
-        'INFO',
+        `net-diag:${details.method}:${details.resourceType}:${pathKey}`,
+        60_000,
+        'DEBUG',
         'net:diag',
         `HTTP ${code} ${details.method} ${details.resourceType}`,
         {
-          url: logger.sanitizeUrl(details.url),
+          url: pathKey,
           setCookies: headerValuesCount(details.responseHeaders, 'set-cookie'),
           hasCors: headerValuesCount(details.responseHeaders, 'access-control-allow-origin') > 0,
           fromCache: details.fromCache,
@@ -525,7 +535,7 @@ function prepareSession(partition) {
       if (!allowed && (isTikTokUrl(origin) || isTikTokInfraUrl(origin))) {
         logger.throttled(
           `perm-check:${permission}`,
-          10_000,
+          300_000,
           'DEBUG',
           'perm',
           'permissionCheck denied',

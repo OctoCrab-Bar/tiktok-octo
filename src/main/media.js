@@ -96,6 +96,7 @@ const PAGE_SCRIPT = `(() => {
   const state = {
     timer: null,
     video: null,
+    src: '',
     lastTime: -1,
     progressAt: 0,
     attempts: 0,
@@ -106,6 +107,8 @@ const PAGE_SCRIPT = `(() => {
     frameAttempts: 0,
     lastFrameAttemptAt: 0,
     frameCooldownUntil: 0,
+    recoveries: 0,
+    lastRecovery: null,
     pendingResume: false,
     resumeRetryTimer: null,
     pendingUiPause: null,
@@ -113,6 +116,38 @@ const PAGE_SCRIPT = `(() => {
     lastUserClickAt: 0,
     lastPointerDown: null,
     desyncTimer: null,
+  };
+
+  const sourceOf = (video) => {
+    if (!video) return '';
+    try {
+      return String(video.currentSrc || video.getAttribute('src') || '');
+    } catch {
+      return '';
+    }
+  };
+
+  const reportRecovery = (kind, action, video, attempt, now) => {
+    state.recoveries += 1;
+    state.lastRecovery = { kind, action, attempt, at: now };
+    try {
+      console.warn(
+        '[octo-media] ' +
+          kind +
+          ':' +
+          action +
+          ' attempt=' +
+          attempt +
+          ' ready=' +
+          Number(video?.readyState || 0) +
+          ' frames=' +
+          String(framesOf(video)) +
+          ' blob=' +
+          (/^blob:/i.test(sourceOf(video)) ? '1' : '0'),
+      );
+    } catch {
+      /* консоль недоступна */
+    }
   };
 
   const clearResumeRetry = () => {
@@ -358,6 +393,7 @@ const PAGE_SCRIPT = `(() => {
 
   const forget = () => {
     state.video = null;
+    state.src = '';
     state.lastTime = -1;
     state.progressAt = 0;
     state.attempts = 0;
@@ -372,6 +408,7 @@ const PAGE_SCRIPT = `(() => {
 
   const reset = (video) => {
     state.video = video;
+    state.src = sourceOf(video);
     state.lastTime = video.currentTime;
     state.progressAt = Date.now();
     state.attempts = 0;
@@ -473,10 +510,14 @@ const PAGE_SCRIPT = `(() => {
     if (state.attempts === 1 && !withoutData(video)) {
       // Первая попытка мягкая: play() мог быть отклонён политикой автозапуска,
       // а сайт об этом не узнал.
+      reportRecovery('time', 'play', video, state.attempts, now);
       kick(video);
       video.play().catch(() => {});
     } else if (!reload(video)) {
+      reportRecovery('time', 'nudge', video, state.attempts, now);
       nudgePipeline(video);
+    } else {
+      reportRecovery('time', 'reload', video, state.attempts, now);
     }
 
     state.progressAt = now;
@@ -499,13 +540,18 @@ const PAGE_SCRIPT = `(() => {
     }
 
     if (state.frameAttempts === 1) {
+      reportRecovery('frames', 'kick', video, state.frameAttempts, now);
       kick(video);
       state.framesAt = now;
       return true;
     }
 
     if (!reload(video)) {
+      reportRecovery('frames', 'nudge', video, state.frameAttempts, now);
       nudgePipeline(video);
+      state.framesAt = now;
+    } else {
+      reportRecovery('frames', 'reload', video, state.frameAttempts, now);
     }
     // load()/seek сбрасывает или двигает позицию: обычному сторожу тоже нужен отсчёт.
     state.progressAt = now;
@@ -528,7 +574,8 @@ const PAGE_SCRIPT = `(() => {
       return;
     }
 
-    if (video !== state.video) {
+    const currentSrc = sourceOf(video);
+    if (video !== state.video || currentSrc !== state.src) {
       reset(video);
       return;
     }
@@ -559,10 +606,13 @@ const PAGE_SCRIPT = `(() => {
     if (moved && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
       const frames = framesOf(video);
       if (frames !== null) {
-        if (state.frames === null || frames > state.frames) {
+        // Сброс счётчика вниз (frames < state.frames) бывает при переиспользовании
+        // того же <video> под новый MSE-поток: принимаем новую базу без ложного пинка.
+        if (state.frames === null || frames > state.frames || frames < state.frames) {
           state.frames = frames;
           state.framesAt = now;
           state.frameAttempts = 0;
+          state.frameCooldownUntil = 0;
         } else if (now - state.framesAt >= FRAME_STALL_MS) {
           if (now - state.lastFrameAttemptAt >= RETRY_MS && now >= state.frameCooldownUntil) {
             if (recoverFrames(video, now)) return;
@@ -864,9 +914,11 @@ const PAGE_SCRIPT = `(() => {
   const onLoadedMetadata = (event) => {
     const video = event.target;
     if (!(video instanceof HTMLVideoElement) || video !== state.video) return;
+    state.src = sourceOf(video);
     state.frames = framesOf(video);
     state.framesAt = Date.now();
     state.frameAttempts = 0;
+    state.frameCooldownUntil = 0;
   };
 
   // Первый кадр нового ролика иногда не доезжает до экрана: просим
@@ -877,7 +929,7 @@ const PAGE_SCRIPT = `(() => {
     if (!(video instanceof HTMLVideoElement) || !visible(video)) return;
     const before = framesOf(video);
     setTimeout(() => {
-      if (!video.isConnected || video.paused || !inViewport(video)) return;
+      if (!video.isConnected || video.paused || video.ended || !inViewport(video)) return;
       const after = framesOf(video);
       if (
         after === null ||
@@ -1038,6 +1090,8 @@ const PAGE_SCRIPT = `(() => {
         frameAttempts: state.frameAttempts,
         frames: state.frames,
         paused: state.video ? state.video.paused : null,
+        recoveries: state.recoveries,
+        lastRecovery: state.lastRecovery,
       };
     },
   };

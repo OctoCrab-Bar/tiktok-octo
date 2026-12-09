@@ -951,3 +951,145 @@ test('модалка DivBrowserModeContainer ставит на паузу фон
     void app;
   }
 });
+
+test('переиспользуемый <video> со сбросом счётчика кадров не провоцирует ложные микро-seek', async () => {
+  const { app, site, close } = await launchMockSite(
+    `<!doctype html><html><body style="margin:0">
+      <video id="recycled" style="width:400px;height:600px"></video>
+    </body></html>`,
+  );
+  try {
+    const result = await site.evaluate(() => {
+      const media = window.__octoMedia;
+      const realNow = Date.now;
+      let clock = 50_000;
+      Date.now = () => clock;
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        get: () => 'visible',
+      });
+
+      const video = document.getElementById('recycled');
+      const control = {
+        src: 'blob:https://www.tiktok.com/video-a',
+        time: 10,
+        frames: 450,
+        seekCalls: 0,
+      };
+      Object.defineProperties(video, {
+        paused: { configurable: true, get: () => false },
+        ended: { configurable: true, get: () => false },
+        currentSrc: { configurable: true, get: () => control.src },
+        currentTime: {
+          configurable: true,
+          get: () => control.time,
+          set: (v) => {
+            control.seekCalls += 1;
+            control.time = v;
+          },
+        },
+        seekable: { configurable: true, get: () => ({ length: 1, start: () => 0, end: () => 30 }) },
+        readyState: { configurable: true, get: () => 4 },
+        networkState: { configurable: true, get: () => 1 },
+        error: { configurable: true, get: () => null },
+      });
+      video.getVideoPlaybackQuality = () => ({ totalVideoFrames: control.frames });
+      video.play = () => Promise.resolve();
+
+      media.tick();
+      clock += 1000;
+      control.time += 1;
+      control.frames = 480;
+      media.tick();
+      // Сбрасываем возможный стартовый kick от фокуса/показа окна до начала проверки.
+      video.style.transform = '';
+      const baseRecoveries = media.info().recoveries;
+
+      // 1. Тот же <video> переиспользован с новым blob: URL и счётчиком кадров с нуля.
+      control.src = 'blob:https://www.tiktok.com/video-b';
+      control.time = 0.5;
+      control.frames = 0;
+      clock += 1000;
+      media.tick();
+      for (let i = 1; i <= 5; i += 1) {
+        clock += 1000;
+        control.time += 1;
+        control.frames = i * 25;
+        media.tick();
+      }
+      const afterSrcSwap = {
+        kicked: video.style.transform.includes('translateZ'),
+        seekCalls: control.seekCalls,
+        frameAttempts: media.info().frameAttempts,
+        recoveriesDelta: media.info().recoveries - baseRecoveries,
+      };
+
+      // 2. Тот же blob: URL, но счётчик кадров сбросился вниз (повторное использование MSE).
+      control.frames = 5;
+      control.time = 0.5;
+      for (let i = 1; i <= 5; i += 1) {
+        clock += 1000;
+        control.time += 1;
+        control.frames = 5 + i * 20;
+        media.tick();
+      }
+      const afterCounterDrop = {
+        kicked: video.style.transform.includes('translateZ'),
+        seekCalls: control.seekCalls,
+        frameAttempts: media.info().frameAttempts,
+        recoveriesDelta: media.info().recoveries - baseRecoveries,
+      };
+
+      // 3. При реальном залипании кадров после nudgePipeline ждём полный FRAME_STALL_MS (3 с), а не 1.5 с.
+      clock += 3500;
+      control.time += 1;
+      media.tick(); // попытка 1: kick
+      clock += 3500;
+      control.time += 1;
+      media.tick(); // попытка 2: nudgePipeline
+      const seeksAtSecond = control.seekCalls;
+
+      clock += 1800;
+      control.time += 1;
+      media.tick(); // прошло 1.8 с < 3 с — повторного микро-seek быть не должно
+      const seeksTooEarly = control.seekCalls;
+
+      clock += 1500;
+      control.time += 1;
+      media.tick(); // прошло 3.3 с >= 3 с — допускается попытка 3
+      const seeksAfterFullWait = control.seekCalls;
+      const recoveries = media.info().recoveries;
+
+      Date.now = realNow;
+      delete document.visibilityState;
+      return {
+        afterSrcSwap,
+        afterCounterDrop,
+        seeksAtSecond,
+        seeksTooEarly,
+        seeksAfterFullWait,
+        recoveries,
+      };
+    });
+
+    expect(result.afterSrcSwap).toEqual({
+      kicked: false,
+      seekCalls: 0,
+      frameAttempts: 0,
+      recoveriesDelta: 0,
+    });
+    expect(result.afterCounterDrop).toEqual({
+      kicked: false,
+      seekCalls: 0,
+      frameAttempts: 0,
+      recoveriesDelta: 0,
+    });
+    expect(result.seeksAtSecond).toBe(1);
+    expect(result.seeksTooEarly).toBe(1);
+    expect(result.seeksAfterFullWait).toBe(2);
+    expect(result.recoveries).toBeGreaterThanOrEqual(3);
+  } finally {
+    await close();
+    void app;
+  }
+});

@@ -910,10 +910,87 @@
                   <span class="quick-panel-title">Окти</span>
                   <span class="agent-status-pill" id="agentHeadStatus">Готова помочь</span>
                 </div>
-                <span class="agent-head-model" id="agentHeadModel" data-i18n-skip></span>
+                <button
+                  type="button"
+                  class="agent-head-model-btn"
+                  id="btnAgentModelQuick"
+                  title="Сменить модель"
+                  aria-expanded="false"
+                  aria-controls="agentModelDropdown"
+                >
+                  <span class="agent-head-model" id="agentHeadModel" data-i18n-skip></span>
+                  <svg
+                    class="agent-head-model-caret"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+                  </svg>
+                </button>
               </div>
             </div>
-            <div class="quick-panel-actions">
+            <div class="quick-panel-actions agent-head-actions">
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentThreads"
+                title="Диалоги и память"
+                aria-label="Диалоги и память"
+                aria-expanded="false"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 5.5h12M4 10h8M4 14.5h10" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentNew"
+                title="Новый диалог"
+                aria-label="Новый диалог"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 4.5v11M4.5 10h11" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentExpand"
+                title="Широкая панель"
+                aria-label="Широкая панель"
+                aria-pressed="false"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M7.5 5.5 3.5 10l4 4.5M12.5 5.5l4 4.5-4 4.5" />
+                </svg>
+              </button>
               <button
                 type="button"
                 class="quick-panel-action"
@@ -973,6 +1050,60 @@
             </div>
           </header>
 
+          <div class="agent-model-dropdown" id="agentModelDropdown" hidden>
+            <div class="agent-model-dropdown-head">
+              <span class="agent-sheet-label">Быстрый выбор модели</span>
+              <button type="button" class="agent-mini-link" id="btnAgentQuickRefreshModels">
+                Обновить
+              </button>
+            </div>
+            <div class="agent-model-dropdown-list" id="agentModelDropdownList"></div>
+          </div>
+
+          <div class="agent-sheet" id="agentDrawerSheet" hidden>
+            <div class="agent-sheet-tabs" role="tablist">
+              <button
+                type="button"
+                class="agent-sheet-tab is-active"
+                id="agentTabThreads"
+                role="tab"
+                aria-selected="true"
+                data-agent-sheet-tab="threads"
+              >
+                Диалоги
+              </button>
+              <button
+                type="button"
+                class="agent-sheet-tab"
+                id="agentTabMemory"
+                role="tab"
+                aria-selected="false"
+                data-agent-sheet-tab="memory"
+              >
+                Память
+              </button>
+            </div>
+            <div class="agent-sheet-pane" id="agentSheetThreadsPane">
+              <div class="agent-threads-list" id="agentThreadsList"></div>
+            </div>
+            <div class="agent-sheet-pane" id="agentSheetMemoryPane" hidden>
+              <div class="agent-memory-add-row">
+                <input
+                  id="agentMemoryInput"
+                  class="agent-memory-input"
+                  type="text"
+                  maxlength="280"
+                  placeholder="Добавить факт в память Окти…"
+                  aria-label="Добавить факт в память Окти"
+                />
+                <button type="button" class="agent-mini-btn" id="btnAgentMemoryAdd">
+                  Сохранить
+                </button>
+              </div>
+              <div class="agent-memories-list" id="agentMemoriesList"></div>
+            </div>
+          </div>
+
           <div class="agent-setup-banner" id="agentSetupBanner" hidden>
             <p class="agent-setup-text">
               Привяжите API-ключ любого провайдера, чтобы Окти могла отвечать и помогать.
@@ -993,16 +1124,23 @@
               />
               <p class="agent-empty-title">Привет! Я Окти</p>
               <p class="agent-empty-desc">
-                Найду ролики, настрою клиент, скачаю видео, отправлю сообщение в чат или напишу
-                плагин под вашу задачу.
+                Вижу экран, помню предпочтения, управляю плеером и статистикой, качаю ролики,
+                настраиваю интерфейс и пишу плагины под ваши задачи.
               </p>
               <div class="agent-prompt-chips" id="agentPromptChips">
                 <button
                   type="button"
                   class="agent-prompt-chip"
-                  data-agent-prompt="Поставь лайк на текущее видео"
+                  data-agent-prompt="Посмотри на текущий экран TikTok и опиши, что сейчас открыто"
                 >
-                  Поставь лайк на видео
+                  Что на экране сейчас?
+                </button>
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Покажи мою статистику просмотров за сегодня и за неделю"
+                >
+                  Статистика просмотров
                 </button>
                 <button
                   type="button"
@@ -1031,12 +1169,69 @@
           </div>
 
           <footer class="agent-composer-foot">
+            <div class="agent-slash-menu" id="agentSlashMenu" role="listbox" hidden></div>
+            <div class="agent-edit-banner" id="agentEditBanner" hidden>
+              <span class="agent-edit-banner-text">Редактирование сообщения</span>
+              <button type="button" class="agent-mini-link" id="btnAgentEditCancel">
+                Отменить
+              </button>
+            </div>
+            <div class="agent-attach-strip" id="agentAttachStrip" hidden></div>
+            <input
+              type="file"
+              id="agentImageFile"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+            />
             <div class="agent-composer-box">
+              <div class="agent-composer-tools">
+                <button
+                  type="button"
+                  class="agent-tool-btn"
+                  id="btnAgentAttachFrame"
+                  title="Прикрепить кадр экрана"
+                  aria-label="Прикрепить кадр экрана"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="3" y="5" width="14" height="10.5" rx="2.5" />
+                    <circle cx="10" cy="10.25" r="2.5" />
+                    <path d="M7.2 5 8.2 3.5h3.6l1 1.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="agent-tool-btn"
+                  id="btnAgentAttachImage"
+                  title="Прикрепить изображение"
+                  aria-label="Прикрепить изображение"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="3.2" y="3.8" width="13.6" height="12.4" rx="2.4" />
+                    <circle cx="7.4" cy="7.8" r="1.2" />
+                    <path d="m4.5 14 3.8-3.6 2.7 2.5 2.1-2 2.4 3.1" />
+                  </svg>
+                </button>
+              </div>
               <textarea
                 id="agentInput"
                 class="agent-input"
                 rows="1"
-                placeholder="Попросите Окти что-нибудь сделать…"
+                placeholder="Попросите Окти или введите /…"
                 aria-label="Сообщение для Окти"
               ></textarea>
               <button
@@ -5846,6 +6041,48 @@
                     плагины без карточек подтверждения.
                   </span>
                 </button>
+                <button
+                  type="button"
+                  class="panel-row panel-row--hinted"
+                  id="rowAiAutoFix"
+                  data-cmd="aiAgentAutoFixToggle"
+                  role="switch"
+                  aria-checked="true"
+                >
+                  <span class="panel-row-label">Автопочинка плагинов при сбое</span>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span class="panel-row-sub">
+                    При ошибке запуска нового плагина Окти сразу диагностирует логи и исправляет
+                    код.
+                  </span>
+                </button>
+                <div class="panel-field">
+                  <label class="panel-field-label" for="agentCustomInstructions"
+                    >Персональные инструкции для Окти</label
+                  >
+                  <textarea
+                    id="agentCustomInstructions"
+                    class="panel-input agent-instructions-input"
+                    rows="3"
+                    maxlength="2000"
+                    placeholder="Например: общайся на ты, отвечай кратко, предлагай идеи для монтажа…"
+                    aria-label="Персональные инструкции для Окти"
+                  ></textarea>
+                  <div class="panel-field-actions">
+                    <button type="button" class="panel-mini" id="btnAgentInstructionsSave">
+                      Сохранить инструкции
+                    </button>
+                  </div>
+                </div>
+                <div class="panel-row panel-row--static">
+                  <span class="panel-row-label" id="agentMemorySettingsLabel">Память Окти</span>
+                  <div class="panel-field-actions">
+                    <span class="theme-palette-active" id="agentMemoryCount" data-i18n-skip>0</span>
+                    <button type="button" class="panel-mini" id="btnAgentMemoryClearSettings">
+                      Очистить память
+                    </button>
+                  </div>
+                </div>
                 <button
                   type="button"
                   class="panel-row panel-row--hinted"

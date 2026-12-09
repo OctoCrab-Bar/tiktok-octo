@@ -1949,6 +1949,9 @@ function handleCommand(command, payload) {
     case 'aiAgentProxyToggle':
       aiAgent.updateConfig({ useAppProxy: !ctx.aiAgent?.useAppProxy });
       break;
+    case 'aiAgentAutoFixToggle':
+      aiAgent.updateConfig({ autoFixPlugins: !(ctx.aiAgent?.autoFixPlugins !== false) });
+      break;
     case 'welcomeFinish':
       welcome.finish(payload);
       break;

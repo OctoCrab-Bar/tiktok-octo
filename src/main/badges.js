@@ -1368,9 +1368,14 @@ function badgesScript() {
   document.addEventListener('fullscreenchange', onVisibility, true);
   document.addEventListener('octo-pip-change', onVisibility);
 
+  const IGNORE_MUTATION_SCOPE =
+    '#octo-badge-modal, [data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
   const observer = new MutationObserver((mutations) => {
     for (const m of mutations) {
-      if (m.target instanceof Element && (m.target.id?.startsWith('octo-') || m.target.closest('#octo-badge-modal'))) {
+      if (
+        m.target instanceof Element &&
+        (m.target.id?.startsWith('octo-') || m.target.closest(IGNORE_MUTATION_SCOPE))
+      ) {
         continue;
       }
       if (m.addedNodes && m.addedNodes.length) {
@@ -1382,7 +1387,11 @@ function badgesScript() {
             !node.classList?.contains('octo-video-date') &&
             node.tagName !== 'SVG' &&
             node.tagName !== 'PATH' &&
-            node.tagName !== 'VIDEO'
+            node.tagName !== 'VIDEO' &&
+            node.tagName !== 'SOURCE' &&
+            node.tagName !== 'TRACK' &&
+            node.tagName !== 'CANVAS' &&
+            !node.matches?.(IGNORE_MUTATION_SCOPE)
           ) {
             schedule();
             return;

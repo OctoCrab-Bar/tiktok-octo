@@ -3530,3 +3530,145 @@ test('MD3 текстуры: вложенные свитчи с обёрткой 
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('MD3 не запускает полный перескан от субтитров и fade-анимаций плеера, но красит лайк локально', async () => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+      <html><body style="margin:0;background:#121212;color:#fff;">
+        <div class="DivSideNavContainer" style="position:fixed;left:0;top:0;width:220px;height:600px;background:#181818;">
+          <a href="/foryou"><span>For You</span></a>
+        </div>
+        <main style="margin-left:240px;padding:16px;">
+          <div id="unrelatedCard" style="width:260px;height:60px;background:#121212;margin-bottom:16px;">
+            <span id="unrelatedText" style="color:#1b1b1b;">Unrelated card</span>
+          </div>
+          <div id="playerWrap" class="DivBasicPlayerWrapper" style="position:relative;width:480px;height:520px;background:#000;">
+            <video style="width:100%;height:100%;display:block;"></video>
+            <div id="captionBox" class="DivCaptionContainer" data-e2e="caption-container">
+              <span class="SpanCaptionText">First subtitle</span>
+            </div>
+            <xg-text-track id="xgTrack"><span>Track 1</span></xg-text-track>
+            <div id="playerControls" class="DivPlayerControls" style="position:absolute;left:0;right:0;bottom:0;height:44px;opacity:1;">
+              <button type="button" id="playBtn">Play</button>
+            </div>
+            <div id="actionBar" class="DivActionItemContainer" style="position:absolute;right:12px;bottom:80px;">
+              <button type="button" id="likeBtn" class="ButtonActionItem" data-e2e="like-icon" style="width:44px;height:44px;background:rgba(255,255,255,0.12);border:0;">
+                <svg id="likeSvg" width="24" height="24" viewBox="0 0 24 24">
+                  <path id="likePath" d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z" fill="rgb(255, 255, 255)" />
+                </svg>
+              </button>
+            </div>
+          </div>
+        </main>
+      </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-md3-playback-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: `http://127.0.0.1:${port}/`,
+      },
+    });
+
+    await app.firstWindow();
+    const site = await waitForWindow(
+      app,
+      (w) => w.url().startsWith(`http://127.0.0.1:${port}`),
+      'страница сайта',
+    );
+    expect(site, 'страница сайта не появилась').toBeTruthy();
+
+    await expect
+      .poll(() =>
+        site.evaluate(() =>
+          Boolean(window.__octoMd3 && document.documentElement.dataset.octoMd3 === 'dark'),
+        ),
+      )
+      .toBe(true);
+    await expect
+      .poll(() =>
+        site.evaluate(() =>
+          Boolean(
+            document.getElementById('unrelatedCard')?.hasAttribute('data-octo-md3-surface') ||
+            document.getElementById('unrelatedText')?.hasAttribute('data-octo-md3-fg'),
+          ),
+        ),
+      )
+      .toBe(true);
+
+    // Ждём пока пройдут стартовые отложенные сканы после dom-ready (350/600/3000 мс).
+    await new Promise((resolve) => setTimeout(resolve, 3400));
+
+    // Наблюдаем за data-octo-md3-probe на посторонней карточке и её тексте: полный scan(document)
+    // гарантированно ставит probe (проверяем это первым шагом), а субтитры и локальный лайк — нет.
+    const result = await site.evaluate(async () => {
+      const card = document.getElementById('unrelatedCard');
+      let fullScanProbes = 0;
+      const spy = new window.MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.attributeName === 'data-octo-md3-probe') fullScanProbes += 1;
+        }
+      });
+      spy.observe(card, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['data-octo-md3-probe'],
+      });
+
+      // Самопроверка шпиона: прямой полный apply() обязан дать probe > 0.
+      window.__octoMd3.apply();
+      await new Promise((r) => setTimeout(r, 50));
+      const probesFromFullApply = fullScanProbes;
+      fullScanProbes = 0;
+
+      // 1. Серия обновлений субтитров + fade-анимация контролов плеера.
+      const cap = document.getElementById('captionBox');
+      const track = document.getElementById('xgTrack');
+      const controls = document.getElementById('playerControls');
+      for (let i = 1; i <= 3; i += 1) {
+        cap.innerHTML = `<p class="SpanCaptionText">Subtitle cue ${i}</p>`;
+        track.innerHTML = `<span>Track cue ${i}</span>`;
+        controls.style.opacity = i % 2 ? '0' : '1';
+        controls.style.transform = `translateY(${i}px)`;
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      await new Promise((r) => setTimeout(r, 950));
+      const probesAfterCaptions = fullScanProbes;
+
+      // 2. Лайк внутри actionBar обновляется локально через scanFragment без полного скана.
+      const likePath = document.getElementById('likePath');
+      likePath.setAttribute('fill', 'rgb(254, 44, 85)');
+      const deadline = Date.now() + 2000;
+      let likeActive = false;
+      while (Date.now() < deadline) {
+        const iconAttr = document.getElementById('likeSvg').getAttribute('data-octo-md3-icon');
+        if (iconAttr === 'active') {
+          likeActive = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      const probesAfterLike = fullScanProbes;
+      spy.disconnect();
+      return { probesFromFullApply, probesAfterCaptions, likeActive, probesAfterLike };
+    });
+
+    expect(result.probesFromFullApply).toBeGreaterThan(0);
+    expect(result.probesAfterCaptions).toBe(0);
+    expect(result.likeActive).toBe(true);
+    expect(result.probesAfterLike).toBe(0);
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

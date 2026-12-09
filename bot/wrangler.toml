@@ -1,0 +1,16 @@
+name = "tiktok-octo-bot"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+[vars]
+GITHUB_REPO = "octomood/tiktok-octo"
+
+# Создайте KV namespace командой `npx wrangler kv namespace create BOT_KV`
+# и подставьте полученный id ниже:
+[[kv_namespaces]]
+binding = "BOT_KV"
+id = "39430030380340a2b99338f1513d5045"
+
+# Периодическая проверка новых релизов и сборок (каждые 15 минут)
+[triggers]
+crons = ["*/15 * * * *"]
