@@ -29,6 +29,7 @@
     "lint:fix": "eslint . --fix",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
+    "check:hygiene": "node scripts/check-repo-hygiene.js",
     "install:local": "node scripts/install-local.js",
     "test": "node scripts/run-tests.js",
     "plugin:pack": "node scripts/pack-plugin.js plugins/examples/hello-octo --out plugins/packages --update-registry plugins/registry.json",

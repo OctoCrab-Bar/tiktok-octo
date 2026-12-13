@@ -23,6 +23,9 @@ jobs:
       - name: Бинарник Electron
         run: node node_modules/electron/install.js
 
+      - name: Чистота репозитория
+        run: npm run check:hygiene
+
       - name: Линт
         run: npm run lint
 
