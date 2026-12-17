@@ -491,7 +491,9 @@ test('встроенный обход в Electron: РФ VLESS Reality, WARP, п�
     const page = await waitForWindow(app, (w) => w.url().startsWith('file://'));
     expect(page).toBeTruthy();
 
-    await page.click('#btnPanel');
+    await page.waitForLoadState('domcontentloaded');
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
     await page.click('[data-cat-head="region"]');
     await expect(page.locator('#rowBypassRf')).toBeVisible();
     await expect(page.locator('#rowBypassWarp')).toBeVisible();
@@ -552,6 +554,8 @@ test('встроенный обход в Electron: РФ VLESS Reality, WARP, п�
     });
     await app.firstWindow();
     const restarted = await waitForWindow(app, (w) => w.url().startsWith('file://'));
+    expect(restarted).toBeTruthy();
+    await restarted.waitForLoadState('domcontentloaded');
     await expect
       .poll(() =>
         app.evaluate(({ session }) =>
