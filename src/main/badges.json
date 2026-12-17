@@ -106,6 +106,12 @@
     },
     "vagony4": {
       "role": "supporter"
+    },
+    "churnome": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/churnome-adm-mxqc98py.jpg",
+      "title": "крутой значок за 250 звезд",
+      "accent": "primary"
     }
   }
 }
