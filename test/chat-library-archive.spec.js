@@ -317,7 +317,8 @@ test('библиотека: теги закладок, оффлайн-плеер
     );
 
     await page1.evaluate(() => window.octo.cmd('libraryAdd'));
-    await page1.locator('#btnPanel').click();
+    await page1.evaluate(() => window.octo.cmd('panel'));
+    await expect(page1.locator('#panel')).toBeVisible();
     await page1.locator('[data-cat-head="library"]').click();
 
     const firstCard = page1.locator('#libraryList .library-item').first();

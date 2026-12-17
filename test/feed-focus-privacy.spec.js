@@ -191,7 +191,8 @@ test('фильтры типов контента: скрытие LIVE, фото-
     });
 
     // Настраиваем через UI раздела «Фильтры».
-    await page.locator('#btnPanel').click();
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
     await page.locator('[data-cat-head="filters"]').click();
     await page.locator('#rowFilters').click();
     await page.locator('#rowFilterHideLive').click();

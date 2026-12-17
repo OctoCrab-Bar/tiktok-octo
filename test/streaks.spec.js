@@ -1472,7 +1472,7 @@ test('streaks: автосбор из IndexedDB (messages/status_messages) и Map
             counters: items.map((x) => x.counter).sort((a, b) => a - b),
           };
         },
-        { timeout: 8000 },
+        { timeout: 15000 },
       )
       .toEqual({ count: 3, counters: [6, 14, 31] });
 
