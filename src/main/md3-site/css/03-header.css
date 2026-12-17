@@ -1,0 +1,167 @@
+/* --- Верхняя шапка и поиск ----------------------------------------------- */
+[data-octo-s-hdr][data-octo-s-hdr][data-octo-s-hdr],
+[data-octo-md3-surface='header'][data-octo-md3-surface='header'][data-octo-md3-surface='header'] {
+  background-color: var(--octo-md-surface-container-low) !important;
+  background-image: none !important;
+  color: var(--octo-md-on-surface) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+}
+
+[data-octo-s-hdr]
+  :where(div, nav, section, ul, li):not([data-octo-md3-probe]):not([data-octo-md3-probe] *):not(
+    [data-octo-md3-surface='header']
+  ):not([data-e2e='search-box']):not([class*='Search']):not([role='button']):not(button):not(
+    [data-octo-md3-accent='primary']
+  ):not([data-octo-md3-accent='tonal']):not([class*='TUXButton']):not([data-octo-s-pop]):not(
+    [data-octo-s-pop] *
+  ):not([data-octo-s-dlg]):not([data-octo-s-dlg] *):not([data-octo-s-tip]):not(
+    [data-octo-s-tip] *
+  ):not([data-octo-s-slst]):not([data-octo-s-slst] *):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([class*='Avatar' i]):not([id^='octo-']) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-s-hdr]
+  :where(a, span, p, div, h1, h2, h3, h4, label, button, svg):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-octo-streak]):not([data-octo-streak] *):not(
+    [data-e2e='inbox-badge']
+  ):not([data-octo-s-pri]):not([data-octo-s-pri] *):not([data-octo-s-ton]):not(
+    [data-octo-s-ton] *
+  ):not([data-octo-s-tip]):not([data-octo-s-tip] *):not([data-octo-md3-icon='inverse']):not(
+    [data-octo-md3-icon='inverse'] *
+  ):not([data-octo-md3-fg='inverse']):not([data-octo-md3-fg='inverse'] *):not(
+    [data-octo-md3-icon='active']
+  ):not([data-octo-md3-icon='active'] *):not([data-octo-md3-action='active']):not(
+    [data-octo-md3-action='active'] *
+  ):not([data-octo-md3-probe]) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-sbox],
+[data-octo-md3-surface='sidenav-search'] {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+  overflow: hidden !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    box-shadow calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-md3-surface='sidenav-search']:hover {
+  background-color: var(--octo-md-surface-container-highest) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-sbox]
+  :where(*):not(button):not(button *):not([data-e2e='search-button']):not(
+    [data-e2e='search-button'] *
+  ):not([data-octo-s-pri]):not([data-octo-s-pri] *):not([data-octo-s-ton]):not(
+    [data-octo-s-ton] *
+  ):not(svg):not(svg *),
+[data-octo-s-sbox]
+  :where(*):not(button):not([data-e2e='search-button']):not([data-octo-s-pri]):not(
+    [data-octo-s-ton]
+  )::before,
+[data-octo-s-sbox]
+  :where(*):not(button):not([data-e2e='search-button']):not([data-octo-s-pri]):not(
+    [data-octo-s-ton]
+  )::after {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-style: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+}
+
+[data-octo-s-sbox]:not([data-octo-md3-surface='sidenav-search']):focus-within {
+  background-color: var(--octo-md-surface-container-highest) !important;
+  box-shadow: inset 0 0 0 2px var(--octo-md-primary) !important;
+}
+
+[data-e2e='search-user-input'],
+[data-octo-s-sbox] :is(input, textarea),
+:host([data-octo-s-sbox]) :is(input, textarea),
+input:is(
+    [type='search'],
+    [class*='Search' i],
+    [placeholder*='Найти' i],
+    [placeholder*='Поиск' i],
+    [placeholder*='Search' i],
+    [aria-label*='Search' i],
+    [aria-label*='Поиск' i]
+  ):not([id^='octo-']),
+:is(
+    [role='search'],
+    form[class*='Search' i],
+    [class*='SearchBar' i],
+    [class*='SearchBox' i],
+    [class*='SearchInput' i]
+  )
+  :is(input, textarea):not([type='checkbox']):not([type='radio']):not([type='range']):not(
+    [type='file']
+  ):not([type='hidden']):not([id^='octo-']),
+form:has(> button[type='submit'])
+  > input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not(
+    [type='hidden']
+  ):not([id^='octo-']) {
+  -webkit-appearance: none !important;
+  appearance: none !important;
+  background: transparent !important;
+  border: 0 !important;
+  border-width: 0 !important;
+  border-style: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--octo-md-on-surface) !important;
+  caret-color: var(--octo-md-primary) !important;
+}
+
+[data-e2e='search-button'] {
+  border-radius: 24px !important;
+  border: 0 !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-e2e='search-button']:hover {
+  background-color: var(--octo-md-state-hover) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-slst] {
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow:
+    var(--octo-md-elevation-2),
+    inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 48%, transparent) !important;
+}
+
+[data-octo-s-slst] [data-octo-s-slst] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-slst]
+  :where(a, span, p, div, label, strong, li, button, svg):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-pri]):not([data-octo-s-pri] *):not([data-octo-s-ton]):not(
+    [data-octo-s-ton] *
+  ):not(:disabled):not([aria-disabled='true']) {
+  color: var(--octo-md-on-surface) !important;
+}

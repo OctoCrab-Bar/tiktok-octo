@@ -658,7 +658,9 @@ test('экспериментальный выбор DNS (DoH) переключа
     const page = await waitForFileWindow(app);
     expect(page, 'окно с полосой заголовка не появилось').toBeTruthy();
 
-    await page.click('#btnPanel');
+    await page.waitForLoadState('domcontentloaded');
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
     await page.click('[data-cat-head="experimental"]');
     await expect(page.locator('#dnsPresetSelect')).toHaveValue('off');
     await expect(page.locator('#dnsCustomBox')).toBeHidden();

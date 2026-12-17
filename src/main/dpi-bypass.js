@@ -97,6 +97,7 @@ const DNS_PRESETS = [
 
 let server = null;
 let port = 0;
+let splitEnabled = true;
 let dnsPreset = 'off';
 let dnsCustomUrl = '';
 const sockets = new Set();
@@ -514,8 +515,22 @@ function fetchDohJson(url) {
   });
 }
 
+const TIKTOK_DOMAIN_RE =
+  /(?:^|\.)(?:(?:tiktok|tiktokv|byteoversea|ttwstatic|tiktokcdn(?:-us|-eu)?|bytedapm|ibytedtos|muscdn)\.com|tiktok(?:w|v)\.(?:us|eu)|tiktok\.in|musical\.ly)$/i;
+
 function isTikTokDomain(host) {
-  return host === 'tiktok.com' || host.endsWith('.tiktok.com');
+  return TIKTOK_DOMAIN_RE.test(stripHost(host));
+}
+
+function setSplitEnabled(enabled) {
+  const next = Boolean(enabled);
+  if (next === splitEnabled) return;
+  splitEnabled = next;
+  logger.info('dpi', 'TLS split updated', { enabled: next });
+}
+
+function isSplitEnabled() {
+  return splitEnabled;
 }
 
 function findDnsPreset(id) {
@@ -895,7 +910,7 @@ async function openTunnel(client, host, targetPort, rest) {
     client.setTimeout(IDLE_TIMEOUT_MS, () => client.destroy());
     client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
 
-    let handledFirst = false;
+    let handledFirst = !splitEnabled;
     let fragmenting = false;
     let tlsBuffer = Buffer.alloc(0);
     let expectedRecordBytes = 0;
@@ -1126,6 +1141,9 @@ module.exports = {
   stop,
   activeRules,
   isActive,
+  setSplitEnabled,
+  isSplitEnabled,
+  isTikTokDomain,
   setDnsConfig,
   setMalwDns,
   isMalwDnsEnabled,

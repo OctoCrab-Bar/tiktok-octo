@@ -248,7 +248,7 @@ function openWindow(openerWc, options) {
   );
 
   pipWin.setAlwaysOnTop(true, 'floating');
-  windowChrome.attach(pipWin, { closeOnEscape: false, closeOnCtrlW: true });
+  windowChrome.attach(pipWin, { closeOnEscape: true, closeOnCtrlW: true });
   pipWin.loadFile(path.join(__dirname, '../renderer/doc-pip.html'));
 
   const contentView = new WebContentsView({ webContents: guestWc });
@@ -337,6 +337,11 @@ function openWindow(openerWc, options) {
     if (!entry.closing && !pipWin.isDestroyed()) {
       entry.closing = true;
       pipWin.close();
+    }
+    if (ctx.win && !ctx.win.isDestroyed() && (ctx.win.isMinimized() || !ctx.win.isVisible())) {
+      if (ctx.win.isMinimized()) ctx.win.restore();
+      ctx.win.show();
+      ctx.win.focus();
     }
   });
 

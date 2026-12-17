@@ -37,6 +37,7 @@ const linkHandler = require('./link-handler');
 const appimage = require('./appimage-install');
 const ads = require('./ads');
 const region = require('./region');
+const bypassEngine = require('./bypass-engine');
 const welcome = require('./welcome');
 const find = require('./find');
 const plugins = require('./plugins');
@@ -189,6 +190,7 @@ const SIDE_NAV_FALLBACKS = {
   'short-drama': 'https://www.tiktok.com/short-drama',
   live: 'https://www.tiktok.com/live',
   upload: 'https://www.tiktok.com/upload',
+  settings: 'https://www.tiktok.com/setting',
 };
 
 function loadFreshProfileUrl(wc, url) {
@@ -473,6 +475,7 @@ async function openSideNavRoute(wc, key) {
           'short-drama': ['[data-e2e="nav-short-drama"]', 'a[href="/short-drama"]'],
           live: ['[data-e2e="nav-live"]', 'a[href="/live"]'],
           upload: ['[data-e2e="nav-upload"]', 'a[href="/upload"]'],
+          settings: ['a[href="/setting"]', 'a[href^="/setting"]'],
         };
         const list = selectors[key] || [];
         let target = null;
@@ -573,7 +576,12 @@ function handleCommand(command, payload) {
       ctx.win.minimize();
       break;
     case 'maximize':
-      ctx.win.isMaximized() ? ctx.win.unmaximize() : ctx.win.maximize();
+      if (ctx.pipActive) {
+        pip.exit();
+        refreshTrayMenu();
+      } else {
+        ctx.win.isMaximized() ? ctx.win.unmaximize() : ctx.win.maximize();
+      }
       break;
     case 'close':
       ctx.win.close();
@@ -608,6 +616,12 @@ function handleCommand(command, payload) {
       pip.toggleAdaptive();
       refreshTrayMenu();
       break;
+    case 'pipOnTop':
+      pip.toggleOnTop(typeof payload === 'boolean' ? payload : undefined);
+      break;
+    case 'pipBarToggle':
+      pip.toggleBar(typeof payload === 'boolean' ? payload : undefined);
+      break;
     case 'pipSeek':
       pip.seek(payload);
       break;
@@ -633,6 +647,10 @@ function handleCommand(command, payload) {
       break;
     }
     case 'onTop': {
+      if (ctx.pipActive) {
+        pip.toggleOnTop(typeof payload === 'boolean' ? payload : undefined);
+        break;
+      }
       const next = !ctx.win.isAlwaysOnTop();
       ctx.win.setAlwaysOnTop(next, 'floating');
       writeState({ alwaysOnTop: next });
@@ -724,7 +742,11 @@ function handleCommand(command, payload) {
       if (!ctx.pipActive) ctx.win.setFullScreen(!ctx.win.isFullScreen());
       break;
     case 'topbarToggle': {
-      if (ctx.pipActive || ctx.barOnly || ctx.ambient || ctx.htmlFullscreen) break;
+      if (ctx.pipActive) {
+        pip.toggleBar(typeof payload === 'boolean' ? payload : undefined);
+        break;
+      }
+      if (ctx.barOnly || ctx.ambient || ctx.htmlFullscreen) break;
       const next = typeof payload === 'boolean' ? payload : !ctx.topbarHidden;
       if (next === ctx.topbarHidden) break;
       ctx.topbarHidden = next;
@@ -778,6 +800,12 @@ function handleCommand(command, payload) {
       break;
     case 'chatResize':
       chat.setWidth(payload);
+      break;
+    case 'chatResizeStart':
+      chat.beginWidthDrag?.(payload);
+      break;
+    case 'chatResizeEnd':
+      chat.endWidthDrag?.(payload);
       break;
     case 'chatDock':
       chat.toggleDock();
@@ -845,6 +873,21 @@ function handleCommand(command, payload) {
     case 'hardwareVideo':
       videoQuality.toggle();
       break;
+    case 'reelVeil': {
+      ctx.reelVeil = !(ctx.reelVeil !== false);
+      writeState({ reelVeil: ctx.reelVeil });
+      pushState();
+      cosmetics.setReelVeil?.(ctx.reelVeil);
+      break;
+    }
+    case 'smoothScroll': {
+      ctx.smoothScroll = !(ctx.smoothScroll !== false);
+      writeState({ smoothScroll: ctx.smoothScroll });
+      pushState();
+      cosmetics.setSmoothScroll?.(ctx.smoothScroll);
+      logger.info('cosmetics', 'smoothScroll toggled', { enabled: ctx.smoothScroll });
+      break;
+    }
     case 'pictureReset':
       player.resetPicture();
       break;
@@ -926,20 +969,12 @@ function handleCommand(command, payload) {
           player.watchPanel(false);
         }
         if (ctx.pluginsOpen) setPluginsOpen(false);
-        chat.openFull();
+        // Левое меню: отдельный полноэкранный Octo-чат (повторный клик — закрыть).
+        chat.toggleFull();
         refreshTrayMenu();
         break;
       }
-      if (key === 'settings') {
-        if (!ctx.htmlFullscreen && !ctx.pipActive && !ctx.barOnly) {
-          const opening = !ctx.panelOpen;
-          setPanelOpen(opening);
-          player.watchPanel(opening);
-          if (opening) player.refreshDevices();
-        }
-        refreshTrayMenu();
-        break;
-      }
+      if (ctx.chatFull) chat.setFullMode(false);
       if (inTab) {
         find.close({ focusView: false });
         if (ctx.panelOpen) {
@@ -1373,6 +1408,51 @@ function handleCommand(command, payload) {
       break;
     case 'dnsCustomClear':
       region.setDnsCustomUrl('');
+      break;
+    case 'bypassRfToggle':
+      if (
+        ctx.bypass.mode === 'rf' &&
+        (ctx.bypass.status === 'active' ||
+          ctx.bypass.status === 'downloading' ||
+          ctx.bypass.status === 'connecting')
+      ) {
+        bypassEngine.disable();
+      } else {
+        bypassEngine.enableRf();
+      }
+      break;
+    case 'bypassRfRefresh':
+      bypassEngine.enableRf({ refresh: true });
+      break;
+    case 'bypassWarpToggle':
+      if (
+        ctx.bypass.mode === 'warp' &&
+        (ctx.bypass.status === 'active' ||
+          ctx.bypass.status === 'downloading' ||
+          ctx.bypass.status === 'connecting')
+      ) {
+        bypassEngine.disable();
+      } else {
+        bypassEngine.enableWarp();
+      }
+      break;
+    case 'bypassWarpRotate':
+      bypassEngine.enableWarp({ rotate: true });
+      break;
+    case 'bypassApplyInput':
+      bypassEngine.applyInput(typeof payload === 'string' ? payload : '');
+      break;
+    case 'bypassSelectNode':
+      if (typeof payload === 'string') bypassEngine.selectNode(payload);
+      break;
+    case 'bypassRefreshSub':
+      bypassEngine.refreshSubscription();
+      break;
+    case 'bypassDisable':
+      bypassEngine.disable();
+      break;
+    case 'bypassRemoveEngine':
+      bypassEngine.removeEngine();
       break;
     case 'regionCheckIp':
       region.checkIp();

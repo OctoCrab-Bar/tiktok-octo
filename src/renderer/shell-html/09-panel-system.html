@@ -1,0 +1,812 @@
+          <section class="panel-cat" data-cat="plugins">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPluginsHead"
+              data-cat-head="plugins"
+              aria-expanded="false"
+              aria-controls="catPlugins"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M7.2 3.2h2.1a1.7 1.7 0 0 1 3.4 0h2.1v3.1a1.7 1.7 0 1 0 0 3.4v3.1h-3.1a1.7 1.7 0 1 0-3.4 0H5.2v-2.4a1.7 1.7 0 1 1 0-3.4V4.9a1.7 1.7 0 0 1 1.7-1.7z"
+                  />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Плагины</span>
+              <span class="panel-value" id="panelPluginsCount"></span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catPlugins"
+              role="group"
+              aria-labelledby="catPluginsHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Управление</h3>
+              <button type="button" class="panel-row" data-cmd="plugins">
+                <span class="panel-row-label">Менеджер плагинов</span>
+                <kbd>Ctrl Shift E</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="pluginInstallFile">
+                <span class="panel-row-label">Установить из файла…</span>
+              </button>
+              <div class="panel-list" id="panelPlugins"></div>
+              <div class="panel-list" id="panelPluginActions"></div>
+              <p class="panel-empty" id="panelPluginsEmpty">Плагины не установлены</p>
+              <p class="panel-note">
+                Плагины запускаются в песочнице. Все их разрешения можно в любой момент включить или
+                отключить в менеджере плагинов.
+              </p>
+              <h3 class="panel-subhead">Справка</h3>
+              <button type="button" class="panel-row" data-cmd="pluginDocs">
+                <span class="panel-row-label">Документация для разработчиков</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="data">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catDataHead"
+              data-cat-head="data"
+              aria-expanded="false"
+              aria-controls="catData"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <ellipse cx="10" cy="5.5" rx="6" ry="2.5" />
+                  <path d="M4 5.5v9c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5v-9" />
+                  <path d="M4 10c0 1.4 2.7 2.5 6 2.5s6-1.1 6-2.5" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Данные</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catData"
+              role="group"
+              aria-labelledby="catDataHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Настройки</h3>
+              <button type="button" class="panel-row" data-cmd="settingsExport">
+                <span class="panel-row-label">Экспорт настроек…</span>
+                <span class="panel-value">JSON</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="settingsImport">
+                <span class="panel-row-label">Импорт настроек…</span>
+              </button>
+              <h3 class="panel-subhead">Резервные копии</h3>
+              <button type="button" class="panel-row" data-cmd="backupNow">
+                <span class="panel-row-label">Создать резервную копию</span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBackupRestore"
+                data-cmd="backupRestore"
+              >
+                <span class="panel-row-label">Восстановить последнюю копию</span>
+                <span class="panel-value" id="backupLatest">—</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="backupFolder">
+                <span class="panel-row-label">Открыть папку копий</span>
+              </button>
+              <p class="panel-note">
+                Экспорт не включает cookies, переписку, пароли и содержимое библиотеки. Копии
+                создаются ежедневно при запуске, хранятся последние 8.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="privacy">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPrivacyHead"
+              data-cat-head="privacy"
+              aria-expanded="false"
+              aria-controls="catPrivacy"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 2.8 16 5v4.5c0 3.9-2.5 6.6-6 7.7-3.5-1.1-6-3.8-6-7.7V5l6-2.2Z" />
+                  <path d="m7.4 9.7 1.8 1.8 3.4-3.6" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Приватность</span>
+              <span class="panel-value" id="privacySize"></span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catPrivacy"
+              role="group"
+              aria-labelledby="catPrivacyHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Локальные данные</h3>
+              <div class="panel-list" id="privacyList"></div>
+              <p class="panel-note">
+                Что видит TikTok: обычные запросы браузера — cookies, IP, язык и регион, которые вы
+                выбрали. Библиотека, статистика и файлы остаются на устройстве.
+              </p>
+              <h3 class="panel-subhead">Диагностика и логи</h3>
+              <button type="button" class="panel-row" data-cmd="diagnosticsCopy">
+                <span class="panel-row-label">Скопировать диагностику</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="logsSave">
+                <span class="panel-row-label">Сохранить логи…</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="logsFolder">
+                <span class="panel-row-label">Папка логов</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="logsClear">
+                <span class="panel-row-label">Очистить логи</span>
+              </button>
+              <h3 class="panel-subhead">О проекте</h3>
+              <button type="button" class="panel-row" data-cmd="showLicenses">
+                <span class="panel-row-label">Лицензии</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="showDisclaimer">
+                <span class="panel-row-label">Не связан с TikTok</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="app">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catAppHead"
+              data-cat-head="app"
+              aria-expanded="false"
+              aria-controls="catApp"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3.5" y="3.5" width="5.2" height="5.2" rx="1.2" />
+                  <rect x="11.3" y="3.5" width="5.2" height="5.2" rx="1.2" />
+                  <rect x="3.5" y="11.3" width="5.2" height="5.2" rx="1.2" />
+                  <rect x="11.3" y="11.3" width="5.2" height="5.2" rx="1.2" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Приложение</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catApp"
+              role="group"
+              aria-labelledby="catAppHead"
+              hidden
+            >
+              <button
+                type="button"
+                class="panel-row panel-row--danger"
+                id="rowSafeMode"
+                data-cmd="safeModeExit"
+                hidden
+              >
+                <span class="panel-row-label">Выйти из безопасного режима</span>
+              </button>
+              <p class="panel-note" id="safeModeNote" hidden>
+                Плагины и свой код отключены после двух падений подряд.
+              </p>
+              <h3 class="panel-subhead">Профиль аккаунта</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="profileSelect">Профиль аккаунта</label>
+                <select
+                  id="profileSelect"
+                  class="panel-select"
+                  aria-label="Профиль аккаунта"
+                ></select>
+              </div>
+              <div class="panel-field">
+                <input
+                  id="profileNewName"
+                  class="panel-input"
+                  type="text"
+                  placeholder="Название нового профиля"
+                  aria-label="Название нового профиля"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" id="btnProfileAdd">
+                    Добавить профиль
+                  </button>
+                  <button type="button" class="panel-mini" id="btnProfileDelete">Удалить</button>
+                </div>
+              </div>
+              <h3 class="panel-subhead">Интерфейс и ресурсы</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowMemoryGuard"
+                role="switch"
+                aria-checked="true"
+                data-cmd="memoryGuard"
+              >
+                <span class="panel-row-label">Перезапускать страницу при высокой памяти</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowEco"
+                role="switch"
+                aria-checked="true"
+                data-cmd="ecoOnBattery"
+              >
+                <span class="panel-row-label">Экономный режим на батарее</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note" id="ecoNote"></p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowLowSpec"
+                role="switch"
+                aria-checked="false"
+                data-cmd="lowSpecMode"
+              >
+                <span class="panel-row-label">Режим для слабых ПК</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">
+                Отключает плавные анимации, размытие, частицы плагинов и снижает порог памяти — для
+                старых или загруженных ПК.
+              </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowWebCache"
+                role="switch"
+                aria-checked="true"
+                data-cmd="webCache"
+              >
+                <span class="panel-row-label">Кэшировать элементы интерфейса TikTok</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">
+                Сохраняет скрипты, стили, шрифты, иконки и эмодзи сайта на диске, чтобы интерфейс
+                быстрее открывался на медленном интернете.
+              </p>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Шрифт интерфейса</span>
+                <select id="uiFontSelect" class="panel-select" aria-label="Шрифт интерфейса">
+                  <option value="onest">Onest</option>
+                  <option value="google-sans-medium">Google Sans</option>
+                  <option value="inter">Inter</option>
+                  <option value="system">Системный</option>
+                  <option value="custom-name">Свой шрифт (название)</option>
+                  <option value="custom-file">Свой файл шрифта</option>
+                </select>
+              </div>
+              <div class="panel-field" id="uiFontCustomNameRow" hidden>
+                <div class="panel-field-row">
+                  <input
+                    id="uiFontNameInput"
+                    class="panel-input"
+                    type="text"
+                    placeholder="Например, Roboto"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="Название шрифта"
+                  />
+                  <button type="button" class="panel-inline-btn" id="uiFontNameApply">
+                    Применить
+                  </button>
+                </div>
+              </div>
+              <div class="panel-row panel-row--static" id="uiFontCustomFileRow" hidden>
+                <span class="panel-row-label" id="uiFontFileName">Файл не выбран</span>
+                <button type="button" class="panel-inline-btn" id="uiFontPickFile">
+                  Выбрать файл…
+                </button>
+              </div>
+              <p class="panel-note" id="uiFontNote">
+                Шрифт полосы, настроек и диалогов. На сайте TikTok используются его собственные
+                шрифты.
+              </p>
+              <h3 class="panel-subhead">Система и запуск</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowAutostart"
+                role="switch"
+                aria-checked="false"
+                data-cmd="autostart"
+              >
+                <span class="panel-row-label">Автозапуск</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowStartTray"
+                role="switch"
+                aria-checked="false"
+                data-cmd="startInTray"
+              >
+                <span class="panel-row-label">Запускать свёрнутым</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowInstallApp"
+                data-cmd="appimageInstall"
+                hidden
+              >
+                <span class="panel-row-label" id="installAppLabel">Установить в приложения</span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowLinkHandler"
+                role="switch"
+                aria-checked="false"
+                data-cmd="linkHandler"
+                hidden
+              >
+                <span class="panel-row-label">Открывать ссылки TikTok в клиенте</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note" id="linkHandlerNote" hidden>
+                Клиент станет обработчиком http/https в системе: ссылки tiktok.com откроются здесь,
+                остальные — в прежнем браузере.
+              </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowTray"
+                role="switch"
+                aria-checked="false"
+                data-cmd="closeToTray"
+              >
+                <span class="panel-row-label">Закрывать в трей</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <h3 class="panel-subhead">Приложение</h3>
+              <div class="panel-field">
+                <label class="panel-field-label" for="updateChannelSelect">Канал обновлений</label>
+                <select
+                  id="updateChannelSelect"
+                  class="panel-select panel-select--wide"
+                  aria-label="Канал обновлений"
+                >
+                  <option value="stable">Стабильный</option>
+                  <option value="dev">Dev (тестовые сборки)</option>
+                </select>
+              </div>
+              <p class="panel-note" id="updateChannelNote" hidden>
+                Тестовые сборки из ветки dev выходят раньше релиза и могут содержать незавершённые
+                функции.
+              </p>
+              <button type="button" class="panel-row" data-cmd="devtools">
+                <span class="panel-row-label">Инструменты разработчика</span>
+                <kbd>Ctrl Shift I</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="checkUpdates">
+                <span class="panel-row-label">Проверить обновления</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="about">
+                <span class="panel-row-label">О программе</span>
+              </button>
+              <button type="button" class="panel-row panel-row--danger" data-cmd="quit">
+                <span class="panel-row-label">Выход</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="experimental">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catExperimentalHead"
+              data-cat-head="experimental"
+              aria-expanded="false"
+              aria-controls="catExperimental"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M8 3.5h4" />
+                  <path
+                    d="M8.8 3.5v4.3l-4 7a1.3 1.3 0 0 0 1.1 2h8.2a1.3 1.3 0 0 0 1.1-2l-4-7V3.5"
+                  />
+                  <path d="M6.4 12.2h7.2" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Экспериментальные</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catExperimental"
+              role="group"
+              aria-labelledby="catExperimentalHead"
+              hidden
+            >
+              <p class="panel-note">
+                Экспериментальные функции могут снижать производительность и вызывать
+                подтормаживания на тяжёлых страницах и видео.
+              </p>
+              <div class="panel-list" id="panelExperimental"></div>
+              <div
+                class="panel-field panel-field--card rainbow-settings"
+                id="rainbowSettingsBox"
+                hidden
+              >
+                <div class="rainbow-head">
+                  <span class="panel-field-label">Настройка переливания</span>
+                  <span class="theme-palette-active" id="rainbowRangeBadge">0° – 360° · 1.0×</span>
+                </div>
+                <div class="rainbow-preview-bar" id="rainbowGradientBar" aria-hidden="true"></div>
+                <div
+                  class="rainbow-presets"
+                  id="rainbowPresets"
+                  role="group"
+                  aria-label="Оттенки переливания"
+                ></div>
+                <div class="panel-range-row">
+                  <div class="panel-range-head">
+                    <label class="panel-row-label" for="rainbowHueFrom">Начальный оттенок</label>
+                    <span class="panel-range-val" id="rainbowHueFromVal">0°</span>
+                  </div>
+                  <input
+                    id="rainbowHueFrom"
+                    class="md3-slider md3-hue-slider"
+                    type="range"
+                    min="0"
+                    max="360"
+                    step="1"
+                    value="0"
+                  />
+                </div>
+                <div class="panel-range-row">
+                  <div class="panel-range-head">
+                    <label class="panel-row-label" for="rainbowHueTo">Конечный оттенок</label>
+                    <span class="panel-range-val" id="rainbowHueToVal">360°</span>
+                  </div>
+                  <input
+                    id="rainbowHueTo"
+                    class="md3-slider md3-hue-slider"
+                    type="range"
+                    min="0"
+                    max="360"
+                    step="1"
+                    value="360"
+                  />
+                </div>
+                <div class="panel-range-row">
+                  <div class="panel-range-head">
+                    <label class="panel-row-label" for="rainbowSpeed">Скорость</label>
+                    <span class="panel-range-val" id="rainbowSpeedVal">1.0×</span>
+                  </div>
+                  <input
+                    id="rainbowSpeed"
+                    class="md3-slider"
+                    type="range"
+                    min="0.2"
+                    max="4"
+                    step="0.1"
+                    value="1"
+                  />
+                </div>
+              </div>
+              <h3 class="panel-subhead">ИИ-агент «Окти» (экспериментально)</h3>
+              <button
+                type="button"
+                class="panel-row panel-row--hinted"
+                id="rowAiAgent"
+                data-cmd="aiAgentToggle"
+                role="switch"
+                aria-checked="false"
+              >
+                <span class="panel-row-label">Включить ИИ-агента «Окти»</span>
+                <span class="switch" aria-hidden="true"></span>
+                <span class="panel-row-sub">
+                  Помощник со своим API-ключом: поиск, настройки, скачивание видео, чат и создание
+                  плагинов.
+                </span>
+              </button>
+              <div
+                class="panel-field panel-field--card agent-settings"
+                id="agentSettingsBox"
+                hidden
+              >
+                <div class="panel-row panel-row--static">
+                  <label class="panel-row-label" for="agentProviderSelect">Провайдер ИИ</label>
+                  <select
+                    id="agentProviderSelect"
+                    class="panel-select"
+                    aria-label="Провайдер ИИ"
+                  ></select>
+                </div>
+                <div class="panel-row panel-row--static" id="agentProtocolBox" hidden>
+                  <label class="panel-row-label" for="agentProtocolSelect">Формат API</label>
+                  <select id="agentProtocolSelect" class="panel-select" aria-label="Формат API">
+                    <option value="openai" data-i18n-skip>OpenAI Compatible</option>
+                    <option value="anthropic" data-i18n-skip>Anthropic Messages</option>
+                    <option value="gemini" data-i18n-skip>Google Gemini</option>
+                  </select>
+                </div>
+                <div class="panel-field">
+                  <label class="panel-field-label" for="agentBaseUrlInput"
+                    >Адрес API (Base URL)</label
+                  >
+                  <input
+                    id="agentBaseUrlInput"
+                    class="panel-input"
+                    type="text"
+                    placeholder="https://api.openai.com/v1"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="Адрес API (Base URL)"
+                  />
+                </div>
+                <div class="panel-field">
+                  <div class="agent-key-head">
+                    <label class="panel-field-label" for="agentApiKeyInput">API-ключ</label>
+                    <span class="theme-palette-active" id="agentKeyBadge" data-i18n-skip></span>
+                  </div>
+                  <input
+                    id="agentApiKeyInput"
+                    class="panel-input"
+                    type="password"
+                    placeholder="sk-… / AIza… / ключ провайдера"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="API-ключ"
+                  />
+                  <div class="panel-field-actions">
+                    <button type="button" class="panel-mini" id="btnAgentKeySave">
+                      Сохранить ключ
+                    </button>
+                    <button type="button" class="panel-mini" id="btnAgentKeyClear">
+                      Удалить ключ
+                    </button>
+                  </div>
+                </div>
+                <div class="panel-field">
+                  <div class="agent-key-head">
+                    <label class="panel-field-label" for="agentModelInput">Модель</label>
+                    <span class="panel-note" id="agentModelsStatus"></span>
+                  </div>
+                  <input
+                    id="agentModelInput"
+                    class="panel-input"
+                    type="text"
+                    list="agentModelList"
+                    placeholder="gpt-4o-mini / gemini-2.5-flash"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="Модель"
+                  />
+                  <datalist id="agentModelList"></datalist>
+                  <div class="rainbow-presets" id="agentModelChips"></div>
+                  <div class="panel-field-actions">
+                    <button type="button" class="panel-mini" id="btnAgentModelApply">
+                      Применить
+                    </button>
+                    <button type="button" class="panel-mini" id="btnAgentFetchModels">
+                      Загрузить модели
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="panel-row panel-row--hinted"
+                  id="rowAiConfirm"
+                  data-cmd="aiAgentConfirmToggle"
+                  role="switch"
+                  aria-checked="true"
+                >
+                  <span class="panel-row-label">Подтверждать отправку в чат и плагины</span>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span class="panel-row-sub">
+                    При выключении Окти сразу отправляет сообщения и устанавливает написанные
+                    плагины без карточек подтверждения.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  class="panel-row panel-row--hinted"
+                  id="rowAiAutoFix"
+                  data-cmd="aiAgentAutoFixToggle"
+                  role="switch"
+                  aria-checked="true"
+                >
+                  <span class="panel-row-label">Автопочинка плагинов при сбое</span>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span class="panel-row-sub">
+                    При ошибке запуска нового плагина Окти сразу диагностирует логи и исправляет
+                    код.
+                  </span>
+                </button>
+                <div class="panel-field">
+                  <label class="panel-field-label" for="agentCustomInstructions"
+                    >Персональные инструкции для Окти</label
+                  >
+                  <textarea
+                    id="agentCustomInstructions"
+                    class="panel-input agent-instructions-input"
+                    rows="3"
+                    maxlength="2000"
+                    placeholder="Например: общайся на ты, отвечай кратко, предлагай идеи для монтажа…"
+                    aria-label="Персональные инструкции для Окти"
+                  ></textarea>
+                  <div class="panel-field-actions">
+                    <button type="button" class="panel-mini" id="btnAgentInstructionsSave">
+                      Сохранить инструкции
+                    </button>
+                  </div>
+                </div>
+                <div class="panel-row panel-row--static">
+                  <span class="panel-row-label" id="agentMemorySettingsLabel">Память Окти</span>
+                  <div class="panel-field-actions">
+                    <span class="theme-palette-active" id="agentMemoryCount" data-i18n-skip>0</span>
+                    <button type="button" class="panel-mini" id="btnAgentMemoryClearSettings">
+                      Очистить память
+                    </button>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="panel-row panel-row--hinted"
+                  id="rowAiProxy"
+                  data-cmd="aiAgentProxyToggle"
+                  role="switch"
+                  aria-checked="false"
+                >
+                  <span class="panel-row-label">Использовать прокси приложения</span>
+                  <span class="switch" aria-hidden="true"></span>
+                  <span class="panel-row-sub">
+                    Направлять запросы к ИИ через свой прокси из раздела «Регион» (обход DPI не
+                    используется).
+                  </span>
+                </button>
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" id="btnAgentTest">
+                    Проверить подключение
+                  </button>
+                  <button type="button" class="panel-mini" id="btnAgentOpenFromSettings">
+                    Открыть Окти
+                  </button>
+                </div>
+                <p class="panel-note" id="agentTestStatus" aria-live="polite" hidden></p>
+              </div>
+              <h3 class="panel-subhead">Сеть и обход ограничений</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="dnsPresetSelect">DNS (DoH) для обхода</label>
+                <select
+                  id="dnsPresetSelect"
+                  class="panel-select"
+                  aria-label="DNS (DoH) для обхода"
+                ></select>
+              </div>
+              <div class="panel-field" id="dnsCustomBox" hidden>
+                <label class="panel-field-label" for="dnsCustomInput">
+                  Свой DoH-адрес (HTTPS)
+                </label>
+                <input
+                  id="dnsCustomInput"
+                  class="panel-input"
+                  type="text"
+                  placeholder="https://dns.example.com/dns-query"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="Свой DoH-адрес"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" data-cmd="dnsCustomApply">
+                    Применить
+                  </button>
+                  <button type="button" class="panel-mini" data-cmd="dnsCustomClear">
+                    Сбросить
+                  </button>
+                </div>
+              </div>
+              <p class="panel-note">
+                Экспериментально: включает локальный туннель с фрагментацией TLS и разрешает домены
+                через выбранный DoH. Серверы dns.malw.link используют сторонний SNI-прокси для
+                www.tiktok.com; если один DNS не сработает, переключитесь на другой или укажите
+                свой. Выключает свой прокси.
+              </p>
+            </div>
+          </section>

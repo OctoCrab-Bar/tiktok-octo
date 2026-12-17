@@ -8,6 +8,7 @@ const crypto = require('node:crypto');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { createZip } = require('../src/main/plugins/zip');
 const updater = require('../src/main/plugins/updater');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 async function waitForWindow(app, predicate, label) {
   for (let attempt = 0; attempt < 90; attempt += 1) {
@@ -494,11 +495,7 @@ test('E2E: пакетная тихая загрузка >20 роликов, ав
 
     // 2. Batch downloads (>20 в минуту) + subdir + silent + skip + save conflictAction + runFile + permissions
     await page.evaluate(() => window.octo.cmd('plugins'));
-    const hostWin = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.v2demo/__octo_host.html'),
-      'v2demo host',
-    );
+    const hostWin = await waitForPluginHost(app, 'app.octo.v2demo', { label: 'v2demo host' });
     expect(hostWin).toBeTruthy();
 
     await page.evaluate(() => window.octo.cmd('plugin:app.octo.v2demo:batch-dl'));
@@ -660,11 +657,7 @@ test('E2E: пакетная тихая загрузка >20 роликов, ав
       })
       .toBe('1.2.0');
 
-    const updHost = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.updemo/__octo_host.html'),
-      'updemo host 1.1.0',
-    );
+    const updHost = await waitForPluginHost(app, 'app.octo.updemo', { label: 'updemo host 1.1.0' });
     await updHost.evaluate(
       (pkgUrl) =>
         window.octo.updates.propose({

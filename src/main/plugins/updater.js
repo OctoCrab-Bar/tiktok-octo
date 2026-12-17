@@ -1,6 +1,6 @@
 'use strict';
 
-const { session } = require('electron');
+const { getInternalSession } = require('../internal-session');
 const { isSemver, isAllowedNetworkHost, compareVersions } = require('./manifest');
 const { normalizePermissions } = require('./permissions');
 const { fetchWithSafeRedirects, isLoopbackHost, readResponseLimited } = require('./net-guard');
@@ -17,14 +17,8 @@ const GITHUB_REPO_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?\/[a-zA-Z0
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_CUSTOM_JSON_BYTES = 256 * 1024;
 
-let updaterSession = null;
-
 function getSession() {
-  if (updaterSession) return updaterSession;
-  if (!session || typeof session.fromPartition !== 'function') return null;
-  updaterSession = session.fromPartition('octo-plugin-updater', { cache: false });
-  updaterSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  return updaterSession;
+  return getInternalSession();
 }
 
 function githubApiBase() {

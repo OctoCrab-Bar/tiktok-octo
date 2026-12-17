@@ -14,9 +14,11 @@ const {
 } = require('./app-context');
 const { readState, writeState } = require('./store');
 const { evalInPage } = require('./page-eval');
+const { ACTIVE_VIDEO_FN_SRC } = require('./media');
 const { refreshTrayMenu } = require('./tray');
 const find = require('./find');
 const documentPip = require('./document-pip');
+const logger = require('./logger');
 
 /**
  * Картинка в картинке — собственный мини-плеер.
@@ -28,23 +30,55 @@ const documentPip = require('./document-pip');
  * кадр, а управление живёт в собственной полосе PiP.
  */
 
-const BAR_H = 56;
+const BAR_H = 62;
 const MIN_W = 240;
 const MIN_H = 240;
+const PIP_ROW_MIN_W = 296;
 const NORMAL_MIN_W = 900;
 const NORMAL_MIN_H = 600;
 const MARGIN = 16;
 const STATUS_MS = 500;
-const DEFAULTS = { auto: true, adaptive: false };
+const PEEK_EDGE_PX = 14;
+const PEEK_LEAVE_MARGIN_PX = 12;
+const PEEK_POLL_MS = 100;
+const PEEK_HIDE_DELAY_MS = 280;
+const MOVE_GRACE_MS = 450;
+const DEFAULTS = { auto: true, adaptive: false, onTop: true, hideBar: false };
 
 let normal = null;
 let entering = false;
+let pipTargetWc = null;
 let fitTimer = null;
 let moveTimer = null;
 let statusTimer = null;
+let pinTimer = null;
+let peekTimer = null;
+let peekHideTimer = null;
+let lastWinMoveAt = 0;
+let lastPeekCursor = null;
 let lastStatusPush = 0;
 let lastDisplayId = null;
 let displayWatchers = false;
+
+function scaledMinWidth() {
+  return Math.max(MIN_W, Math.ceil(PIP_ROW_MIN_W * (ctx.uiScale || 1)));
+}
+
+function scaledMinHeight() {
+  return Math.max(MIN_H, Math.ceil(MIN_H * (ctx.uiScale || 1)));
+}
+
+function scaledBarHeight() {
+  return Math.round(BAR_H * (ctx.uiScale || 1));
+}
+
+function isBarVisible() {
+  return !ctx.pipBarHidden || Boolean(ctx.pipBarPeeking);
+}
+
+function barHeight() {
+  return isBarVisible() ? scaledBarHeight() : 0;
+}
 
 function readSettings() {
   const saved = readState().pip;
@@ -59,10 +93,20 @@ function sync() {
   const saved = readSettings();
   ctx.pipAuto = saved.auto !== false;
   ctx.pipAdaptive = saved.adaptive === true;
+  ctx.pipOnTop = saved.onTop !== false;
+  ctx.pipBarHidden = saved.hideBar === true;
 }
 
 function save(patch) {
-  writeState({ pip: { auto: ctx.pipAuto, adaptive: ctx.pipAdaptive, ...patch } });
+  writeState({
+    pip: {
+      auto: ctx.pipAuto,
+      adaptive: ctx.pipAdaptive,
+      onTop: ctx.pipOnTop,
+      hideBar: ctx.pipBarHidden,
+      ...patch,
+    },
+  });
   sync();
 }
 
@@ -84,21 +128,15 @@ function withTimeout(promise, ms) {
 async function videoInfo(wc) {
   if (!wc || wc.isDestroyed()) return null;
   try {
+    const target = wc.mainFrame || wc;
     const info = await withTimeout(
-      wc.executeJavaScript(
+      target.executeJavaScript(
         `(() => {
            if (window.__octoPip && typeof window.__octoPip.info === 'function') {
              return window.__octoPip.info();
            }
-           const videos = [...document.querySelectorAll('video')];
-           const visible = (el) => {
-             const rect = el.getBoundingClientRect();
-             return rect.width > 40 && rect.height > 40;
-           };
-           const video =
-             videos.find((el) => visible(el) && !el.paused) ||
-             videos.find((el) => visible(el)) ||
-             videos[0];
+           const pickActive = ${ACTIVE_VIDEO_FN_SRC};
+           const video = pickActive(document.querySelectorAll('video'), true);
            return video
              ? {
                  width: video.videoWidth || 0,
@@ -178,20 +216,23 @@ function fitSize(info) {
   const display = screen.getDisplayMatching(win.getBounds());
   const area = display.workArea;
   const aspect = aspectOf(info);
+  const minW = scaledMinWidth();
+  const minH = scaledMinHeight();
+  const barH = ctx.pipBarHidden ? 0 : scaledBarHeight();
   const capWidth = aspect >= 1 ? 720 : 420;
-  const maxWidth = Math.max(MIN_W, area.width * 0.4);
-  const maxHeight = Math.max(MIN_H, area.height * 0.8);
+  const maxWidth = Math.max(minW, area.width * 0.4);
+  const maxHeight = Math.max(minH, area.height * 0.8);
 
-  let width = Math.min(capWidth, maxWidth, (maxHeight - BAR_H) * aspect);
-  width = Math.max(MIN_W, Math.round(width));
+  let width = Math.min(capWidth, maxWidth, (maxHeight - barH) * aspect);
+  width = Math.max(minW, Math.round(width));
   let videoHeight = Math.round(width / aspect);
 
-  if (videoHeight + BAR_H > maxHeight) {
-    videoHeight = Math.max(MIN_H - BAR_H, Math.round(maxHeight - BAR_H));
-    width = Math.max(MIN_W, Math.round(videoHeight * aspect));
+  if (videoHeight + barH > maxHeight) {
+    videoHeight = Math.max(minH - barH, Math.round(maxHeight - barH));
+    width = Math.max(minW, Math.round(videoHeight * aspect));
   }
 
-  const height = videoHeight + BAR_H;
+  const height = Math.max(minH, videoHeight + barH);
   return {
     x: Math.round(area.x + area.width - width - MARGIN),
     y: Math.round(area.y + area.height - height - MARGIN),
@@ -251,6 +292,145 @@ function detachWatchers() {
   ctx.win?.removeListener('moved', onWindowMoved);
 }
 
+/** Надёжно применяем «поверх всех окон» (включая уровень floating и macOS spaces). */
+function applyOnTop(win, enabled) {
+  if (!win || win.isDestroyed()) return;
+  const flag = Boolean(enabled);
+  try {
+    if (flag) {
+      win.setAlwaysOnTop(true, 'floating', 1);
+      if (process.platform === 'darwin') {
+        try {
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+        } catch {
+          /* платформа не поддерживает */
+        }
+      }
+    } else {
+      if (process.platform === 'darwin') {
+        try {
+          win.setVisibleOnAllWorkspaces(false);
+        } catch {
+          /* платформа не поддерживает */
+        }
+      }
+      win.setAlwaysOnTop(false);
+    }
+  } catch {
+    /* окно закрывается */
+  }
+}
+
+function clearPeekHideTimer() {
+  if (peekHideTimer) {
+    clearTimeout(peekHideTimer);
+    peekHideTimer = null;
+  }
+}
+
+function setBarPeeking(next) {
+  const target = ctx.pipActive && ctx.pipBarHidden ? Boolean(next) : false;
+  clearPeekHideTimer();
+  if (Boolean(ctx.pipBarPeeking) === target) return;
+  ctx.pipBarPeeking = target;
+  if (ctx.pipActive) {
+    ctx.chromeHeight = barHeight();
+    layout();
+  }
+  pushState();
+}
+
+function onWinMoveForPeek() {
+  lastWinMoveAt = Date.now();
+}
+
+function pollPeek() {
+  if (!ctx.pipActive || !ctx.pipBarHidden || !ctx.win || ctx.win.isDestroyed()) {
+    stopPeekWatcher();
+    return;
+  }
+  if (!ctx.win.isVisible() || ctx.win.isMinimized()) {
+    setBarPeeking(false);
+    return;
+  }
+  if (require('./context-menu').isOpen() || Date.now() - lastWinMoveAt < MOVE_GRACE_MS) {
+    clearPeekHideTimer();
+    return;
+  }
+
+  let pt;
+  let b;
+  try {
+    pt = screen.getCursorScreenPoint();
+    b = ctx.win.getContentBounds();
+  } catch {
+    return;
+  }
+  if (!pt || !b) return;
+
+  // Защита от Wayland, где без фокуса getCursorScreenPoint() иногда отдаёт (0, 0).
+  if (
+    pt.x === 0 &&
+    pt.y === 0 &&
+    (!lastPeekCursor || (lastPeekCursor.x === 0 && lastPeekCursor.y === 0))
+  ) {
+    lastPeekCursor = { x: 0, y: 0 };
+    return;
+  }
+  lastPeekCursor = { x: pt.x, y: pt.y };
+
+  if (!ctx.pipBarPeeking) {
+    const inTopEdge =
+      pt.x >= b.x && pt.x <= b.x + b.width && pt.y >= b.y && pt.y <= b.y + PEEK_EDGE_PX;
+    if (inTopEdge) setBarPeeking(true);
+    return;
+  }
+
+  const keepOpen =
+    pt.x >= b.x - 16 &&
+    pt.x <= b.x + b.width + 16 &&
+    pt.y >= b.y - 16 &&
+    pt.y <= b.y + scaledBarHeight() + PEEK_LEAVE_MARGIN_PX;
+  if (keepOpen) {
+    clearPeekHideTimer();
+  } else if (!peekHideTimer) {
+    peekHideTimer = setTimeout(() => {
+      peekHideTimer = null;
+      setBarPeeking(false);
+    }, PEEK_HIDE_DELAY_MS);
+    if (typeof peekHideTimer.unref === 'function') peekHideTimer.unref();
+  }
+}
+
+function startPeekWatcher() {
+  if (peekTimer) return;
+  lastPeekCursor = null;
+  if (ctx.win && !ctx.win.isDestroyed()) {
+    ctx.win.on('move', onWinMoveForPeek);
+    ctx.win.on('moved', onWinMoveForPeek);
+  }
+  peekTimer = setInterval(pollPeek, PEEK_POLL_MS);
+  if (typeof peekTimer.unref === 'function') peekTimer.unref();
+}
+
+function stopPeekWatcher() {
+  clearPeekHideTimer();
+  if (peekTimer) {
+    clearInterval(peekTimer);
+    peekTimer = null;
+  }
+  lastPeekCursor = null;
+  if (ctx.win && !ctx.win.isDestroyed()) {
+    ctx.win.removeListener('move', onWinMoveForPeek);
+    ctx.win.removeListener('moved', onWinMoveForPeek);
+  }
+}
+
+function syncPeekWatcher() {
+  if (ctx.pipActive && ctx.pipBarHidden) startPeekWatcher();
+  else stopPeekWatcher();
+}
+
 function pageScript(auto) {
   return `(() => {
     try {
@@ -272,6 +452,15 @@ function pageScript(auto) {
         ticker: null,
         htmlOverflow: '',
         bodyOverflow: '',
+        lastVideoTime: 0,
+        lastVideoDuration: 0,
+        lastSeekAt: 0,
+        pendingAutoTimer: null,
+        wheelDelta: 0,
+        lastWheelAt: 0,
+        lastGestureNavAt: 0,
+        swipe: null,
+        suppressClickUntil: 0,
       };
 
       const important = (el, styles) => {
@@ -280,18 +469,8 @@ function pageScript(auto) {
         }
       };
 
-      const visible = (el) => {
-        const rect = el.getBoundingClientRect();
-        if (rect.width <= 40 || rect.height <= 40) return false;
-        const style = getComputedStyle(el);
-        return (
-          style.display !== 'none' &&
-          style.visibility !== 'hidden' &&
-          style.opacity !== '0'
-        );
-      };
-
       const videos = () => [...document.querySelectorAll('video')];
+      const pickActiveVideo = ${ACTIVE_VIDEO_FN_SRC};
 
       /** Видео занимает заметную часть экрана: так отсекаем предзагрузку соседей. */
       const mostlyVisible = (video) => {
@@ -319,19 +498,22 @@ function pageScript(auto) {
         }
       };
 
-      const activeVideo = () => {
-        const list = videos();
-        return (
-          list.find((video) => !video.paused && visible(video)) ||
-          list.find((video) => visible(video)) ||
-          list[0] ||
-          null
-        );
+      const activeVideo = () => pickActiveVideo(videos(), true);
+
+      const bindStageGestures = (stage) => {
+        if (!stage || stage.__octoGesturesBound) return;
+        stage.__octoGesturesBound = true;
+        stage.addEventListener('wheel', onWheel, { passive: false });
+        stage.addEventListener('pointerdown', onPointerDown);
+        stage.addEventListener('click', onStageClickCapture, true);
       };
 
       const ensureStage = () => {
         let stage = document.getElementById(STAGE_ID);
-        if (stage) return stage;
+        if (stage) {
+          bindStageGestures(stage);
+          return stage;
+        }
         stage = document.createElement('div');
         stage.id = STAGE_ID;
         important(stage, {
@@ -342,8 +524,10 @@ function pageScript(auto) {
           background: '#000',
           overflow: 'hidden',
           'pointer-events': 'auto',
+          'touch-action': 'none',
         });
         document.documentElement.appendChild(stage);
+        bindStageGestures(stage);
         return stage;
       };
 
@@ -428,6 +612,8 @@ function pageScript(auto) {
         state.home = video.parentNode;
         state.nextSibling = video.nextSibling;
         state.style = video.getAttribute('style');
+        state.lastVideoTime = Number(video.currentTime) || 0;
+        state.lastVideoDuration = Number.isFinite(video.duration) ? video.duration : 0;
 
         fitVideo(video);
         ensureStage().appendChild(video);
@@ -443,6 +629,10 @@ function pageScript(auto) {
         const now = Date.now();
         if (!immediate && now - state.lastAdvance < 1000) return false;
         state.lastAdvance = now;
+        if (state.pendingAutoTimer) {
+          clearTimeout(state.pendingAutoTimer);
+          state.pendingAutoTimer = null;
+        }
 
         const next = direction === 'next';
         const selector = next
@@ -514,8 +704,8 @@ function pageScript(auto) {
           // Сайт начал играть новый ролик. Берём именно его, а не висящее
           // в сцене старое видео: иначе картинка и звук разъезжаются.
           if (video !== state.video) {
-            // Тихая предзагрузка соседнего ролика не должна перебивать кадр.
-            if (video.muted && !mostlyVisible(video) && state.video && !state.video.paused) {
+            // Тихая/внеэкранная предзагрузка соседнего ролика не должна перебивать кадр.
+            if (!mostlyVisible(video) && state.video) {
               try {
                 video.pause();
               } catch (err) {
@@ -534,30 +724,140 @@ function pageScript(auto) {
         (Number(window.__octoSleepHaltedUntil) || 0) > Date.now() ||
         Boolean(window.__octoPlayer && window.__octoPlayer.isSleepingAtStop?.());
 
-      const onEnded = (event) => {
-        const video = event.target;
+      const scheduleAutoAdvance = (video) => {
         if (!state.active || !state.auto) return;
-        if (!(video instanceof HTMLVideoElement) || video.loop) return;
+        if (!(video instanceof HTMLVideoElement)) return;
         if (sleepHalted()) return;
+        if (Date.now() - state.lastAdvance < 1200) return;
+        if (state.pendingAutoTimer) return;
 
         const href = location.href;
-        const src = video.currentSrc;
-        setTimeout(() => {
+        const src = video.currentSrc || video.getAttribute('src') || '';
+        state.pendingAutoTimer = setTimeout(() => {
+          state.pendingAutoTimer = null;
           if (!state.active || !state.auto) return;
           if (sleepHalted()) return;
-          if (Date.now() - state.lastAdvance < 1400) return;
+          if (Date.now() - state.lastAdvance < 1200) return;
           if (location.href !== href) return;
 
           const current = activeVideo();
-          // Сайт уже сам переключил видео — не прыгаем через одно.
+          // Сайт уже сам переключил на другой видеоэлемент или сменил источник.
           if (current && current !== video) return;
-          if (current === video && !video.paused) return;
-          if (src && current && current.currentSrc && current.currentSrc !== src && !current.paused) {
-            return;
-          }
+          const curSrc = current ? current.currentSrc || current.getAttribute('src') || '' : '';
+          if (src && curSrc && curSrc !== src) return;
 
+          // Если TikTok/xgplayer перезапустил тот же ролик по кругу (current === video && !video.paused),
+          // всё равно листаем дальше, т.к. в PiP включено автолистание.
           navigate('next');
-        }, 900);
+        }, 260);
+      };
+
+      const onEnded = (event) => {
+        const video = event.target;
+        if (!state.active || !state.auto) return;
+        if (!(video instanceof HTMLVideoElement)) return;
+        if (state.video && video !== state.video && !mostlyVisible(video)) return;
+        scheduleAutoAdvance(video);
+      };
+
+      const checkLoopWrap = (video) => {
+        if (!state.active || !video || video !== state.video) return;
+        const duration = Number.isFinite(video.duration) ? video.duration : 0;
+        const curTime = Number(video.currentTime) || 0;
+        const prevTime = state.lastVideoTime;
+        const prevDur = state.lastVideoDuration;
+        if (
+          state.auto &&
+          duration > 0.8 &&
+          prevDur === duration &&
+          Date.now() - state.lastSeekAt > 1200 &&
+          prevTime >= duration - 0.9 &&
+          curTime <= 0.6 &&
+          prevTime - curTime >= 0.6
+        ) {
+          scheduleAutoAdvance(video);
+        }
+        state.lastVideoTime = curTime;
+        state.lastVideoDuration = duration;
+      };
+
+      const onTimeUpdate = (event) => {
+        const video = event.target;
+        if (!(video instanceof HTMLVideoElement) || video !== state.video) return;
+        checkLoopWrap(video);
+      };
+
+      const onWheel = (event) => {
+        if (!state.active) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (Math.abs(event.deltaX) > Math.abs(event.deltaY) * 1.2) return;
+        const rawDy =
+          event.deltaMode === 1
+            ? event.deltaY * 32
+            : event.deltaMode === 2
+              ? event.deltaY * 240
+              : event.deltaY;
+        if (!Number.isFinite(rawDy) || Math.abs(rawDy) < 1) return;
+        const now = Date.now();
+        if (
+          now - state.lastWheelAt > 240 ||
+          (state.wheelDelta !== 0 && Math.sign(rawDy) !== Math.sign(state.wheelDelta))
+        ) {
+          state.wheelDelta = 0;
+        }
+        state.lastWheelAt = now;
+        state.wheelDelta += rawDy;
+        if (Math.abs(state.wheelDelta) >= 36 && now - state.lastGestureNavAt >= 380) {
+          const direction = state.wheelDelta > 0 ? 'next' : 'prev';
+          state.wheelDelta = 0;
+          state.lastGestureNavAt = now;
+          navigate(direction, true);
+        }
+      };
+
+      const onPointerDown = (event) => {
+        if (!state.active || event.isPrimary === false) return;
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        state.swipe = {
+          id: event.pointerId ?? 0,
+          x: Number(event.clientX) || 0,
+          y: Number(event.clientY) || 0,
+          t: Date.now(),
+        };
+      };
+
+      const onPointerUp = (event) => {
+        if (!state.active || !state.swipe) return;
+        const id = event.pointerId ?? 0;
+        if (id !== state.swipe.id) return;
+        const start = state.swipe;
+        state.swipe = null;
+        const dx = (Number(event.clientX) || 0) - start.x;
+        const dy = (Number(event.clientY) || 0) - start.y;
+        const dt = Date.now() - start.t;
+        const now = Date.now();
+        if (
+          dt <= 900 &&
+          Math.abs(dy) >= 42 &&
+          Math.abs(dy) > Math.abs(dx) * 1.25 &&
+          now - state.lastGestureNavAt >= 380
+        ) {
+          state.lastGestureNavAt = now;
+          state.suppressClickUntil = now + 300;
+          navigate(dy < 0 ? 'next' : 'prev', true);
+        }
+      };
+
+      const onPointerCancel = () => {
+        state.swipe = null;
+      };
+
+      const onStageClickCapture = (event) => {
+        if (Date.now() < state.suppressClickUntil) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
       };
 
       const tick = () => {
@@ -571,7 +871,7 @@ function pageScript(auto) {
         }
 
         // Сайт переключил ленту, а наше видео осталось на паузе: показываем
-        // ролик, который реально играет и звучит, иначе картинка отстаёт.
+        // ролик, который реально играет на экране, иначе картинка отстаёт.
         if (current.paused || current.ended) {
           const playing = videos().find(
             (video) =>
@@ -579,7 +879,7 @@ function pageScript(auto) {
               video.isConnected &&
               !video.paused &&
               !video.ended &&
-              (!video.muted || mostlyVisible(video)),
+              mostlyVisible(video),
           );
           if (playing) {
             adopt(playing);
@@ -592,6 +892,7 @@ function pageScript(auto) {
           stage.appendChild(current);
           fitVideo(current);
         }
+        checkLoopWrap(current);
       };
 
       const activate = () => {
@@ -610,25 +911,43 @@ function pageScript(auto) {
         document.addEventListener('play', onPlay, true);
         document.addEventListener('loadedmetadata', onPlay, true);
         document.addEventListener('ended', onEnded, true);
+        document.addEventListener('timeupdate', onTimeUpdate, true);
+        window.addEventListener('pointerup', onPointerUp, true);
+        window.addEventListener('pointercancel', onPointerCancel, true);
 
+        ensureStage();
         state.ticker = setInterval(tick, 700);
         adopt(activeVideo());
       };
 
       const stop = () => {
         state.active = false;
+        state.swipe = null;
+        state.wheelDelta = 0;
         clearInterval(state.ticker);
         state.ticker = null;
+        if (state.pendingAutoTimer) {
+          clearTimeout(state.pendingAutoTimer);
+          state.pendingAutoTimer = null;
+        }
 
         document.removeEventListener('play', onPlay, true);
         document.removeEventListener('loadedmetadata', onPlay, true);
         document.removeEventListener('ended', onEnded, true);
+        document.removeEventListener('timeupdate', onTimeUpdate, true);
+        window.removeEventListener('pointerup', onPointerUp, true);
+        window.removeEventListener('pointercancel', onPointerCancel, true);
 
         restoreVideo(false);
         document.documentElement.removeAttribute('data-octo-pip');
         document.dispatchEvent(new Event('octo-pip-change'));
         const stage = document.getElementById(STAGE_ID);
-        if (stage) stage.remove();
+        if (stage) {
+          stage.removeEventListener('wheel', onWheel);
+          stage.removeEventListener('pointerdown', onPointerDown);
+          stage.removeEventListener('click', onStageClickCapture, true);
+          stage.remove();
+        }
 
         if (state.htmlOverflow) {
           document.documentElement.style.setProperty('overflow', state.htmlOverflow);
@@ -665,8 +984,11 @@ function pageScript(auto) {
           if (!video) return false;
           const duration = Number.isFinite(video.duration) ? video.duration : 0;
           const target = Math.max(0, Number(seconds) || 0);
+          const clamped = duration > 0 ? Math.min(duration, target) : target;
+          state.lastSeekAt = Date.now();
+          state.lastVideoTime = clamped;
           try {
-            video.currentTime = duration > 0 ? Math.min(duration, target) : target;
+            video.currentTime = clamped;
           } catch (err) {
             return false;
           }
@@ -699,9 +1021,10 @@ function pageScript(auto) {
   })()`;
 }
 
-function applyPage(active) {
-  const wc = contents();
+function applyPage(active, targetWc = null) {
+  const wc = targetWc && !targetWc.isDestroyed() ? targetWc : contents();
   if (!wc || wc.isDestroyed()) return;
+  if (active) pipTargetWc = wc;
   evalInPage(wc, [
     active ? pageScript(ctx.pipAuto) : 'window.__octoPip && window.__octoPip.detach()',
   ]);
@@ -736,11 +1059,17 @@ async function enter() {
     return;
   }
 
-  if (ctx.htmlFullscreen) {
-    wc.executeJavaScript(
-      'document.exitFullscreen && document.exitFullscreen().catch(() => {})',
-      false,
-    ).catch(() => {});
+  const wasHtmlFullscreen = Boolean(ctx.htmlFullscreen);
+  if (wasHtmlFullscreen) {
+    await withTimeout(
+      (wc.mainFrame || wc)
+        .executeJavaScript(
+          'document.exitFullscreen && document.exitFullscreen().catch(() => {})',
+          false,
+        )
+        .catch(() => {}),
+      350,
+    );
     ctx.htmlFullscreen = false;
   }
 
@@ -760,20 +1089,23 @@ async function enter() {
   normal = {
     bounds: win.getNormalBounds(),
     maximized: win.isMaximized(),
-    fullscreen: win.isFullScreen(),
+    fullscreen: Boolean(win.isFullScreen() && !wasHtmlFullscreen),
     alwaysOnTop: win.isAlwaysOnTop(),
     visible: win.isVisible(),
     minimized: win.isMinimized(),
   };
 
+  if (win.isMinimized()) win.restore();
   if (win.isFullScreen()) win.setFullScreen(false);
   if (win.isMaximized()) win.unmaximize();
 
   ctx.pipActive = true;
-  ctx.chromeHeight = Math.round(BAR_H * (ctx.uiScale || 1));
-  win.setMinimumSize(MIN_W, MIN_H);
+  ctx.pipBarPeeking = false;
+  ctx.chromeHeight = barHeight();
+  win.setMinimumSize(scaledMinWidth(), scaledMinHeight());
+  win.setMaximizable(false);
   win.setSkipTaskbar(true);
-  win.setAlwaysOnTop(true, 'floating');
+  applyOnTop(win, ctx.pipOnTop);
   if (process.platform === 'darwin') {
     try {
       win.setWindowButtonVisibility(false);
@@ -787,19 +1119,42 @@ async function enter() {
   layout();
   lastDisplayId = screen.getDisplayMatching(bounds).id;
   attachWatchers();
+  syncPeekWatcher();
 
   ctx.pipTime = Number(info.currentTime) || 0;
   ctx.pipDuration = Number(info.duration) || 0;
   lastStatusPush = 0;
   startStatus();
 
-  applyPage(true);
+  applyPage(true, wc);
 
   win.show();
   win.focus();
   wc.focus();
 
+  clearTimeout(pinTimer);
+  pinTimer = null;
+  if (ctx.pipOnTop) {
+    // Некоторые WM (Linux/Windows) сбрасывают alwaysOnTop сразу после unmaximize/show.
+    applyOnTop(win, true);
+    pinTimer = setTimeout(() => {
+      pinTimer = null;
+      if (ctx.pipActive && ctx.pipOnTop && ctx.win && !ctx.win.isDestroyed()) {
+        applyOnTop(ctx.win, true);
+      }
+    }, 120);
+    if (typeof pinTimer.unref === 'function') pinTimer.unref();
+  }
+
   entering = false;
+  logger.info('pip', 'entered', {
+    width: bounds.width,
+    height: bounds.height,
+    uiScale: ctx.uiScale || 1,
+    wasMinimized: normal.minimized,
+    onTop: ctx.pipOnTop,
+    hideBar: ctx.pipBarHidden,
+  });
   pushState();
   refreshTrayMenu();
   toast('Картинка в картинке включена');
@@ -810,16 +1165,24 @@ function exit({ silent = false, restore = true } = {}) {
   if (!ctx.pipActive) return;
 
   const saved = normal;
+  const targetWc = pipTargetWc;
+  pipTargetWc = null;
   ctx.pipActive = false;
+  ctx.pipBarPeeking = false;
   clearTimeout(fitTimer);
   clearTimeout(moveTimer);
+  clearTimeout(pinTimer);
   fitTimer = null;
   moveTimer = null;
+  pinTimer = null;
+  stopPeekWatcher();
   stopStatus();
   ctx.pipTime = 0;
   ctx.pipDuration = 0;
 
-  applyPage(false);
+  if (targetWc && !targetWc.isDestroyed()) applyPage(false, targetWc);
+  const currentWc = contents();
+  if (currentWc && currentWc !== targetWc) applyPage(false, currentWc);
   detachWatchers();
   // Возвращаем страничный скрипт рекламы, если его снимали на время PiP.
   require('./ads').apply();
@@ -827,8 +1190,16 @@ function exit({ silent = false, restore = true } = {}) {
   if (ctx.win && !ctx.win.isDestroyed()) {
     const win = ctx.win;
     win.setSkipTaskbar(false);
+    win.setMaximizable(true);
     win.setMinimumSize(NORMAL_MIN_W, NORMAL_MIN_H);
-    win.setAlwaysOnTop(saved ? saved.alwaysOnTop : false);
+    if (process.platform === 'darwin') {
+      try {
+        win.setVisibleOnAllWorkspaces(false);
+      } catch {
+        /* платформа не поддерживает */
+      }
+    }
+    win.setAlwaysOnTop(Boolean(saved?.alwaysOnTop), saved?.alwaysOnTop ? 'floating' : 'normal');
     if (process.platform === 'darwin') {
       try {
         win.setWindowButtonVisibility(true);
@@ -838,30 +1209,56 @@ function exit({ silent = false, restore = true } = {}) {
     }
 
     if (restore && saved) {
+      if (win.isMinimized()) win.restore();
+      if (saved.bounds) {
+        try {
+          win.setBounds(saved.bounds);
+        } catch {
+          /* композитор может игнорировать setBounds */
+        }
+      }
       if (saved.fullscreen) {
         win.setFullScreen(true);
       } else if (saved.maximized) {
         win.maximize();
-      } else {
-        win.setBounds(saved.bounds);
       }
     }
 
     restoreChromeHeight();
     layout();
 
-    if (saved && saved.minimized) {
+    if (!restore && saved && saved.minimized) {
       win.minimize();
-    } else if (saved && !saved.visible) {
+    } else if (!restore && saved && !saved.visible) {
       win.hide();
     } else {
+      if (win.isMinimized()) win.restore();
       win.show();
       win.focus();
       contents()?.focus();
     }
+
+    if (restore) {
+      const followUp = setTimeout(() => {
+        if (!ctx.win || ctx.win.isDestroyed() || ctx.pipActive) return;
+        if (saved?.bounds && !saved.maximized && !saved.fullscreen) {
+          const cur = ctx.win.getBounds();
+          if (cur.width < NORMAL_MIN_W || cur.height < NORMAL_MIN_H) {
+            try {
+              ctx.win.setBounds(saved.bounds);
+            } catch {
+              /* ignore */
+            }
+          }
+        }
+        layout();
+      }, 60);
+      if (typeof followUp.unref === 'function') followUp.unref();
+    }
   }
 
   normal = null;
+  logger.info('pip', 'exited', { silent, restore });
   pushState();
   refreshTrayMenu();
   if (!silent) toast('Картинка в картинке выключена');
@@ -872,8 +1269,13 @@ function toggle() {
   else enter();
 }
 
+function targetContents() {
+  if (ctx.pipActive && pipTargetWc && !pipTargetWc.isDestroyed()) return pipTargetWc;
+  return contents();
+}
+
 function next() {
-  const wc = contents();
+  const wc = targetContents();
   if (!wc || wc.isDestroyed()) return;
   evalInPage(wc, [
     `(() => {
@@ -898,7 +1300,7 @@ function next() {
 }
 
 function prev() {
-  const wc = contents();
+  const wc = targetContents();
   if (!wc || wc.isDestroyed()) return;
   evalInPage(wc, [
     `(() => {
@@ -922,9 +1324,8 @@ function prev() {
   scheduleFit(1200);
 }
 
-/** Перемотка внутри текущего ролика: значение в секундах. */
 function seek(seconds) {
-  const wc = contents();
+  const wc = targetContents();
   if (!wc || wc.isDestroyed()) return;
   const value = Math.max(0, Number(seconds) || 0);
   evalInPage(wc, [`window.__octoPip && window.__octoPip.seek(${value})`]);
@@ -934,7 +1335,7 @@ function seek(seconds) {
 
 /** «−10 секунд» в полосе PiP. */
 function nudge(delta) {
-  const wc = contents();
+  const wc = targetContents();
   if (!wc || wc.isDestroyed()) return;
   const step = Number(delta) || 0;
   evalInPage(wc, [`window.__octoPip && window.__octoPip.nudge(${step})`]);
@@ -945,7 +1346,7 @@ function nudge(delta) {
 function toggleAuto() {
   ctx.pipAuto = !ctx.pipAuto;
   save({ auto: ctx.pipAuto });
-  const wc = contents();
+  const wc = targetContents();
   if (ctx.pipActive && wc && !wc.isDestroyed()) {
     evalInPage(wc, [
       `window.__octoPip && window.__octoPip.update({ auto: ${ctx.pipAuto ? 'true' : 'false'} })`,
@@ -976,6 +1377,38 @@ function setRestoreOnTop(value) {
   if (normal) normal.alwaysOnTop = Boolean(value);
 }
 
+function toggleOnTop(forceValue) {
+  const next = typeof forceValue === 'boolean' ? forceValue : !ctx.pipOnTop;
+  ctx.pipOnTop = next;
+  save({ onTop: next });
+  clearTimeout(pinTimer);
+  pinTimer = null;
+  if (ctx.pipActive && ctx.win && !ctx.win.isDestroyed()) {
+    applyOnTop(ctx.win, next);
+  }
+  logger.info('pip', 'on-top toggled', { onTop: next });
+  toast(next ? 'PiP поверх всех окон' : 'PiP: обычное окно');
+  pushState();
+  refreshTrayMenu();
+}
+
+function toggleBar(forceValue) {
+  const next = typeof forceValue === 'boolean' ? forceValue : !ctx.pipBarHidden;
+  ctx.pipBarHidden = next;
+  ctx.pipBarPeeking = false;
+  save({ hideBar: next });
+  if (ctx.pipActive) {
+    ctx.chromeHeight = barHeight();
+    syncPeekWatcher();
+    if (ctx.pipAdaptive) applyFit();
+    else layout();
+  }
+  logger.info('pip', 'bar toggled', { hideBar: next });
+  toast(next ? 'Полоса PiP скрыта (F9 — вернуть)' : 'Полоса PiP показана');
+  pushState();
+  refreshTrayMenu();
+}
+
 /** Геометрия до PiP — чтобы закрытие окна не сохранило крошечные размеры. */
 function savedGeometry() {
   if (!ctx.pipActive || !normal) return null;
@@ -985,12 +1418,17 @@ function savedGeometry() {
 /** Окно закрывается: снимаем режим без попыток что-то восстановить. */
 function reset() {
   ctx.pipActive = false;
+  ctx.pipBarPeeking = false;
   entering = false;
   normal = null;
+  pipTargetWc = null;
   clearTimeout(fitTimer);
   clearTimeout(moveTimer);
+  clearTimeout(pinTimer);
   fitTimer = null;
   moveTimer = null;
+  pinTimer = null;
+  stopPeekWatcher();
   stopStatus();
   ctx.pipTime = 0;
   ctx.pipDuration = 0;
@@ -1010,6 +1448,10 @@ module.exports = {
   nudge,
   toggleAuto,
   toggleAdaptive,
+  toggleOnTop,
+  toggleBar,
+  setBarPeeking,
+  barHeight,
   reapply,
   scheduleFit,
   savedGeometry,

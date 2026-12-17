@@ -413,7 +413,7 @@ test('MD3 дизайн для всего сайта: все элементы, SP
         tabColor: 'rgb(197, 189, 219)', // #c5bddb
         tabRadius: '12px',
         tabBarBg: expect.not.stringMatching(/^rgb\(0,\s*0,\s*0\)$/),
-        tabBarRadius: '18px',
+        tabBarRadius: '0px',
         searchInputBg: 'rgba(0, 0, 0, 0)',
         commentPostBg: 'rgba(0, 0, 0, 0)',
         commentPostColor: 'rgb(197, 189, 219)',
@@ -2766,7 +2766,13 @@ test('MD3 аудит: палитра, подгруппы, узкий рельс 
 
   try {
     // 1. В CSS нет анимируемых радиусов 9999px и :hover:not(.is-on) с 9999px.
-    const css = fs.readFileSync(path.join(__dirname, '../src/renderer/styles.css'), 'utf8');
+    const stylesDir = path.join(__dirname, '../src/renderer/styles');
+    const css = fs
+      .readdirSync(stylesDir)
+      .filter((file) => file.endsWith('.css'))
+      .sort()
+      .map((file) => fs.readFileSync(path.join(stylesDir, file), 'utf8'))
+      .join('\n');
     expect(css).not.toMatch(/\.icon-btn\.is-on[\s\S]{0,160}var\(--md-shape-full\)/);
     expect(css).not.toMatch(/\.timer-btn\.is-on[\s\S]{0,160}var\(--md-shape-full\)/);
     expect(css).not.toMatch(/\.color-reset-btn:hover[\s\S]{0,120}var\(--md-shape-full\)/);
@@ -2804,25 +2810,18 @@ test('MD3 аудит: палитра, подгруппы, узкий рельс 
       )
       .toEqual({ promoVis: 'hidden', validVis: 'visible' });
 
-    // 3. Чат сбоку без входа: не чёрный фон, «Регистрация» в primary, футер скрыт в панели.
-    await page.evaluate(() => window.octo.cmd('chat'));
-    const chat = await waitForWindow(
-      app,
-      (candidate) => candidate.url().includes('/messages'),
-      'чат',
-    );
+    // 3. Страница входа /messages в основном окне: не чёрный фон, «Регистрация» в primary.
+    await site.goto(`${baseUrl}/messages`);
     await expect
       .poll(() =>
-        chat.evaluate(() => {
+        site.evaluate(() => {
           const link = document.getElementById('signupLink');
-          const footer = document.getElementById('chatFooter');
           const card = document.querySelector('.login-card');
           return {
             bodyBg: getComputedStyle(document.body).backgroundColor,
             cardSurface: card?.getAttribute('data-octo-md3-surface'),
             signupAccent: link?.getAttribute('data-octo-md3-accent'),
             signupColor: link ? getComputedStyle(link).color : '',
-            footerDisplay: footer ? getComputedStyle(footer).display : '',
           };
         }),
       )
@@ -2831,9 +2830,7 @@ test('MD3 аудит: палитра, подгруппы, узкий рельс 
         cardSurface: 'card',
         signupAccent: 'primary-text',
         signupColor: expect.not.stringMatching(/^rgb\(254,\s*44,\s*85\)$/),
-        footerDisplay: 'none',
       });
-    await page.evaluate(() => window.octo.cmd('chat'));
 
     // 4. Палитра команд: hover != active, нет прямоугольного outline, aria-activedescendant, светлая тема.
     await page.evaluate(() => window.octo.cmd('palette'));
@@ -3156,6 +3153,33 @@ test('волновой ползунок плеера: перетаскивани
         })),
       )
       .toEqual({ main: 19.2, clicks: 0 });
+
+    // Волновой seekbar при воспроизведении рисуется на каждом кадре rAF без 80 мс троттлинга.
+    const seekSmoothCheck = await site.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const canvas = document.querySelector('#seekBar .octo-md3-seek-canvas');
+          const origClear = window.CanvasRenderingContext2D.prototype.clearRect;
+          let draws = 0;
+          let frames = 0;
+          window.CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+            if (this.canvas === canvas) draws += 1;
+            return origClear.apply(this, args);
+          };
+          const tick = () => {
+            frames += 1;
+            if (frames >= 4) {
+              window.CanvasRenderingContext2D.prototype.clearRect = origClear;
+              resolve({ hasCanvas: Boolean(canvas), draws, frames });
+              return;
+            }
+            window.requestAnimationFrame(tick);
+          };
+          window.requestAnimationFrame(tick);
+        }),
+    );
+    expect(seekSmoothCheck.hasCanvas).toBe(true);
+    expect(seekSmoothCheck.draws).toBeGreaterThanOrEqual(3);
 
     // 4. Очистка при выключении MD3 убирает canvas и все атрибуты ползунка.
     await site.evaluate(() => window.__octoMd3.stop());
@@ -3901,4 +3925,683 @@ test('MD3 скин ленты: новая карточка, старт виде�
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(userData, { recursive: true, force: true });
   }
+});
+
+test('MD3 плеер: не перехватывает индикаторы и слайдеры фото-карусели, сохраняя сикбар видео', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+      <html><body style="margin:0;background:#120a05;color:#fff;">
+        <main id="main-content-homepage_hot">
+          <article id="photoCard" class="DivItemContainer" style="position:relative;width:480px;height:520px;background:#18121a;">
+            <div class="swiper" data-e2e="swiper-container" style="position:relative;width:480px;height:460px;overflow:hidden;">
+              <div class="swiper-wrapper">
+                <div class="swiper-slide" style="width:480px;height:460px;">Слайд 1</div>
+              </div>
+              <div id="innerCarouselSlider" class="DivSlider" role="slider" style="position:relative;width:360px;height:10px;"></div>
+            </div>
+            <div id="siblingCarouselBar" class="DivProgressBar" role="slider" style="position:relative;width:400px;height:10px;">
+              <div class="ProgressFill" style="width:50%;height:4px;"></div>
+            </div>
+            <button type="button" id="nextSlideBtn" style="position:absolute;right:12px;top:220px;width:36px;height:36px;">→</button>
+          </article>
+          <article id="videoCard" class="DivItemContainer" style="position:relative;width:480px;height:520px;background:#1a1009;">
+            <div class="DivBasicPlayerWrapper" style="position:relative;width:480px;height:460px;">
+              <video style="width:480px;height:460px;display:block;"></video>
+              <div id="videoSeekBar" class="DivProgressBar" role="slider" style="position:relative;width:440px;height:14px;">
+                <div class="ProgressBarTrack" style="width:100%;height:4px;"></div>
+                <div class="ProgressFill" style="width:30%;height:4px;"></div>
+                <div class="SeekCircle" style="width:10px;height:10px;"></div>
+              </div>
+            </div>
+          </article>
+        </main>
+        <script>
+          window.__slideClicks = 0;
+          document.getElementById('nextSlideBtn').addEventListener('click', () => {
+            window.__slideClicks += 1;
+          });
+        </script>
+      </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-photo-carousel-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+    });
+    await app.firstWindow();
+    await waitForWindow(app, (c) => c.url().startsWith('file://'), 'полоса заголовка');
+    const site = await waitForWindow(app, (c) => c.url().startsWith(url), 'страница с каруселью');
+
+    await expect(site.locator('#videoSeekBar')).toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#videoSeekBar')).toHaveAttribute('data-octo-md3-seek-wave', '1');
+
+    await expect(site.locator('#innerCarouselSlider')).not.toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#innerCarouselSlider')).not.toHaveAttribute(
+      'data-octo-md3-seek-wave',
+      '1',
+    );
+    await expect(site.locator('#siblingCarouselBar')).not.toHaveAttribute(
+      'data-octo-md3-surface',
+      'player-seekbar',
+    );
+    await expect(site.locator('#siblingCarouselBar')).not.toHaveAttribute(
+      'data-octo-md3-seek-wave',
+      '1',
+    );
+
+    await site.click('#nextSlideBtn');
+    expect(await site.evaluate(() => window.__slideClicks)).toBe(1);
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('MD3 фиксация: профиль, сторис, закреп, поповер, TikTok Studio dropzone и комментарий', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(
+      '<!doctype html><html><body style="margin:0;background:#161823;color:#fff;"></body></html>',
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/`;
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-md3-fixes-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: { ...process.env, OCTO_E2E: '1', OCTO_USER_DATA: userData, OCTO_HOME_URL: url },
+    });
+    await app.firstWindow();
+    await waitForWindow(app, (c) => c.url().startsWith('file://'), 'полоса заголовка');
+    const site = await waitForWindow(app, (c) => c.url().startsWith(url), 'тестовая страница');
+
+    // 1. Профиль: прозрачные шапка и панель вкладок, разведение + Создайте плейлист, без фона над «Закреплено».
+    await site.evaluate(() => {
+      window.history.pushState({}, '', '/@creator_demo');
+      document.body.innerHTML = `
+        <main id="main-content-profile" style="width:760px;padding:20px;">
+          <div id="profileHeadBox" style="width:680px;height:140px;background:#1b1b22;">
+            <img data-e2e="user-avatar" width="80" height="80" alt="avatar" />
+            <h1 data-e2e="user-title">creator_demo</h1>
+          </div>
+          <div id="tabRow" style="position:relative;display:flex;align-items:center;width:680px;height:44px;background:#1b1b22;">
+            <div role="tablist" id="profileTabs" style="display:flex;gap:16px;background:#1b1b22;width:360px;height:44px;">
+              <button type="button" role="tab" data-e2e="videos-tab" aria-selected="true" style="width:100px;height:40px;">Видео</button>
+              <button type="button" role="tab" data-e2e="repost-tab" style="width:100px;height:40px;">Репосты</button>
+              <button type="button" role="tab" data-e2e="favorites-tab" style="width:100px;height:40px;">Избранное</button>
+            </div>
+            <div id="playlistOverlap" class="DivPlaylistBtn" style="position:absolute;right:180px;top:6px;width:180px;height:32px;">
+              <button type="button" id="playlistBtn" style="color:rgb(254, 44, 85);background:transparent;">+ Создайте плейлист</button>
+            </div>
+            <div id="profileSort" class="DivSortGroup" role="radiogroup" style="position:absolute;right:0;top:6px;display:flex;gap:4px;">
+              <button type="button" aria-pressed="true">Недавнее</button>
+              <button type="button">Популярное</button>
+              <button type="button">Старое</button>
+            </div>
+          </div>
+          <div data-e2e="user-post-item" id="pinnedCard" style="position:relative;width:220px;height:320px;margin-top:16px;background:#000;">
+            <header id="pinnedBand" style="position:absolute;top:0;left:0;width:220px;height:36px;background:#2a2540;">
+              <span data-e2e="video-card-badge">Закреплено</span>
+            </header>
+          </div>
+          <div id="storyStrip" style="display:flex;gap:8px;margin-top:16px;">
+            <button type="button" id="storyTile" class="StoryAvatarTile" style="width:68px;background:rgb(254,44,85);display:flex;flex-direction:column;align-items:center;">
+              <img class="ImgAvatar" width="44" height="44" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" />
+              <span id="storyName">very_long_username_overflow</span>
+            </button>
+          </div>
+        </main>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const head = document.getElementById('profileHeadBox');
+          const tabs = document.getElementById('profileTabs');
+          const tabRow = document.getElementById('tabRow');
+          const extra = document.getElementById('playlistOverlap');
+          const playlistBtn = document.getElementById('playlistBtn');
+          const sortBox = document.getElementById('profileSort');
+          const pinnedBand = document.getElementById('pinnedBand');
+          const storyTile = document.getElementById('storyTile');
+          const storyName = document.getElementById('storyName');
+          const er = extra.getBoundingClientRect();
+          const sr = sortBox.getBoundingClientRect();
+          const overlapsSort =
+            Math.min(er.right, sr.right) - Math.max(er.left, sr.left) > 0 &&
+            Math.min(er.bottom, sr.bottom) - Math.max(er.top, sr.top) > 0;
+          return {
+            headBg: getComputedStyle(head).backgroundColor,
+            headShadow: getComputedStyle(head).boxShadow,
+            tabBg: getComputedStyle(tabs).backgroundColor,
+            tabShadow: getComputedStyle(tabs).boxShadow,
+            tabWrap: tabRow.getAttribute('data-octo-md3-tab-wrap'),
+            extraAttr: extra.getAttribute('data-octo-md3-tab-extra'),
+            extraPos: getComputedStyle(extra).position,
+            sortAttr: sortBox.getAttribute('data-octo-md3-tab-extra'),
+            overlapsSort,
+            playlistAccent: playlistBtn.getAttribute('data-octo-md3-accent'),
+            pinnedBandHdr: pinnedBand.getAttribute('data-octo-s-hdr'),
+            pinnedBandBg: getComputedStyle(pinnedBand).backgroundColor,
+            storyAccent: storyTile.getAttribute('data-octo-md3-accent'),
+            storyOverflow: getComputedStyle(storyName).textOverflow,
+          };
+        }),
+      )
+      .toEqual({
+        headBg: 'rgba(0, 0, 0, 0)',
+        headShadow: 'none',
+        tabBg: 'rgba(0, 0, 0, 0)',
+        tabShadow: 'none',
+        tabWrap: '1',
+        extraAttr: '1',
+        extraPos: 'static',
+        sortAttr: '1',
+        overlapsSort: false,
+        playlistAccent: 'primary-text',
+        pinnedBandHdr: null,
+        pinnedBandBg: 'rgba(0, 0, 0, 0)',
+        storyAccent: null,
+        storyOverflow: 'ellipsis',
+      });
+
+    // Повторное изменение DOM не должно сбрасывать data-octo-md3-tab-extra на втором проходе.
+    await site.evaluate(() => {
+      const marker = document.createElement('span');
+      marker.id = 'rescanProbe';
+      document.getElementById('main-content-profile').appendChild(marker);
+    });
+    await site.waitForTimeout(350);
+    expect(
+      await site.evaluate(() => ({
+        extraAttr: document
+          .getElementById('playlistOverlap')
+          .getAttribute('data-octo-md3-tab-extra'),
+        extraPos: getComputedStyle(document.getElementById('playlistOverlap')).position,
+      })),
+    ).toEqual({
+      extraAttr: '1',
+      extraPos: 'static',
+    });
+
+    // 2. Поповер аватарки без двойной рамки и комментарий без поглощения [↑].
+    await site.evaluate(() => {
+      document.body.innerHTML = `
+        <div class="TUXPopover-content" id="avatarPop" style="width:200px;border:1px solid #fff;background:#222;">
+          <div role="menu" id="innerPopMenu" style="border:1px solid #fff;background:#333;">
+            <div role="menuitem">Профиль</div>
+            <div role="menuitem">Выйти</div>
+          </div>
+        </div>
+        <aside id="commentCol" style="position:fixed;right:0;top:0;width:360px;height:600px;background:#161823;">
+          <div class="DivCommentListContainer" data-e2e="comment-list" id="commentList" style="height:500px;padding-left:16px;border-left:1px solid #444;">
+            <div class="DivCommentItemContainer" data-e2e="comment-item">Комментарии</div>
+          </div>
+          <div class="DivBottomCommentContainer" id="commentBottom" style="display:flex;align-items:center;gap:8px;padding:8px;">
+            <div class="DivCommentInput" data-e2e="comment-input" id="commentInp" style="flex:1;display:flex;align-items:center;padding:6px;">
+              <div contenteditable="true" id="commentEditor" style="flex:1;min-height:20px;"></div>
+              <button type="button">@</button>
+            </div>
+            <button type="button" data-e2e="comment-post" id="commentPostBtn" style="width:32px;height:32px;">↑</button>
+          </div>
+        </aside>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const pop = document.getElementById('avatarPop');
+          const innerMenu = document.getElementById('innerPopMenu');
+          const commentCol = document.getElementById('commentCol');
+          const commentList = document.getElementById('commentList');
+          const bottom = document.getElementById('commentBottom');
+          const inp = document.getElementById('commentInp');
+          const post = document.getElementById('commentPostBtn');
+          return {
+            popBorder: getComputedStyle(pop).borderTopWidth,
+            innerPopScope: innerMenu.getAttribute('data-octo-s-pop'),
+            innerMenuBorder: getComputedStyle(innerMenu).borderTopWidth,
+            innerMenuShadow: getComputedStyle(innerMenu).boxShadow,
+            commentColSurface: commentCol.getAttribute('data-octo-md3-surface'),
+            commentColBorderLeft: getComputedStyle(commentCol).borderLeftWidth,
+            commentListSurface: commentList.getAttribute('data-octo-md3-surface'),
+            commentListScope: commentList.getAttribute('data-octo-s-cmt'),
+            commentListBorderLeft: getComputedStyle(commentList).borderLeftWidth,
+            bottomScope: bottom.getAttribute('data-octo-s-cinp'),
+            bottomBg: getComputedStyle(bottom).backgroundColor,
+            inpScope: inp.getAttribute('data-octo-s-cinp'),
+            postBtnRadius: getComputedStyle(post).borderTopLeftRadius,
+          };
+        }),
+      )
+      .toEqual({
+        popBorder: '0px',
+        innerPopScope: null,
+        innerMenuBorder: '0px',
+        innerMenuShadow: 'none',
+        commentColSurface: 'comments',
+        commentColBorderLeft: '1px',
+        commentListSurface: null,
+        commentListScope: null,
+        commentListBorderLeft: '0px',
+        bottomScope: null,
+        bottomBg: 'rgba(0, 0, 0, 0)',
+        inpScope: '1',
+        postBtnRadius: '9999px',
+      });
+
+    // 3. TikTok Studio /tiktokstudio/upload: оболочка остаётся page, dropzone становится непрозрачным dropzone.
+    await site.evaluate(() => {
+      window.history.pushState({}, '', '/tiktokstudio/upload');
+      document.body.innerHTML = `
+        <div id="app">
+          <div id="studioShell" style="width:100vw;height:100vh;background:#ffffff;display:flex;align-items:center;justify-content:center;">
+            <div id="uploadCard" style="width:620px;height:420px;background:#ffffff;border-radius:16px;padding:24px;display:flex;">
+              <div id="uploadDropzone" style="width:560px;height:360px;border:2px dashed #ccc;background:transparent;">
+                <input type="file" id="uploadFileInput" />
+                <span>Выберите видео для загрузки</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const shell = document.getElementById('studioShell');
+          const dz = document.getElementById('uploadDropzone');
+          return {
+            shellSurface: shell.getAttribute('data-octo-md3-surface'),
+            dzSurface: dz.getAttribute('data-octo-md3-surface'),
+            dzBg: getComputedStyle(dz).backgroundColor,
+            dzBorderStyle: getComputedStyle(dz).borderTopStyle,
+          };
+        }),
+      )
+      .toEqual({
+        shellSurface: 'page',
+        dzSurface: 'dropzone',
+        dzBg: expect.not.stringMatching(/^rgba\(0,\s*0,\s*0,\s*0\)$/),
+        dzBorderStyle: 'dashed',
+      });
+
+    // 4. Модальное окно «Поделиться» и исключение двойных рамок / вложенных полей ввода.
+    await site.evaluate(() => {
+      window.history.pushState({}, '', '/foryou');
+      document.body.innerHTML = `
+        <div role="dialog" class="TUXModal-container" id="shareBackdrop" style="position:fixed;inset:0;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center;">
+          <div class="TUXModal-content" id="shareModal" style="width:420px;height:360px;background:#222;border:1px solid #fff;border-radius:16px;">
+            <header class="DivHeaderWrapper" id="shareHdr" style="height:56px;display:flex;align-items:center;justify-content:space-between;background:#222;border-bottom:1px solid #444;">
+              <button type="button" id="shareSearchBtn" style="width:36px;height:36px;border:1px solid #555;border-radius:12px;">Q</button>
+              <span>Поделиться</span>
+              <button type="button" id="shareCloseBtn" style="width:36px;height:36px;border:1px solid #555;border-radius:12px;">X</button>
+            </header>
+            <div style="height:240px;"></div>
+            <footer class="DivFooter" id="shareFoot" style="height:56px;background:#222;border-top:1px solid #444;">Отправить</footer>
+          </div>
+        </div>
+        <div class="DivSearchSuggestion" id="searchSugList" style="width:280px;border:1px solid #fff;">Подсказка</div>
+        <div class="DivUserCard" id="userInfoCard" style="width:240px;height:80px;border:1px solid #fff;">Автор</div>
+        <div class="DivInputWrapper" id="standaloneInp" style="width:240px;height:40px;border:1px solid #fff;"><input type="text" /></div>
+        <div data-e2e="search-box" id="outerSearchBox" style="width:260px;height:40px;">
+          <div class="DivInputWrapper" id="nestedSearchInp" style="width:220px;height:32px;border:1px solid #fff;"><input type="search" /></div>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const shareBackdrop = document.getElementById('shareBackdrop');
+          const shareModal = document.getElementById('shareModal');
+          const shareHdr = document.getElementById('shareHdr');
+          const shareFoot = document.getElementById('shareFoot');
+          const shareSearchBtn = document.getElementById('shareSearchBtn');
+          const shareCloseBtn = document.getElementById('shareCloseBtn');
+          const searchSugList = document.getElementById('searchSugList');
+          const userInfoCard = document.getElementById('userInfoCard');
+          const standaloneInp = document.getElementById('standaloneInp');
+          const nestedSearchInp = document.getElementById('nestedSearchInp');
+          return {
+            backdropDlg: shareBackdrop.getAttribute('data-octo-s-dlg'),
+            modalDlg: shareModal.getAttribute('data-octo-s-dlg'),
+            modalBorder: getComputedStyle(shareModal).borderTopWidth,
+            hdrScope: shareHdr.getAttribute('data-octo-s-hdr'),
+            hdrBg: getComputedStyle(shareHdr).backgroundColor,
+            hdrBorderBottom: getComputedStyle(shareHdr).borderBottomWidth,
+            footScope: shareFoot.getAttribute('data-octo-s-foot'),
+            footBg: getComputedStyle(shareFoot).backgroundColor,
+            footBorderTop: getComputedStyle(shareFoot).borderTopWidth,
+            searchBtnRadius: getComputedStyle(shareSearchBtn).borderTopLeftRadius,
+            searchBtnBorder: getComputedStyle(shareSearchBtn).borderTopWidth,
+            searchBtnBg: getComputedStyle(shareSearchBtn).backgroundColor,
+            searchBtnAttr: shareSearchBtn.getAttribute('data-octo-md3-btn'),
+            closeBtnRadius: getComputedStyle(shareCloseBtn).borderTopLeftRadius,
+            closeBtnBorder: getComputedStyle(shareCloseBtn).borderTopWidth,
+            closeBtnBg: getComputedStyle(shareCloseBtn).backgroundColor,
+            closeBtnAttr: shareCloseBtn.getAttribute('data-octo-md3-btn'),
+            searchListBorder: getComputedStyle(searchSugList).borderTopWidth,
+            userCardBorder: getComputedStyle(userInfoCard).borderTopWidth,
+            standaloneInpBorder: getComputedStyle(standaloneInp).borderTopWidth,
+            nestedSearchInpScope: nestedSearchInp.getAttribute('data-octo-s-inpc'),
+          };
+        }),
+      )
+      .toEqual({
+        backdropDlg: null,
+        modalDlg: '1',
+        modalBorder: '0px',
+        hdrScope: null,
+        hdrBg: 'rgba(0, 0, 0, 0)',
+        hdrBorderBottom: '0px',
+        footScope: null,
+        footBg: 'rgba(0, 0, 0, 0)',
+        footBorderTop: '0px',
+        searchBtnRadius: '9999px',
+        searchBtnBorder: '0px',
+        searchBtnBg: 'rgba(0, 0, 0, 0)',
+        searchBtnAttr: null,
+        closeBtnRadius: '9999px',
+        closeBtnBorder: '0px',
+        closeBtnBg: 'rgba(0, 0, 0, 0)',
+        closeBtnAttr: null,
+        searchListBorder: '0px',
+        userCardBorder: '0px',
+        standaloneInpBorder: '0px',
+        nestedSearchInpScope: null,
+      });
+
+    // 5. Детальная карточка видео: кнопка «Подписаться», реакции без пилюль-чипов, табы, поиск и пилюли «Реклама»/CapCut.
+    await site.evaluate(() => {
+      window.history.pushState({}, '', '/@author/video/123456');
+      document.body.innerHTML = `
+        <div id="fgProbe" style="color: var(--octo-md-on-surface);"></div>
+        <div style="padding:16px;">
+          <span id="adPill" style="display:inline-block;padding:4px 10px;border-radius:9999px;background:var(--ui-shape-neutral-3);color:var(--ui-shape-text-1-on-neutral);">Реклама</span>
+          <a id="capcutPill" style="display:inline-flex;padding:4px 10px;border-radius:9999px;background:var(--tux-v2-color-ui-shape-neutral-3);color:var(--tux-v2-color-ui-shape-text-1-on-neutral);">CapCut · Попробуйте новые эффекты</a>
+          <form class="SearchFormWrapper" style="border-radius:9999px;background:#333;padding:4px 12px;margin-top:8px;width:320px;">
+            <input id="relatedSearchInput" type="search" class="InputSearch" placeholder="Найти связанный контент" style="border:1px solid #858585;outline:1px solid #858585;width:100%;" />
+          </form>
+          <form class="css-obf-form" style="border-radius:9999px;background:#333;padding:4px 12px;margin-top:8px;width:320px;display:flex;">
+            <input id="obfRelatedSearch" type="text" placeholder="Найти связанный контент" style="border:1px solid #858585;outline:1px solid #858585;flex:1;" />
+            <button type="submit">Q</button>
+          </form>
+          <div data-e2e="search-box" id="wrappedSearchBox" style="border-radius:14px;background:#333;padding:4px 12px;margin-top:8px;width:320px;">
+            <form id="innerSearchForm" style="border:1px solid #858585;outline:1px solid #858585;display:flex;">
+              <input id="bareBoxInput" type="text" style="border:1px solid #858585;outline:1px solid #858585;width:100%;" />
+            </form>
+          </div>
+        </div>
+        <aside id="detailCol" class="DivContentContainer CommentCol" style="position:fixed;right:0;top:0;width:440px;height:620px;background:#161823;padding:12px;">
+          <div class="DivAuthorCard" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+            <span>sv1nota155</span>
+            <button type="button" data-e2e="browse-follow" class="TUXButton TUXButton--primary" id="detailFollowBtn" style="padding:6px 16px;">Подписаться</button>
+          </div>
+          <div class="DivFlexCenterRow" id="detailActions" style="display:flex;gap:12px;margin-bottom:12px;">
+            <button type="button" id="actLike" style="display:flex;align-items:center;height:32px;background:transparent;"><span data-e2e="browse-like-icon" style="width:32px;height:32px;border-radius:50%;"></span><strong data-e2e="browse-like-count">153.5K</strong></button>
+            <button type="button" id="actComment" disabled style="display:flex;align-items:center;height:32px;background:transparent;"><span data-e2e="browse-comment-icon" style="width:32px;height:32px;border-radius:50%;"></span><strong data-e2e="browse-comment-count">576</strong></button>
+            <button type="button" id="actFav" aria-pressed="true" style="display:flex;align-items:center;height:32px;background:transparent;"><span data-e2e="undefined-icon" style="width:32px;height:32px;border-radius:50%;"></span><strong data-e2e="undefined-count">17.3K</strong></button>
+          </div>
+          <div class="DivTabMenuContainer" id="detailTabMenu" style="display:flex;gap:16px;background:#191919;padding:8px 0;">
+            <div role="tab" class="DivTabItem IsActive" aria-selected="true" id="detailActiveTab" style="border-bottom:2px solid #fff;">Комментарии (576)</div>
+            <div role="tab" class="DivTabItem" aria-selected="false">Видео автора</div>
+          </div>
+          <div class="DivCommentListContainer" data-e2e="comment-list" style="height:260px;">
+            <div class="DivCommentItemContainer" data-e2e="comment-item">Первый</div>
+          </div>
+          <div id="detailBottomWrap" class="DivCommentInputContainer" style="background:#191919;padding:8px;">
+            <div class="DivCommentInput" data-e2e="comment-input" style="display:flex;align-items:center;padding:4px 8px;">
+              <form style="display:flex;align-items:center;gap:4px;">
+                <button type="submit" id="commentAtBtn" data-e2e="comment-at-icon">@</button>
+                <button type="submit" id="commentEmojiBtn" data-e2e="comment-emoji-icon">☺</button>
+              </form>
+            </div>
+          </div>
+        </aside>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const onSurfaceColor = getComputedStyle(document.getElementById('fgProbe')).color;
+          const followBtn = document.getElementById('detailFollowBtn');
+          const detailActions = document.getElementById('detailActions');
+          const actLike = document.getElementById('actLike');
+          const actComment = document.getElementById('actComment');
+          const actFav = document.getElementById('actFav');
+          const detailTabMenu = document.getElementById('detailTabMenu');
+          const detailActiveTab = document.getElementById('detailActiveTab');
+          const adPill = document.getElementById('adPill');
+          const capcutPill = document.getElementById('capcutPill');
+          const relatedSearch = document.getElementById('relatedSearchInput');
+          const obfRelatedSearch = document.getElementById('obfRelatedSearch');
+          const innerSearchForm = document.getElementById('innerSearchForm');
+          const bareBoxInput = document.getElementById('bareBoxInput');
+          const detailBottomWrap = document.getElementById('detailBottomWrap');
+          const commentAtBtn = document.getElementById('commentAtBtn');
+          const commentEmojiBtn = document.getElementById('commentEmojiBtn');
+          return {
+            followScope: followBtn.getAttribute('data-octo-s-pri'),
+            followBg: getComputedStyle(followBtn).backgroundColor,
+            actionsSurface: detailActions.getAttribute('data-octo-md3-surface'),
+            actLikeSurface: actLike.getAttribute('data-octo-md3-surface'),
+            actCommentSurface: actComment.getAttribute('data-octo-md3-surface'),
+            actFavSurface: actFav.getAttribute('data-octo-md3-surface'),
+            actCommentBg: getComputedStyle(actComment).backgroundColor,
+            actFavBg: getComputedStyle(actFav).backgroundColor,
+            tabMenuScope: detailTabMenu.getAttribute('data-octo-s-tlst'),
+            tabMenuBg: getComputedStyle(detailTabMenu).backgroundColor,
+            activeTabBottomLeft: getComputedStyle(detailActiveTab).borderBottomLeftRadius,
+            activeTabBottomRight: getComputedStyle(detailActiveTab).borderBottomRightRadius,
+            adColorMatch: getComputedStyle(adPill).color === onSurfaceColor,
+            capcutColorMatch: getComputedStyle(capcutPill).color === onSurfaceColor,
+            relatedSearchBorder: getComputedStyle(relatedSearch).borderTopWidth,
+            relatedSearchOutline: getComputedStyle(relatedSearch).outlineStyle,
+            obfSearchBorder: getComputedStyle(obfRelatedSearch).borderTopWidth,
+            obfSearchOutline: getComputedStyle(obfRelatedSearch).outlineStyle,
+            innerSearchFormBorder: getComputedStyle(innerSearchForm).borderTopWidth,
+            innerSearchFormOutline: getComputedStyle(innerSearchForm).outlineStyle,
+            bareBoxBorder: getComputedStyle(bareBoxInput).borderTopWidth,
+            bareBoxOutline: getComputedStyle(bareBoxInput).outlineStyle,
+            bottomWrapBg: getComputedStyle(detailBottomWrap).backgroundColor,
+            atBtnPri: commentAtBtn.getAttribute('data-octo-s-pri'),
+            atBtnBg: getComputedStyle(commentAtBtn).backgroundColor,
+            emojiBtnPri: commentEmojiBtn.getAttribute('data-octo-s-pri'),
+            emojiBtnBg: getComputedStyle(commentEmojiBtn).backgroundColor,
+          };
+        }),
+      )
+      .toEqual({
+        followScope: '1',
+        followBg: expect.not.stringMatching(/^rgba\(0,\s*0,\s*0,\s*0\)$/),
+        actionsSurface: null,
+        actLikeSurface: null,
+        actCommentSurface: null,
+        actFavSurface: null,
+        actCommentBg: 'rgba(0, 0, 0, 0)',
+        actFavBg: 'rgba(0, 0, 0, 0)',
+        tabMenuScope: '1',
+        tabMenuBg: 'rgba(0, 0, 0, 0)',
+        activeTabBottomLeft: '0px',
+        activeTabBottomRight: '0px',
+        adColorMatch: true,
+        capcutColorMatch: true,
+        relatedSearchBorder: '0px',
+        relatedSearchOutline: 'none',
+        obfSearchBorder: '0px',
+        obfSearchOutline: 'none',
+        innerSearchFormBorder: '0px',
+        innerSearchFormOutline: 'none',
+        bareBoxBorder: '0px',
+        bareBoxOutline: 'none',
+        bottomWrapBg: 'rgba(0, 0, 0, 0)',
+        atBtnPri: null,
+        atBtnBg: 'rgba(0, 0, 0, 0)',
+        emojiBtnPri: null,
+        emojiBtnBg: 'rgba(0, 0, 0, 0)',
+      });
+
+    // 6. Страница /following («Подписки»): фон контейнера и верхняя лента аватарок без заливки акцентом.
+    await site.evaluate(() => {
+      window.history.pushState({}, '', '/following');
+      document.body.innerHTML = `
+        <div id="followingPage" data-e2e="following-page" class="DivFollowingPage" style="width:900px;height:600px;background:transparent;">
+          <div id="followingTray" data-e2e="following-list" class="DivFollowingTray" style="display:flex;gap:10px;padding:12px;">
+            <button type="button" id="flwTile1" data-e2e="following-item" style="width:64px;height:76px;background:transparent;"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" width="48" height="48" style="width:48px;height:48px;border-radius:50%;" /><span>metawka</span></button>
+            <button type="button" id="flwTile2" data-e2e="following-item" style="width:64px;height:76px;background:transparent;"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" width="48" height="48" style="width:48px;height:48px;border-radius:50%;" /><span>patue</span></button>
+            <button type="button" id="flwTile3" data-e2e="following-item" style="width:64px;height:76px;background:transparent;"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" width="48" height="48" style="width:48px;height:48px;border-radius:50%;" /><span>ynchq</span></button>
+            <button type="button" id="flwTile4" data-e2e="following-item" style="width:64px;height:76px;background:transparent;"><img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" width="48" height="48" style="width:48px;height:48px;border-radius:50%;" /><span>ozonby</span></button>
+          </div>
+          <button type="button" id="realFollowedBtn" data-e2e="follow-button" class="Following" aria-pressed="true" style="padding:6px 16px;">Подписки</button>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const followingPage = document.getElementById('followingPage');
+          const followingTray = document.getElementById('followingTray');
+          const flwTile1 = document.getElementById('flwTile1');
+          const realFollowedBtn = document.getElementById('realFollowedBtn');
+          return {
+            pageTon: followingPage.getAttribute('data-octo-s-ton'),
+            pageBg: getComputedStyle(followingPage).backgroundColor,
+            traySurface: followingTray.getAttribute('data-octo-md3-surface'),
+            tilePri: flwTile1.getAttribute('data-octo-s-pri'),
+            tileTon: flwTile1.getAttribute('data-octo-s-ton'),
+            tileSurface: flwTile1.getAttribute('data-octo-md3-surface'),
+            tileBg: getComputedStyle(flwTile1).backgroundColor,
+            followedBtnTon: realFollowedBtn.getAttribute('data-octo-s-ton'),
+          };
+        }),
+      )
+      .toEqual({
+        pageTon: null,
+        pageBg: 'rgba(0, 0, 0, 0)',
+        traySurface: null,
+        tilePri: null,
+        tileTon: null,
+        tileSurface: null,
+        tileBg: 'rgba(0, 0, 0, 0)',
+        followedBtnTon: '1',
+      });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('md3-site: кэширование siteCss, shadowCss и syncScript изолировано от мутаций и порядка ключей', () => {
+  const md3Site = require('../src/main/md3-site');
+
+  const customA = { primary: '#aa3366', surface: '#12101a' };
+  const customB = { surface: '#12101a', primary: '#aa3366' };
+
+  const css1 = md3Site.siteCss(true, 'custom', customA, false, false);
+  const css2 = md3Site.siteCss(true, 'custom', customB, false, false);
+  expect(css2).toBe(css1);
+
+  customA.primary = '#3366aa';
+  const css3 = md3Site.siteCss(true, 'custom', customA, false, false);
+  expect(css3).not.toBe(css1);
+  expect(css3).toBe(
+    md3Site.siteCss(true, 'custom', { surface: '#12101a', primary: '#3366aa' }, false, false),
+  );
+
+  const shadow1 = md3Site.shadowCss(false, 'custom', customB, false, false);
+  const shadow2 = md3Site.shadowCss(
+    false,
+    'custom',
+    { surface: '#12101a', primary: '#aa3366' },
+    false,
+    false,
+  );
+  expect(shadow2).toBe(shadow1);
+  expect(md3Site.shadowCss(true, 'custom', customB, true, false)).not.toBe(shadow1);
+
+  const script1 = md3Site.syncScript(true, false, false, true);
+  const script2 = md3Site.syncScript(true, false, false, true);
+  expect(script2).toBe(script1);
+  expect(md3Site.syncScript(true, true, false, true)).not.toBe(script1);
+  expect(md3Site.syncScript(true, false, true, true)).not.toBe(script1);
+  expect(md3Site.syncScript(true, false, false, false)).not.toBe(script1);
+
+  const subScript = md3Site.syncScript(true, false, false, true, { subframe: true });
+  expect(subScript).not.toBe(script1);
+  expect(subScript).not.toContain('installReelFreeze');
+  expect(subScript).not.toContain('installReelVeil');
+  expect(script1.length - subScript.length).toBeGreaterThan(30000);
+
+  const acorn = require('acorn');
+  acorn.parse(script1, { ecmaVersion: 2023 });
+  acorn.parse(subScript, { ecmaVersion: 2023 });
+  acorn.parse(md3Site.CLEANUP_JS, { ecmaVersion: 2023 });
+
+  const { Linter } = require('eslint');
+  const linter = new Linter();
+  const lintMsgs = linter.verify(script1, [
+    {
+      languageOptions: {
+        ecmaVersion: 2023,
+        sourceType: 'script',
+        globals: {
+          window: 'readonly',
+          document: 'readonly',
+          ResizeObserver: 'readonly',
+          MutationObserver: 'readonly',
+          NodeFilter: 'readonly',
+          getComputedStyle: 'readonly',
+          setTimeout: 'readonly',
+          clearTimeout: 'readonly',
+          setInterval: 'readonly',
+          clearInterval: 'readonly',
+          URL: 'readonly',
+          console: 'readonly',
+          Element: 'readonly',
+          HTMLAnchorElement: 'readonly',
+          HTMLVideoElement: 'readonly',
+          IntersectionObserver: 'readonly',
+          Node: 'readonly',
+          PerformanceObserver: 'readonly',
+          cancelAnimationFrame: 'readonly',
+          cancelIdleCallback: 'readonly',
+          location: 'readonly',
+          performance: 'readonly',
+          requestAnimationFrame: 'readonly',
+          requestIdleCallback: 'readonly',
+        },
+      },
+      linterOptions: { reportUnusedDisableDirectives: 'off' },
+      rules: {
+        'no-undef': 'error',
+        'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
+        'prefer-const': ['error', { destructuring: 'all' }],
+        curly: ['error', 'multi-line'],
+      },
+    },
+  ]);
+  expect(lintMsgs).toEqual([]);
 });

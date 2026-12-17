@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { ipcMain, WebContentsView, webFrameMain } = require('electron');
+const { ipcMain, WebContentsView, webFrameMain, screen } = require('electron');
 const {
   ctx,
   layout,
@@ -11,6 +11,7 @@ const {
   toast,
   chatWidthLimit,
   syncChatEngineViewport,
+  syncBackgroundThrottling,
 } = require('./app-context');
 const { REGION_PRELOAD, CHAT_W, isTikTokUrl } = require('./shared');
 const { readState, writeState } = require('./store');
@@ -43,9 +44,42 @@ const STUDIO_CHAT_PATH =
   /^\/(?:tiktokstudio|creator-center)\/(?:[^/?#]*\/)*(?:messages|inbox|chat)(?:\/|$)/i;
 const BUSINESS_HOST = /^business\.tiktok\.com$/i;
 const BUSINESS_SUB_CHAT_PATH = /^\/(?:$|messages|inbox|chat|i18n|creator)(?:\/|$)/i;
-const IDLE_DISPOSE_MS = 15 * 60 * 1000;
+function idleDisposeDelayMs() {
+  const override = Number(process.env.OCTO_CHAT_IDLE_DISPOSE_MS);
+  if (Number.isFinite(override) && override > 0) return override;
+  return ctx.lowSpecMode ? 3 * 60 * 1000 : 10 * 60 * 1000;
+}
 
 let idleDisposeTimer = null;
+let prewarmInProgress = false;
+let lastRequestedChatUrl = '';
+
+function isHeadlessChatEngine() {
+  return ctx.chatCustomUi !== false;
+}
+
+function hasSpecificChatTarget(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl);
+    if (/^\/(?:messages|inbox|web[-_]?dm)\/[^/]+/i.test(parsed.pathname)) return true;
+    const keys = ['u', 'to', 'user', 'uid', 'sec_uid', 'conv_id', 'conversation_id', 'cid'];
+    return keys.some((k) => parsed.searchParams.has(k));
+  } catch {
+    return false;
+  }
+}
+
+function wantsExplicitReload(rawUrl, currentUrl, target) {
+  if (!rawUrl || !target || currentUrl === target) return false;
+  try {
+    const parsed = new URL(target);
+    if (isLocalE2EUrl(parsed)) return true;
+  } catch {
+    /* ignore */
+  }
+  return hasSpecificChatTarget(target);
+}
 
 function clearIdleDispose() {
   if (idleDisposeTimer) {
@@ -59,9 +93,9 @@ function scheduleIdleDispose() {
   idleDisposeTimer = setTimeout(() => {
     idleDisposeTimer = null;
     if (!ctx.chatOpen) {
-      close({ focus: false, destroy: true });
+      close({ focus: false, destroy: true, keepCache: true });
     }
-  }, IDLE_DISPOSE_MS);
+  }, idleDisposeDelayMs());
   if (typeof idleDisposeTimer.unref === 'function') idleDisposeTimer.unref();
 }
 
@@ -82,6 +116,11 @@ const PANEL_CSS = `
     [data-octo-md3-chat-layout="main"],
     [data-octo-md3-chat-layout="frame"],
     [data-e2e="chat-list-item"],
+    [data-e2e="dm-new-conversation-list"],
+    [data-e2e="dm-new-conversation-item"],
+    [data-e2e="dm-new-message-list"],
+    [data-e2e="dm-new-chat-bottom"],
+    [data-e2e="dm-new-conversation-header"],
     [data-e2e="message-input-area"],
     [class*="SessionList" i],
     [class*="ConversationList" i],
@@ -106,9 +145,9 @@ const PANEL_CSS = `
     [class*="ChatList" i] *,
     [class*="MessageList" i] *,
     [class*="InboxList" i] *,
-    :has([data-octo-md3-chat-layout="sidebar"], [data-octo-md3-chat-layout="list"], [data-octo-md3-chat-layout="main"], [data-octo-md3-chat-layout="frame"], [data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivInboxList" i], [class*="DivChatMain" i], [class*="DivChatBox" i], [class*="IMProvider" i])
+    :has([data-octo-md3-chat-layout="sidebar"], [data-octo-md3-chat-layout="list"], [data-octo-md3-chat-layout="main"], [data-octo-md3-chat-layout="frame"], [data-e2e="chat-list-item"], [data-e2e="dm-new-conversation-list"], [data-e2e="dm-new-conversation-item"], [data-e2e="dm-new-message-list"], [data-e2e="dm-new-chat-bottom"], [data-e2e="dm-new-conversation-header"], [data-e2e="message-input-area"], [class*="SessionList" i], [class*="ConversationList" i], [class*="DivConversationList" i], [class*="ChatList" i], [class*="MessageList" i], [class*="InboxList" i], [class*="DivInboxList" i], [class*="DivChatMain" i], [class*="DivChatBox" i], [class*="IMProvider" i])
   ),
-  [class*="DivHeaderContainer"],
+  [class*="DivHeaderContainer"]:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Conversation" i]):not([data-octo-md3-chat-layout] *),
   [data-e2e="tiktok-logo"],
   body footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
   #app footer:not([class*="Chat" i]):not([class*="Message" i]):not([class*="Composer" i]),
@@ -146,23 +185,110 @@ function syncPrefs() {
     ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(width)))
     : CHAT_W;
   ctx.chatDock = saved.chatDock !== false;
-  const defaultCustomUi =
-    process.env.OCTO_E2E === '1' ? process.env.OCTO_CUSTOM_CHAT === '1' : true;
-  ctx.chatCustomUi =
-    saved.chatCustomUi === undefined ? defaultCustomUi : saved.chatCustomUi === true;
+  ctx.chatCustomUi = true;
 }
 
-function setWidth(value) {
+function setWidth(value, options = {}) {
   const width = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(Number(value) || CHAT_W)));
   // Пользователь выбрал ширину руками — до следующего открытия панели её не
   // трогаем, даже когда внутри страницы открывается другая переписка.
   manualWidth = true;
   cancelFit();
-  if (width === ctx.chatWidth) return;
+  if (width === ctx.chatWidth) return width;
   ctx.chatWidth = width;
-  writeState({ chatWidth: width });
+  // Live-ресайз во время драга не пишем на диск каждый кадр — только в конце.
+  if (!options.live) writeState({ chatWidth: width });
   layoutSoon();
   pushState();
+  return width;
+}
+
+let widthDrag = null;
+
+function clampChatWidthValue(value) {
+  return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, Math.round(Number(value) || CHAT_W)));
+}
+
+function stopWidthDrag(persist = true) {
+  if (!widthDrag) return;
+  clearInterval(widthDrag.timer);
+  const lastWidth = widthDrag.lastWidth;
+  widthDrag = null;
+  if (persist && Number.isFinite(lastWidth)) {
+    try {
+      writeState({ chatWidth: lastWidth });
+    } catch {
+      /* prefs недоступны */
+    }
+  }
+}
+
+/**
+ * Драг ручки мини-чата ведёт main-процесс: курсор над соседними
+ * WebContentsView не попадает в главный рендерер, поэтому поллим позицию
+ * курсора сами и не теряем движение за пределами полоски ручки.
+ */
+function beginWidthDrag(payload = {}) {
+  if (widthDrag) return true;
+  let point;
+  try {
+    point = screen.getCursorScreenPoint();
+  } catch {
+    return false;
+  }
+  if (!point) return false;
+  widthDrag = {
+    startX: Number(point.x) || 0,
+    startWidth: clampChatWidthValue(payload.startWidth || ctx.chatWidth),
+    lastWidth: ctx.chatWidth,
+    lastMoveAt: Date.now(),
+    startedAt: Date.now(),
+    timer: null,
+  };
+  widthDrag.timer = setInterval(() => {
+    if (!widthDrag) return;
+    if (!ctx.win || ctx.win.isDestroyed() || !ctx.chatOpen || ctx.chatFull) {
+      stopWidthDrag(true);
+      return;
+    }
+    let cursor;
+    try {
+      cursor = screen.getCursorScreenPoint();
+    } catch {
+      stopWidthDrag(true);
+      return;
+    }
+    const now = Date.now();
+    const width = clampChatWidthValue(
+      widthDrag.startWidth + ((Number(cursor.x) || 0) - widthDrag.startX),
+    );
+    if (width !== widthDrag.lastWidth) {
+      widthDrag.lastWidth = width;
+      widthDrag.lastMoveAt = now;
+      setWidth(width, { live: true });
+      return;
+    }
+    // pointerup над чужой вьюхой сюда не придёт: отпускание без движения — стоп.
+    if (now - widthDrag.lastMoveAt > 1500 || now - widthDrag.startedAt > 30000) stopWidthDrag(true);
+  }, 33);
+  return true;
+}
+
+function endWidthDrag(payload = {}) {
+  const finalWidth = clampChatWidthValue(payload.width || widthDrag?.lastWidth || ctx.chatWidth);
+  const wasDragging = Boolean(widthDrag);
+  stopWidthDrag(false);
+  if (finalWidth === ctx.chatWidth) {
+    // Поллинг уже применил ширину без записи — фиксируем её на диск.
+    try {
+      writeState({ chatWidth: finalWidth });
+    } catch {
+      /* prefs недоступны */
+    }
+  } else {
+    setWidth(finalWidth);
+  }
+  return wasDragging;
 }
 
 /**
@@ -184,7 +310,7 @@ const MEASURE_SCRIPT = `(() => {
 
   // Поле сообщения в сжатой колонке. Когда всё «помещается», но диалог
   // сдавлен до пары слов, прокрутки нет — расширяем по ширине поля.
-  const COMFORT_FIELD = 280;
+  const COMFORT_FIELD = 360;
   let field = null;
   const fields = document.querySelectorAll(
     '[contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], textarea',
@@ -197,6 +323,23 @@ const MEASURE_SCRIPT = `(() => {
   }
   if (field && field.width < COMFORT_FIELD) {
     need = Math.max(need, field.left + COMFORT_FIELD);
+  }
+
+  // Двухколоночный веб-чат TikTok (/messages): ниже ~768px правая колонка треда
+  // скрывается или сжимается до нуля. Если видны список и область диалога справа,
+  // сразу запрашиваем комфортную ширину выше брейкпоинта.
+  const convList = document.querySelector(
+    '[data-e2e="dm-new-conversation-list"], [class*="DivConversationList" i], [class*="ConversationList" i], [class*="SessionList" i]',
+  );
+  const chatPane = document.querySelector(
+    '[data-e2e="dm-new-message-list"], [class*="DivChatMain" i], [class*="DivMessageContainer" i], [class*="DivChatBox" i]',
+  );
+  if (convList && chatPane && convList !== chatPane && !convList.contains(chatPane)) {
+    const lr = convList.getBoundingClientRect();
+    const mr = chatPane.getBoundingClientRect();
+    if (lr.width >= 180 && lr.height >= 200 && mr.left >= 180) {
+      need = Math.max(need, Math.ceil(lr.right) + 440, 840);
+    }
   }
 
   for (const box of document.querySelectorAll('div, main, section, aside, ul')) {
@@ -278,6 +421,8 @@ let fitGeneration = 0;
 let fitTimers = [];
 // Ширину выставили мышью: автоподбор молчит, пока панель не откроют заново.
 let manualWidth = false;
+// Компактная ширина кастомного чата до переключения в широкий веб-чат.
+let savedCustomWidth = null;
 // Последнее расширение автоподбором: если после него страница просит столько же
 // сверх новой ширины, элемент едет вместе с краем (скрытое меню у правой
 // границы), и расти дальше бессмысленно — только отнимаем место у ленты.
@@ -385,8 +530,8 @@ function toggleDock() {
   toast(ctx.chatDock ? 'Чат поджимает ленту' : 'Чат поверх ленты');
 }
 
-function setCustomUi(enabled) {
-  const next = Boolean(enabled);
+function setCustomUi(_enabled) {
+  const next = true;
   if (ctx.chatCustomUi === next) return;
   ctx.chatCustomUi = next;
   writeState({ chatCustomUi: next });
@@ -394,18 +539,47 @@ function setCustomUi(enabled) {
   if (ctx.chatOpen) {
     if (next) {
       cancelFit();
+      if (!manualWidth && savedCustomWidth !== null && ctx.chatWidth > savedCustomWidth) {
+        ctx.chatWidth = savedCustomWidth;
+      }
+      savedCustomWidth = null;
       chatUi.ensureView();
       if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
         chatBridge.apply(ctx.chatView.webContents);
         chatBridge.startPolling();
       }
+      layout();
       chatUi.pushSnapshot(chatBridge.getSnapshot());
     } else {
+      if (!manualWidth && ctx.chatWidth < 760) {
+        savedCustomWidth = ctx.chatWidth;
+      }
       chatBridge.stopPolling();
-      scheduleFit(ctx.chatView);
+      chatUi.detach();
+      // На реальном TikTok /messages при ширине < 768px правая колонка диалога
+      // схлопывается/прячется; сразу даём комфортную ширину до снятия эмуляции 1040px,
+      // чтобы веб-чат не проваливался через узкий мобильный брейкпоинт.
+      const chatUrl =
+        ctx.chatView && !ctx.chatView.webContents.isDestroyed()
+          ? ctx.chatView.webContents.getURL() || ''
+          : '';
+      if (!manualWidth && isTikTokUrl(chatUrl)) {
+        const limit = Math.min(MAX_WIDTH, chatWidthLimit());
+        const targetW = Math.min(limit, 880);
+        if (targetW > ctx.chatWidth) ctx.chatWidth = targetW;
+      }
+      // Сначала синхронно снимаем эмуляцию viewport (1040px) и применяем реальные
+      // границы, и только потом запускаем замер и перестройку раскладки веб-чата.
+      layout();
+      relayoutNow(ctx.chatView);
+      scheduleFit(ctx.chatView, { immediate: false });
+      if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
+        scheduleDomDiagnostic(ctx.chatView, 'chat');
+      }
     }
+  } else {
+    layoutSoon();
   }
-  layoutSoon();
   pushState();
   chatBridge.notifyAuxChanged();
   if (ctx.chatOpen) {
@@ -624,9 +798,13 @@ function watchBusinessSubframe(wc, frame, scope = 'chat') {
 }
 
 function isChatPanelUrl(rawUrl) {
-  if (!isTikTokUrl(rawUrl)) return false;
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
   try {
     const parsed = new URL(rawUrl);
+    if (isLocalE2EUrl(parsed)) {
+      return MESSAGES_PATH.test(parsed.pathname) || BUSINESS_CHAT_PATH.test(parsed.pathname);
+    }
+    if (!isTikTokUrl(rawUrl)) return false;
     if (
       MESSAGES_PATH.test(parsed.pathname) ||
       BUSINESS_CHAT_PATH.test(parsed.pathname) ||
@@ -644,15 +822,24 @@ function isMainFrameEvent(event, isMainFrame) {
   return typeof event?.isMainFrame === 'boolean' ? event.isMainFrame : isMainFrame !== false;
 }
 
-// Двойной клик уводит на полноценную страницу сообщений: переходы на этот путь
-// в ближайшие секунды не перехватываем, иначе панель откатит страницу назад.
+// Двойной клик или боковое меню уводят на полноценную страницу сообщений:
+// переходы на этот путь не перехватываем, а при переходе из полного /messages
+// к пересланному видео или профилю запоминаем режим, чтобы возврат назад не
+// выкидывал пользователя на главную и не открывал внутреннюю панель.
 let pendingFull = null;
+let fullMessagesMode = false;
 
-function allowFullNavigation(url) {
+const FULL_MESSAGES_DRILLDOWN_PATH =
+  /^\/(?:@[^/]+(?:\/(?:video|photo)\/[^/]+)?\/?$|video\/|photo\/|t\/|v\/|embed\/|music\/|tag\/|discover\/|login|passport|verify)/i;
+
+function isFullMessagesDrilldownUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  if (isChatPanelUrl(rawUrl)) return true;
+  if (!isTikTokUrl(rawUrl)) return false;
   try {
-    pendingFull = { path: new URL(url).pathname, until: Date.now() + 15000 };
+    return FULL_MESSAGES_DRILLDOWN_PATH.test(new URL(rawUrl).pathname);
   } catch {
-    pendingFull = null;
+    return false;
   }
 }
 
@@ -667,6 +854,36 @@ function fullNavigationAllowed(url) {
 }
 
 /**
+ * Отслеживает переходы основного окна, чтобы сохранять режим нативного /messages
+ * при просмотре пересланных роликов/профилей и сбрасывать его при уходе в ленту.
+ */
+function noteMainNavigation(url, fromUrl) {
+  if (isChatPanelUrl(url)) {
+    fullMessagesMode = true;
+    return;
+  }
+  if (isChatPanelUrl(fromUrl)) {
+    if (isFullMessagesDrilldownUrl(url)) {
+      fullMessagesMode = true;
+      logger.debug('chat', 'fullMessagesMode preserved for drilldown', {
+        url: logger.sanitizeUrl(url),
+      });
+    } else {
+      fullMessagesMode = false;
+      pendingFull = null;
+    }
+    return;
+  }
+  if (fullMessagesMode && !isFullMessagesDrilldownUrl(url)) {
+    logger.debug('chat', 'fullMessagesMode cleared on main section navigation', {
+      url: logger.sanitizeUrl(url),
+    });
+    fullMessagesMode = false;
+    pendingFull = null;
+  }
+}
+
+/**
  * Переход основной страницы на /messages. Возвращает true, если переход нужно
  * отменить: панель уже открыта. Сработает, даже если клик по ссылке успел
  * проскочить мимо нашего перехватчика в странице.
@@ -676,7 +893,10 @@ function fullNavigationAllowed(url) {
  */
 function interceptNavigation(url, fromUrl) {
   if (!isMessagesUrl(url)) return false;
-  if (isChatPanelUrl(fromUrl)) return false;
+  if (isChatPanelUrl(fromUrl)) {
+    fullMessagesMode = true;
+    return false;
+  }
   if (ctx.htmlFullscreen || ctx.pipActive) {
     logger.debug('chat', 'interceptNavigation skipped (fullscreen/pip)', {
       url: logger.sanitizeUrl(url),
@@ -684,8 +904,10 @@ function interceptNavigation(url, fromUrl) {
     return false;
   }
   if (fullNavigationAllowed(url)) {
+    fullMessagesMode = true;
     logger.debug('chat', 'interceptNavigation skipped (full allowed)', {
       url: logger.sanitizeUrl(url),
+      from: logger.sanitizeUrl(fromUrl),
     });
     return false;
   }
@@ -738,10 +960,16 @@ function linkScript() {
   const NAV_CONTAINER =
     'header, [role="banner"], nav, [role="navigation"], [id*="nav" i], [id*="header" i], [class*="SideNav" i], [class*="NavBar" i], [class*="TopNav" i], [class*="Header" i], aside';
   const IGNORE_SELECTOR =
-    '[data-e2e="message-button"], [data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
+    '[data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
   const hrefOf = (target) => {
     if (!(target instanceof Element)) return null;
     if (target.closest(IGNORE_SELECTOR)) return null;
+    const msgBtn = target.closest('[data-e2e="message-button"]');
+    if (msgBtn) {
+      const a2 = msgBtn.closest('a[href]');
+      const h2 = a2 ? a2.href : '';
+      return isMessages(h2) ? h2 : 'https://www.tiktok.com/messages';
+    }
     let anchor = target.closest('a[href]');
     let href = anchor ? anchor.href : '';
     if (!isMessages(href)) {
@@ -824,8 +1052,8 @@ function linkScript() {
 
     clearTimeout(pending);
     if (event.detail > 1) {
-      // Второй клик двойного нажатия: обычная страница сообщений.
-      signal(true);
+      // Второй клик: всё равно мини-панель Octo-чата, без отдельного окна.
+      signal(false);
       pending = null;
       return;
     }
@@ -909,8 +1137,9 @@ function attach(wc) {
       full: Boolean(payload.full),
       url: logger.sanitizeUrl(payload.url),
     });
-    if (payload.full) openFull(payload.url);
-    else open(payload.url);
+    // Ссылки/кнопки со страницы (в т.ч. двойной клик) — всегда мини-панель
+    // Octo-чата сбоку, а не отдельное окно и не встроенная страница TikTok.
+    open(payload.url);
   });
 
   const inject = () => injectLinks(wc, linkScript());
@@ -1002,6 +1231,11 @@ const MESSAGES_DOM_DIAG_SCRIPT = `(() => {
   const mainEl = document.querySelector(
     '[class*="DivChatMain" i], [class*="DivMessageContainer" i], [class*="DivChatBox" i], [class*="ChatDetail" i], [class*="MessageDetail" i], [class*="ConversationDetail" i], [class*="ChatArea" i], [data-octo-md3-chat-layout="main"]',
   );
+  const dmListEl = document.querySelector('[data-e2e="dm-new-conversation-list"]');
+  const dmMsgEl = document.querySelector('[data-e2e="dm-new-message-list"]');
+  const dmComposerEl = document.querySelector(
+    '[data-e2e="dm-new-chat-bottom"], [data-e2e="message-input-area"]',
+  );
   const allFrames = Array.from(document.querySelectorAll('iframe'));
   const frames = allFrames.filter((f) => {
     const r = f.getBoundingClientRect();
@@ -1016,6 +1250,9 @@ const MESSAGES_DOM_DIAG_SCRIPT = `(() => {
     listRect: rect(listEl),
     listDisplay: listEl ? getComputedStyle(listEl).display : '',
     mainRect: rect(mainEl),
+    dmListRect: rect(dmListEl),
+    dmMsgRect: rect(dmMsgEl),
+    dmComposerRect: rect(dmComposerEl),
     hostLayout: document.querySelectorAll('[data-octo-md3-chat-layout="host"], [data-octo-md3-chat-layout="host-flush"]').length,
     frameLayout: document.querySelectorAll('[data-octo-md3-chat-layout="frame"]').length,
     hiddenLayout: document.querySelectorAll('[data-octo-md3-chat-layout="hidden"]').length,
@@ -1063,6 +1300,12 @@ function scheduleDomDiagnostic(wc, scope = 'chat') {
 
 function applyChatStylesNow(wc) {
   if (!wc || wc.isDestroyed()) return;
+  if (isHeadlessChatEngine()) {
+    // В кастомном UI веб-движок полностью перекрыт: не инжектим косметику,
+    // MutationObserver MD3-скина и авто-тему, чтобы убрать фризы на 1+ сек.
+    chatEnhancements.apply(wc);
+    return;
+  }
   const styleKey = `${wc.getURL() || ''}\0${cosmetics.cssCacheKey?.() || ''}`;
   if (appliedChatStyleKeys.get(wc) === styleKey) {
     injectPanelFrameStyles(wc);
@@ -1103,14 +1346,16 @@ function applyChatStyles(wc) {
   chatStyleTimers.set(wc, timer);
 }
 
-function ensureView() {
+function ensureView({ hidden = false } = {}) {
   if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
     try {
       if (ctx.win && !ctx.win.isDestroyed()) {
+        if (hidden) ctx.chatView.setVisible(false);
         const children = ctx.win.contentView.children || [];
         if (!children.includes(ctx.chatView)) {
           ctx.win.contentView.addChildView(ctx.chatView);
         }
+        if (hidden) ctx.chatView.setVisible(false);
       }
     } catch {
       /* окно закрывается */
@@ -1122,7 +1367,7 @@ function ensureView() {
     return null;
   }
 
-  logger.info('chat', 'creating chat WebContentsView');
+  logger.info('chat', 'creating chat WebContentsView', { hidden });
   const main = ctx.view.webContents;
   const view = new WebContentsView({
     webPreferences: {
@@ -1138,8 +1383,23 @@ function ensureView() {
     },
   });
 
+  if (hidden) {
+    try {
+      view.setVisible(false);
+    } catch {
+      /* ignore */
+    }
+  }
   ctx.chatView = view;
   ctx.win.contentView.addChildView(view);
+  if (hidden) {
+    try {
+      view.setVisible(false);
+      view.setBounds({ x: 0, y: 0, width: 1040, height: 800 });
+    } catch {
+      /* ignore */
+    }
+  }
   view.setBackgroundColor(cosmetics.pageBackgroundColor());
 
   const wc = view.webContents;
@@ -1148,37 +1408,43 @@ function ensureView() {
   require('./menu').attachContextMenu(wc);
   chatEnhancements.attach(wc);
   chatBridge.attach(wc);
-  // Тёмная тема включается до первой загрузки, иначе страница сообщений
-  // успевает мигнуть белым.
-  autoTheme.sync(wc).catch(() => {});
+  if (!isHeadlessChatEngine()) {
+    // Тёмная тема включается до первой загрузки, иначе страница сообщений
+    // успевает мигнуть белым.
+    autoTheme.sync(wc).catch(() => {});
+  }
 
   wc.on('dom-ready', () => {
     logger.debug('chat', 'dom-ready', { url: logger.sanitizeUrl(wc.getURL()) });
-    if (ctx.chatCustomUi !== false && ctx.chatOpen) {
+    if (ctx.chatCustomUi !== false && (ctx.chatOpen || chatBridge.isPrewarming())) {
       const b = view.getBounds();
-      if (b.width < 980) {
-        syncChatEngineViewport(view, { emulate: true, height: b.height, force: true });
+      if (!ctx.chatOpen || b.width < 980) {
+        syncChatEngineViewport(view, { emulate: true, height: b.height || 800, force: true });
       }
     }
     applyChatStyles(wc);
     chatBridge.apply(wc);
     require('./plugins').onChatReady(wc);
-    require('./player').applyChat();
-    require('./replies')
-      .apply(wc)
-      .catch(() => {});
+    if (!isHeadlessChatEngine()) {
+      require('./player').applyChat();
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+    }
   });
   wc.on('did-finish-load', () => {
     logger.info('chat', 'did-finish-load', { url: logger.sanitizeUrl(wc.getURL()) });
     applyChatStyles(wc);
     chatBridge.apply(wc);
-    chatEnhancements.scheduleApply(wc, 1500);
-    require('./player').applyChat();
-    require('./replies')
-      .apply(wc)
-      .catch(() => {});
-    scheduleFit(view);
-    if (isChatPanelUrl(wc.getURL())) scheduleDomDiagnostic(wc, 'chat');
+    chatEnhancements.scheduleApply(wc, 1200);
+    if (!isHeadlessChatEngine()) {
+      require('./player').applyChat();
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+      scheduleFit(view);
+      if (isChatPanelUrl(wc.getURL())) scheduleDomDiagnostic(wc, 'chat');
+    }
   });
   wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
     if (code === -3) return;
@@ -1190,11 +1456,13 @@ function ensureView() {
   });
   // Промо и ленивые блоки дорисовываются позже — повторяем, как в ленте.
   wc.on('did-stop-loading', () => {
-    setTimeout(() => {
-      if (!wc.isDestroyed()) cosmetics.apply(wc);
-    }, 1200);
-    chatEnhancements.scheduleApply(wc, 1500);
-    scheduleFit(view);
+    if (!isHeadlessChatEngine()) {
+      setTimeout(() => {
+        if (!wc.isDestroyed() && !isHeadlessChatEngine()) cosmetics.apply(wc);
+      }, 1200);
+      scheduleFit(view);
+    }
+    chatEnhancements.scheduleApply(wc, 1200);
   });
   wc.on('did-frame-finish-load', (_event, isMainFrame, frameProcessId, frameRoutingId) => {
     if (!isMainFrame) {
@@ -1216,10 +1484,12 @@ function ensureView() {
         'subframe finished load',
         { url: logger.sanitizeUrl(wc.getURL()), frame: cleanFrame },
       );
-      injectPanelFrameStyles(wc);
-      cosmetics.injectFrameStyles(wc, frame ? { frame } : undefined).catch(() => {});
+      if (!isHeadlessChatEngine()) {
+        injectPanelFrameStyles(wc);
+        cosmetics.injectFrameStyles(wc, frame ? { frame } : undefined).catch(() => {});
+      }
       chatEnhancements.apply(wc);
-      chatEnhancements.scheduleApply(wc, 1500);
+      chatEnhancements.scheduleApply(wc, 1200);
       chatBridge.apply(wc);
       if (frame) watchBusinessSubframe(wc, frame, 'chat');
       try {
@@ -1227,18 +1497,22 @@ function ensureView() {
       } catch {
         /* фрейм уже уничтожен */
       }
-      require('./player').applyChat();
-      require('./replies')
-        .apply(wc)
-        .catch(() => {});
-      if (ctx.chatView === view && ctx.chatOpen) scheduleFit(view, { immediate: false });
+      if (!isHeadlessChatEngine()) {
+        require('./player').applyChat();
+        require('./replies')
+          .apply(wc)
+          .catch(() => {});
+        if (ctx.chatView === view && ctx.chatOpen) scheduleFit(view, { immediate: false });
+      }
     }
   });
   wc.on('did-frame-navigate', () => {
-    injectPanelFrameStyles(wc);
-    cosmetics.injectFrameStyles(wc).catch(() => {});
+    if (!isHeadlessChatEngine()) {
+      injectPanelFrameStyles(wc);
+      cosmetics.injectFrameStyles(wc).catch(() => {});
+    }
     chatEnhancements.apply(wc);
-    chatEnhancements.scheduleApply(wc, 1500);
+    chatEnhancements.scheduleApply(wc, 1200);
     chatBridge.apply(wc);
   });
   wc.on('did-start-navigation', (details) => {
@@ -1257,10 +1531,10 @@ function ensureView() {
     panelCssKeys.delete(wc);
     cosmetics.resetFrameState(wc);
     chatEnhancements.resetFrameState(wc);
-    if (ctx.chatCustomUi !== false && ctx.chatOpen) {
+    if (ctx.chatCustomUi !== false && (ctx.chatOpen || chatBridge.isPrewarming())) {
       const b = view.getBounds();
-      if (b.width < 980) {
-        syncChatEngineViewport(view, { emulate: true, height: b.height, force: true });
+      if (!ctx.chatOpen || b.width < 980) {
+        syncChatEngineViewport(view, { emulate: true, height: b.height || 800, force: true });
       }
     }
     logger.info('chat', 'did-navigate', {
@@ -1275,17 +1549,21 @@ function ensureView() {
   wc.on('did-navigate-in-page', (_event, url, isMainFrame) => {
     if (!isMainFrame) return;
     logger.info('chat', 'did-navigate-in-page', { url: logger.sanitizeUrl(url) });
-    cosmetics.injectFrameStyles(wc).catch(() => {});
+    if (!isHeadlessChatEngine()) {
+      cosmetics.injectFrameStyles(wc).catch(() => {});
+    }
     chatEnhancements.apply(wc);
-    chatEnhancements.scheduleApply(wc, 1500);
+    chatEnhancements.scheduleApply(wc, 1200);
     chatBridge.apply(wc);
-    require('./replies')
-      .apply(wc)
-      .catch(() => {});
-    if (isChatPanelUrl(url)) scheduleDomDiagnostic(wc, 'chat');
-    // Ждём, пока доиграет переход: в момент анимации колонки ещё сдвинуты,
-    // и замер поехавших кнопок расширил бы панель зря.
-    if (ctx.chatView === view && ctx.chatOpen) scheduleFit(view, { immediate: false });
+    if (!isHeadlessChatEngine()) {
+      require('./replies')
+        .apply(wc)
+        .catch(() => {});
+      if (isChatPanelUrl(url)) scheduleDomDiagnostic(wc, 'chat');
+      // Ждём, пока доиграет переход: в момент анимации колонки ещё сдвинуты,
+      // и замер поехавших кнопок расширил бы панель зря.
+      if (ctx.chatView === view && ctx.chatOpen) scheduleFit(view, { immediate: false });
+    }
   });
 
   // Фокус может быть в переписке — Esc всё равно должен закрывать панель.
@@ -1319,7 +1597,7 @@ function ensureView() {
   });
   wc.on('will-redirect', (event, url, _isInPlace, isMainFrame) => {
     if (!isMainFrameEvent(event, isMainFrame)) return;
-    if (isTikTokUrl(url) || /^about:blank$/i.test(url)) {
+    if (isTikTokUrl(url) || isChatPanelUrl(url) || /^about:blank$/i.test(url)) {
       logger.info('chat', 'will-redirect allow in panel', { url: logger.sanitizeUrl(url) });
       return;
     }
@@ -1362,14 +1640,100 @@ function ensureView() {
     if (ctx.chatView === view) {
       ctx.chatView = null;
       ctx.chatOpen = false;
+      lastRequestedChatUrl = '';
     }
   });
 
   return view;
 }
 
-/** Открыть панель; url — страница сообщений, с которой пришёл клик. */
-function open(url) {
+async function hasAuthSessionCookie(ses) {
+  if (!ses || typeof ses.cookies?.get !== 'function') return false;
+  try {
+    const cookies = await ses.cookies.get({ domain: 'tiktok.com' });
+    return (
+      Array.isArray(cookies) &&
+      cookies.some((c) => {
+        const name = String(c?.name || '');
+        return (
+          (name === 'sessionid' || name === 'sid_tt' || name === 'sessionid_ss') &&
+          Boolean(c?.value)
+        );
+      })
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Тихий фоновый прогрев чата после загрузки основной ленты: поднимает скрытые
+ * chatView и customChatView, чтобы BytedIM и UI уже были готовы к первому клику.
+ */
+async function prewarm() {
+  if (prewarmInProgress) return false;
+  if (process.env.OCTO_E2E === '1' && process.env.OCTO_CHAT_PREWARM !== '1') return false;
+  if (
+    ctx.chatOpen ||
+    ctx.chatView ||
+    ctx.offline ||
+    ctx.welcome?.open ||
+    ctx.chatCustomUi === false ||
+    !ctx.win ||
+    ctx.win.isDestroyed() ||
+    !ctx.view ||
+    ctx.view.webContents.isDestroyed()
+  ) {
+    return false;
+  }
+
+  prewarmInProgress = true;
+  try {
+    if (process.env.OCTO_CHAT_PREWARM !== '1') {
+      const authed = await hasAuthSessionCookie(ctx.view.webContents.session);
+      if (!authed) {
+        logger.debug('chat', 'prewarm skipped (no auth cookie)');
+        return false;
+      }
+    }
+    if (ctx.chatOpen || ctx.chatView || !ctx.win || ctx.win.isDestroyed()) return false;
+
+    const view = ensureView({ hidden: true });
+    if (!view) return false;
+
+    view.setVisible(false);
+    try {
+      view.webContents.setAudioMuted(true);
+    } catch {
+      /* ignore */
+    }
+
+    chatUi.ensureView({ hidden: true });
+    chatBridge.apply(view.webContents);
+    chatBridge.startPrewarmPolling(25_000);
+    syncBackgroundThrottling();
+
+    const target = chatAddress();
+    lastRequestedChatUrl = target;
+    logger.info('chat', 'prewarming chat in background', {
+      target: logger.sanitizeUrl(target),
+    });
+    view.webContents.loadURL(target).catch((err) => {
+      logger.debug('chat', 'prewarm loadURL failed', err?.message);
+    });
+    return true;
+  } finally {
+    prewarmInProgress = false;
+  }
+}
+
+/**
+ * Открыть Octo-чат; url — страница сообщений, с которой пришёл клик.
+ * options.full — полноэкранный Octo-чат на всю область контента (кнопка
+ * «Сообщения» в левом меню); без него — мини-панель сбоку (правая верхняя
+ * кнопка и ссылки со страницы TikTok).
+ */
+function open(url, options = {}) {
   if (!ctx.win || ctx.win.isDestroyed() || !ctx.view) {
     logger.warn('chat', 'open ignored (no win/view)');
     return false;
@@ -1390,12 +1754,18 @@ function open(url) {
   const wc = view.webContents;
   const target = addressFor(url);
   const currentUrl = wc.getURL();
-  const shouldLoadUrl =
-    !currentUrl ||
-    (Boolean(url) && currentUrl !== target) ||
-    (!isMessagesUrl(currentUrl) && currentUrl !== target);
+  const loadingSameTarget = !currentUrl && wc.isLoading() && lastRequestedChatUrl === target;
+  const alreadyOnChat = Boolean(
+    loadingSameTarget || (currentUrl && (isChatPanelUrl(currentUrl) || currentUrl === target)),
+  );
+  const shouldLoadUrl = !alreadyOnChat || wantsExplicitReload(url, currentUrl, target);
   const wasOpen = ctx.chatOpen;
+  fullMessagesMode = false;
+  pendingFull = null;
   ctx.chatOpen = true;
+  ctx.chatFull = Boolean(options && options.full);
+  chatBridge.stopPrewarm();
+  syncBackgroundThrottling();
   if (ctx.chatCustomUi !== false) {
     chatUi.ensureView();
     chatBridge.apply(wc);
@@ -1408,6 +1778,7 @@ function open(url) {
     reused: !shouldLoadUrl,
     width: ctx.chatWidth,
     dock: ctx.chatDock,
+    full: ctx.chatFull,
     customUi: ctx.chatCustomUi !== false,
   });
   // Панель открыли заново — снова доверяем автоподбору, даже если ширину
@@ -1415,6 +1786,7 @@ function open(url) {
   if (!wasOpen) manualWidth = false;
 
   if (shouldLoadUrl) {
+    lastRequestedChatUrl = target;
     wc.loadURL(target).catch((err) => {
       logger.warn('chat', 'loadURL failed', err?.message);
     });
@@ -1448,31 +1820,50 @@ function open(url) {
   return true;
 }
 
-/** Двойной клик: обычная страница сообщений на всё окно. */
+/**
+ * Полноэкранный Octo-чат на всю область контента (кнопка «Сообщения» слева).
+ * Встроенную страницу TikTok /messages в главное окно больше не грузим:
+ * поверх скрытого движка всегда наш кастомный интерфейс.
+ */
 function openFull(url) {
-  close({ focus: false, destroy: true });
-  const main = ctx.view && ctx.view.webContents;
-  if (!main || main.isDestroyed()) {
-    logger.warn('chat', 'openFull ignored (no main view)');
-    return;
-  }
-  const target = addressFor(url);
-  logger.info('chat', 'openFull', { target: logger.sanitizeUrl(target) });
-  allowFullNavigation(target);
-  main.loadURL(target).catch((err) => {
-    logger.warn('chat', 'openFull loadURL failed', err?.message);
-  });
-  main.focus();
+  logger.info('chat', 'openFull custom chat', { target: logger.sanitizeUrl(addressFor(url)) });
+  return open(url, { full: true });
 }
 
-function close({ focus = true, destroy = false } = {}) {
+/** Левая кнопка «Сообщения»: повторный клик закрывает полный Octo-чат. */
+function toggleFull(url) {
+  if (ctx.chatOpen && ctx.chatFull) close();
+  else open(url, { full: true });
+}
+
+/** Переключить режим уже открытого чата (мини <-> полный) без перезагрузки. */
+function setFullMode(full) {
+  if (!ctx.chatOpen) return false;
+  const next = Boolean(full);
+  if (Boolean(ctx.chatFull) === next) return true;
+  ctx.chatFull = next;
+  logger.info('chat', 'chat full mode changed', { full: next });
+  layout();
+  pushState();
+  try {
+    chatBridge.notifyAuxChanged();
+  } catch {
+    /* мост ещё не готов */
+  }
+  return true;
+}
+
+function close({ focus = true, destroy = false, keepCache = false } = {}) {
   const view = ctx.chatView;
   const wasOpen = ctx.chatOpen || (destroy && (Boolean(view) || Boolean(ctx.customChatView)));
-  if (wasOpen) logger.info('chat', 'close panel', { focus, destroy });
+  if (wasOpen) logger.info('chat', 'close panel', { focus, destroy, keepCache });
   cancelFit();
   clearIdleDispose();
   ctx.chatOpen = false;
+  ctx.chatFull = false;
+  chatBridge.stopPrewarm();
   chatBridge.stopPolling();
+  syncBackgroundThrottling();
 
   if (view) {
     try {
@@ -1482,6 +1873,7 @@ function close({ focus = true, destroy = false } = {}) {
     }
     if (destroy) {
       ctx.chatView = null;
+      lastRequestedChatUrl = '';
       try {
         if (!view.webContents.isDestroyed()) view.webContents.close();
       } catch {
@@ -1490,13 +1882,15 @@ function close({ focus = true, destroy = false } = {}) {
     }
   } else if (destroy) {
     ctx.chatView = null;
+    lastRequestedChatUrl = '';
   }
 
   if (destroy) {
     chatUi.dispose();
-    chatBridge.resetState();
+    chatBridge.resetState({ keepCache });
   } else {
     chatUi.detach();
+    chatBridge.clearMediaCache?.();
     if (view && !view.webContents.isDestroyed()) {
       scheduleIdleDispose();
     }
@@ -1522,11 +1916,18 @@ function toggle(url) {
 }
 
 function dispose() {
-  close({ focus: false, destroy: true });
+  close({ focus: false, destroy: true, keepCache: true });
+}
+
+function disposeIfClosed() {
+  if (ctx.chatOpen || (!ctx.chatView && !ctx.customChatView)) return false;
+  close({ focus: false, destroy: true, keepCache: true });
+  return true;
 }
 
 function resetView() {
-  close({ focus: false, destroy: true });
+  close({ focus: false, destroy: true, keepCache: false });
+  chatBridge.clearSnapshotCache(false);
   chatBridge.clearProfileCache();
   if (ctx.chatView) {
     try {
@@ -1536,6 +1937,7 @@ function resetView() {
       /* уже уничтожено */
     }
     ctx.chatView = null;
+    lastRequestedChatUrl = '';
   }
 }
 
@@ -1549,8 +1951,8 @@ ipcMain.on('octo:chat-open', (event, payload) => {
     full: Boolean(payload.full),
     url: logger.sanitizeUrl(payload.url),
   });
-  if (payload.full) openFull(payload.url);
-  else open(payload.url);
+  // Со страницы — всегда мини-панель Octo-чата (см. console-сигнал выше).
+  open(payload.url);
 });
 
 function getPageRole(sender) {
@@ -1575,16 +1977,23 @@ syncPrefs();
 
 module.exports = {
   attach,
+  prewarm,
   open,
   openFull,
+  toggleFull,
+  setFullMode,
   close,
   toggle,
   dispose,
+  disposeIfClosed,
   resetView,
   interceptNavigation,
+  noteMainNavigation,
   getPageRole,
   isChatPanelUrl,
   setWidth,
+  beginWidthDrag,
+  endWidthDrag,
   toggleDock,
   setCustomUi,
   toggleCustomUi,

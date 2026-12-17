@@ -34,6 +34,8 @@ test('предикаты мини-вкладок корректно класси
   expect(isFeedUrl('https://www.tiktok.com/foryou')).toBe(true);
   expect(isFeedUrl('https://www.tiktok.com/following/')).toBe(true);
   expect(isFeedUrl('https://www.tiktok.com/friends')).toBe(true);
+  expect(isFeedUrl('https://www.tiktok.com/ru-RU/')).toBe(true);
+  expect(isFeedUrl('https://www.tiktok.com/en/foryou')).toBe(true);
   expect(isFeedUrl('https://www.tiktok.com/@creator')).toBe(false);
   expect(isFeedUrl('https://www.tiktok.com/search?q=cats')).toBe(false);
   expect(isFeedUrl('https://evil.example/foryou')).toBe(false);
@@ -213,6 +215,38 @@ test('мини-вкладки сохраняют ленту живой, а ом�
     await page.locator('#tabstripList [data-tab-close]').click();
     await expect(page.locator('#tabstrip')).toBeHidden();
     expect(await site.evaluate(() => window.__feedAlive)).toBe('alive-marker');
+
+    // Редирект на главную («Назад в TikTok») из вкладки Studio возвращает к «Ленте» без дублирующей вкладки.
+    await page.evaluate(() =>
+      window.octo.cmd('tabOpen', { url: 'https://www.tiktok.com/tiktokstudio/upload' }),
+    );
+    const studioPage = await waitForWindow(
+      app,
+      (candidate) => candidate.url().includes('/tiktokstudio/upload'),
+      'вкладка Studio',
+    );
+    await expect(page.locator('#tabstripList .tabstrip-item')).toHaveCount(2);
+    await expect(page.locator('#tabstripList .tabstrip-item').nth(1)).toHaveClass(/is-active/);
+
+    await page.evaluate(() =>
+      window.octo.cmd('tabOpen', { url: 'https://www.tiktok.com/?enter_from=tiktokstudio' }),
+    );
+    await expect(page.locator('#tabstripList .tabstrip-item')).toHaveCount(2);
+    await expect(page.locator('#tabstripList [data-tab-id="feed"]')).toHaveClass(/is-active/);
+    expect(await site.evaluate(() => window.__feedAlive)).toBe('alive-marker');
+
+    // window.open('/foryou') из самой вкладки Studio тоже переводит в основную ленту без создания новой вкладки.
+    await page.locator('#tabstripList .tabstrip-item').nth(1).click();
+    await expect(page.locator('#tabstripList .tabstrip-item').nth(1)).toHaveClass(/is-active/);
+    await studioPage.evaluate(() => {
+      window.open('https://www.tiktok.com/foryou', '_blank');
+    });
+    await expect(page.locator('#tabstripList .tabstrip-item')).toHaveCount(2);
+    await expect(page.locator('#tabstripList [data-tab-id="feed"]')).toHaveClass(/is-active/);
+    expect(await site.evaluate(() => window.__feedAlive)).toBe('alive-marker');
+
+    await page.locator('#tabstripList [data-tab-close]').click();
+    await expect(page.locator('#tabstrip')).toBeHidden();
 
     // Единый омнибокс Ctrl+K: быстрый переход @quick_user по Shift+Enter во вкладке.
     await page.evaluate(() => window.octo.cmd('palette'));

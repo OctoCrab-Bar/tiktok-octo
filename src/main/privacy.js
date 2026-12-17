@@ -306,6 +306,10 @@ function buildDiagnostics({ fullLogs = false } = {}) {
     `Язык: ${state.language || 'ru'} · TikTok: ${state.siteLanguage || 'auto'}`,
     `Регион: ${state.region?.preset || 'off'} · прокси: ${
       state.region?.proxy ? 'включён' : 'нет'
+    } · обход: ${
+      ctx.bypass?.mode && ctx.bypass.mode !== 'off'
+        ? `${ctx.bypass.mode} (${ctx.bypass.status || 'idle'})`
+        : 'нет'
     } · DPI: ${ctx.dpi?.active ? 'активен' : ctx.dpi?.enabled ? 'включён' : 'нет'}${
       ctx.dpi?.dnsPreset && ctx.dpi.dnsPreset !== 'off' ? ` · DNS: ${ctx.dpi.dnsPreset}` : ''
     }`,

@@ -15,7 +15,8 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { app, session } = require('electron');
+const { app } = require('electron');
+const { getInternalSession } = require('./internal-session');
 const { resolveIconId, getBadgeSvg } = require('./badge-icons');
 const { t } = require('./i18n');
 const logger = require('./logger');
@@ -38,10 +39,12 @@ const ACCENTS = new Set(['primary', 'secondary', 'tertiary']);
 const BADGE_ATTR = 'data-octo-badged';
 const BADGE_CLASS = 'octo-user-badge';
 const MODAL_ATTR = 'data-octo-badge-modal';
+const UNCLIP_ATTR = 'data-octo-badge-unclip';
+const UNCLIP_CONTAIN_ATTR = 'data-octo-badge-unclip-contain';
+const HOVER_ATTR = 'data-octo-badge-hovered';
 const SCALLOP_PATH =
   'M50.0 4.0 C53.7 4.0 59.1 11.9 62.1 12.9 C65.0 13.9 74.1 10.6 77.0 12.8 C80.0 14.9 79.7 24.6 81.6 27.1 C83.4 29.6 92.6 32.3 93.7 35.8 C94.9 39.3 89.0 46.9 89.0 50.0 C89.0 53.1 94.9 60.7 93.7 64.2 C92.6 67.7 83.4 70.4 81.6 72.9 C79.7 75.4 80.0 85.1 77.0 87.2 C74.1 89.4 65.0 86.1 62.1 87.1 C59.1 88.1 53.7 96.0 50.0 96.0 C46.3 96.0 40.9 88.1 37.9 87.1 C35.0 86.1 25.9 89.4 23.0 87.2 C20.0 85.1 20.3 75.4 18.4 72.9 C16.6 70.4 7.4 67.7 6.3 64.2 C5.1 60.7 11.0 53.1 11.0 50.0 C11.0 46.9 5.1 39.3 6.3 35.8 C7.4 32.3 16.6 29.6 18.4 27.1 C20.3 24.6 20.0 14.9 23.0 12.8 C25.9 10.6 35.0 13.9 37.9 12.9 C40.9 11.9 46.3 4.0 50.0 4.0 Z';
 
-let netSession = null;
 let cachedConfig = null;
 let syncTimer = null;
 let onUpdate = null;
@@ -49,10 +52,7 @@ const imageDataCache = new Map();
 let imageSyncQueue = Promise.resolve();
 
 function getSession() {
-  if (netSession) return netSession;
-  netSession = session.fromPartition('octo-badges', { cache: false });
-  netSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  return netSession;
+  return getInternalSession();
 }
 
 function cacheFilePath() {
@@ -617,6 +617,8 @@ const BADGES_CSS = `
     color: var(--octo-badge-color, var(--octo-md-primary, #9ac1fc)) !important;
     cursor: pointer !important;
     line-height: 1 !important;
+    overflow: visible !important;
+    transform-origin: center center !important;
     transition: transform 0.2s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.15s ease !important;
     position: relative !important;
     z-index: 2 !important;
@@ -629,10 +631,25 @@ const BADGES_CSS = `
   button.${BADGE_CLASS}[id^="octo-badge-btn-"]:hover {
     background: none !important;
     background-color: transparent !important;
-    transform: scale(1.18) !important;
+    transform: scale(1.25) !important;
+    z-index: 10 !important;
   }
   button.${BADGE_CLASS}[id^="octo-badge-btn-"]:active {
     transform: scale(0.92) !important;
+  }
+  [${UNCLIP_ATTR}="1"],
+  [${UNCLIP_ATTR}="hover"]:has(.${BADGE_CLASS}:hover, .${BADGE_CLASS}:active, .${BADGE_CLASS}:focus-visible),
+  [${UNCLIP_ATTR}="hover"][${HOVER_ATTR}="1"],
+  [${BADGE_ATTR}]:has(.${BADGE_CLASS}:hover, .${BADGE_CLASS}:active, .${BADGE_CLASS}:focus-visible),
+  [${BADGE_ATTR}][${HOVER_ATTR}="1"] {
+    overflow: visible !important;
+    overflow-x: visible !important;
+    overflow-y: visible !important;
+  }
+  [${UNCLIP_CONTAIN_ATTR}="1"][${UNCLIP_ATTR}="1"],
+  [${UNCLIP_CONTAIN_ATTR}="1"][${UNCLIP_ATTR}="hover"]:has(.${BADGE_CLASS}:hover, .${BADGE_CLASS}:active, .${BADGE_CLASS}:focus-visible),
+  [${UNCLIP_CONTAIN_ATTR}="1"][${UNCLIP_ATTR}="hover"][${HOVER_ATTR}="1"] {
+    contain: style !important;
   }
   button.${BADGE_CLASS}[id^="octo-badge-btn-"]:focus-visible {
     outline: 2px solid var(--octo-md-primary, #9ac1fc) !important;
@@ -657,13 +674,19 @@ const BADGES_CSS = `
   button.${BADGE_CLASS}[id^="octo-badge-btn-"][data-octo-badge-size="lg"] img.octo-user-badge-img {
     border-radius: 6px !important;
   }
+  #octo-badge-modal-emblem-icon:has(img.octo-badge-modal-img) {
+    width: 100px !important;
+    height: 100px !important;
+  }
   #octo-badge-modal-emblem-icon img.octo-badge-modal-img {
-    width: 34px !important;
-    height: 34px !important;
-    border-radius: 9px !important;
+    width: 100px !important;
+    height: 100px !important;
+    flex: none !important;
+    border-radius: 22px !important;
     object-fit: cover !important;
     display: block !important;
     pointer-events: none !important;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.26) !important;
   }
 
   /* Анимации MD3 Expressive для встроенных SVG-иконок */
@@ -737,24 +760,24 @@ const BADGES_CSS = `
   #octo-badge-modal[${MODAL_ATTR}] {
     position: fixed !important;
     z-index: 2147483646 !important;
-    width: min(364px, calc(100vw - 24px)) !important;
+    width: min(400px, calc(100vw - 24px)) !important;
     border-radius: 28px !important;
-    padding: 18px 18px 16px !important;
+    padding: 28px 24px 22px !important;
     box-sizing: border-box !important;
     overflow: hidden !important;
     isolation: isolate !important;
     background:
       radial-gradient(
-        148px 148px at 44px 44px,
-        color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 26%, transparent),
-        transparent 72%
+        240px 200px at 50% 96px,
+        color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 28%, transparent),
+        transparent 74%
       ),
       radial-gradient(
-        210px 150px at 100% 100%,
+        240px 160px at 100% 100%,
         color-mix(in srgb, var(--octo-md-tertiary, var(--octo-badge-accent, #efb8c8)) 14%, transparent),
-        transparent 72%
+        transparent 74%
       ),
-      color-mix(in srgb, var(--octo-md-surface-container-high, #24212e) 94%, transparent) !important;
+      color-mix(in srgb, var(--octo-md-surface-container-high, #24212e) 95%, transparent) !important;
     backdrop-filter: blur(18px) saturate(1.25) !important;
     color: var(--octo-md-on-surface, #f2ecf8) !important;
     border: 0 !important;
@@ -763,16 +786,17 @@ const BADGES_CSS = `
       0 6px 20px color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 18%, transparent) !important;
     display: flex !important;
     flex-direction: column !important;
-    gap: 14px !important;
+    align-items: center !important;
+    gap: 16px !important;
     font-family: var(--octo-font, 'Google Sans', 'Inter', system-ui, sans-serif) !important;
     animation: octo-badge-pop 0.28s cubic-bezier(0.34, 1.45, 0.64, 1) !important;
   }
   #octo-badge-modal-watermark {
     position: absolute !important;
-    inset-inline-end: -22px !important;
-    top: -22px !important;
-    width: 112px !important;
-    height: 112px !important;
+    inset-inline-end: -34px !important;
+    top: -34px !important;
+    width: 148px !important;
+    height: 148px !important;
     pointer-events: none !important;
     z-index: 0 !important;
     color: var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) !important;
@@ -782,22 +806,25 @@ const BADGES_CSS = `
   #octo-badge-modal-head {
     position: relative !important;
     z-index: 1 !important;
+    width: 100% !important;
     display: flex !important;
+    flex-direction: column !important;
     align-items: center !important;
     gap: 14px !important;
+    text-align: center !important;
     background: transparent !important;
   }
   #octo-badge-modal-emblem {
     position: relative !important;
-    width: 56px !important;
-    height: 56px !important;
-    flex: 0 0 56px !important;
+    width: 156px !important;
+    height: 156px !important;
+    flex: 0 0 156px !important;
     padding: 0 !important;
     box-sizing: border-box !important;
     background: transparent !important;
     display: grid !important;
     place-items: center !important;
-    filter: drop-shadow(0 6px 14px color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 28%, transparent)) !important;
+    filter: drop-shadow(0 12px 24px color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 30%, transparent)) !important;
   }
   #octo-badge-modal-emblem-shape {
     position: absolute !important;
@@ -813,49 +840,54 @@ const BADGES_CSS = `
       var(--octo-badge-container, var(--octo-md-primary-container, rgba(154, 193, 252, 0.22)))
     ) !important;
     stroke: color-mix(in srgb, var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) 52%, transparent) !important;
-    stroke-width: 2.2 !important;
+    stroke-width: 1.4 !important;
     animation: octo-badge-scallop-spin 28s linear infinite !important;
   }
   #octo-badge-modal-emblem-icon {
     position: relative !important;
     z-index: 1 !important;
-    width: 28px !important;
-    height: 28px !important;
+    width: 78px !important;
+    height: 78px !important;
     display: flex !important;
     align-items: center !important;
     justify-content: center !important;
     color: var(--octo-badge-accent, var(--octo-md-primary, #9ac1fc)) !important;
   }
   #octo-badge-modal-meta {
+    width: 100% !important;
     flex: 1 1 auto !important;
     min-width: 0 !important;
     display: flex !important;
     flex-direction: column !important;
-    align-items: flex-start !important;
-    gap: 6px !important;
+    align-items: center !important;
+    gap: 8px !important;
+    text-align: center !important;
     background: transparent !important;
   }
   #octo-badge-modal-title {
     margin: 0 !important;
-    font-size: 16px !important;
+    font-size: 20px !important;
     font-weight: 700 !important;
-    letter-spacing: -0.015em !important;
-    line-height: 1.22 !important;
+    letter-spacing: -0.02em !important;
+    line-height: 1.24 !important;
+    text-align: center !important;
+    text-wrap: balance !important;
     color: var(--octo-md-on-surface, #f2ecf8) !important;
   }
   #octo-badge-modal-chips {
     display: flex !important;
     flex-wrap: wrap !important;
+    justify-content: center !important;
     align-items: center !important;
-    gap: 6px !important;
+    gap: 8px !important;
     background: transparent !important;
   }
   #octo-badge-modal-handle {
     display: inline-flex !important;
     align-items: center !important;
-    padding: 3px 10px !important;
+    padding: 4px 12px !important;
     border-radius: 9999px !important;
-    font-size: 11.5px !important;
+    font-size: 12px !important;
     font-weight: 600 !important;
     letter-spacing: 0.01em !important;
     background: color-mix(
@@ -879,9 +911,9 @@ const BADGES_CSS = `
   #octo-badge-modal-since {
     display: inline-flex !important;
     align-items: center !important;
-    padding: 3px 9px !important;
+    padding: 4px 10px !important;
     border-radius: 9999px !important;
-    font-size: 11px !important;
+    font-size: 12px !important;
     font-weight: 500 !important;
     background: color-mix(in srgb, var(--octo-md-surface-container-highest, rgba(255, 255, 255, 0.08)) 86%, transparent) !important;
     border: 1px solid color-mix(in srgb, var(--octo-md-outline-variant, #49454f) 50%, transparent) !important;
@@ -889,10 +921,12 @@ const BADGES_CSS = `
   }
   #octo-badge-modal-close {
     all: unset !important;
-    flex: 0 0 32px !important;
-    width: 32px !important;
-    height: 32px !important;
-    align-self: flex-start !important;
+    position: absolute !important;
+    top: 14px !important;
+    inset-inline-end: 14px !important;
+    z-index: 2 !important;
+    width: 34px !important;
+    height: 34px !important;
     box-sizing: border-box !important;
     border-radius: 9999px !important;
     display: inline-flex !important;
@@ -926,10 +960,12 @@ const BADGES_CSS = `
     margin: 0 !important;
     width: 100% !important;
     box-sizing: border-box !important;
-    padding: 12px 14px 12px 18px !important;
-    border-radius: 16px !important;
-    font-size: 13.5px !important;
-    line-height: 1.48 !important;
+    padding-block: 14px !important;
+    padding-inline: 20px 16px !important;
+    border-radius: 18px !important;
+    font-size: 14px !important;
+    line-height: 1.5 !important;
+    text-align: start !important;
     background:
       linear-gradient(
         135deg,
@@ -951,9 +987,9 @@ const BADGES_CSS = `
   #octo-badge-modal-desc::before {
     content: '' !important;
     position: absolute !important;
-    inset-inline-start: 7px !important;
-    top: 10px !important;
-    bottom: 10px !important;
+    inset-inline-start: 8px !important;
+    top: 12px !important;
+    bottom: 12px !important;
     width: 3px !important;
     border-radius: 9999px !important;
     background: linear-gradient(
@@ -1012,6 +1048,11 @@ function badgesScript() {
   const MARK = '${BADGE_ATTR}';
   const CLS = '${BADGE_CLASS}';
   const MODAL_MARK = '${MODAL_ATTR}';
+  const UNCLIP_MARK = '${UNCLIP_ATTR}';
+  const UNCLIP_CONTAIN_MARK = '${UNCLIP_CONTAIN_ATTR}';
+  const HOVER_MARK = '${HOVER_ATTR}';
+  const UNCLIP_STOP_SEL = 'main, [role="main"], [id^="main-content-"], article, nav';
+  const UNCLIP_LARGE_CHILD_SEL = '[role="tablist"], [data-e2e="user-post-item"], video';
 
   if (window.__octoBadges) {
     window.__octoBadges.update(DATA);
@@ -1091,8 +1132,8 @@ function badgesScript() {
     const vw = window.innerWidth || 1280;
     const vh = window.innerHeight || 720;
     const cardRect = card.getBoundingClientRect();
-    const cw = cardRect.width || 364;
-    const ch = cardRect.height || 180;
+    const cw = cardRect.width || 400;
+    const ch = cardRect.height || 340;
 
     let left = Math.round((vw - cw) / 2);
     let top = 18;
@@ -1176,8 +1217,8 @@ function badgesScript() {
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6L18 18M18 6L6 18"/></svg>';
     closeBtn.addEventListener('click', closeModal);
 
-    head.append(emblem, meta, closeBtn);
-    card.append(watermark, head);
+    head.append(emblem, meta);
+    card.append(watermark, closeBtn, head);
 
     if (badge.description) {
       const desc = document.createElement('p');
@@ -1210,10 +1251,65 @@ function badgesScript() {
       ),
     );
 
+  const clearUnclipChain = (host) => {
+    let cur = host;
+    for (let depth = 0; depth < 5 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+      if (cur.hasAttribute(UNCLIP_MARK) && !cur.querySelector('.' + CLS)) {
+        cur.removeAttribute(UNCLIP_MARK);
+        cur.removeAttribute(UNCLIP_CONTAIN_MARK);
+        cur.removeAttribute(HOVER_MARK);
+      }
+      cur = cur.parentElement;
+    }
+  };
+
+  const clearAllUnclip = () => {
+    document
+      .querySelectorAll('[' + UNCLIP_MARK + '], [' + UNCLIP_CONTAIN_MARK + '], [' + HOVER_MARK + ']')
+      .forEach((el) => {
+        el.removeAttribute(UNCLIP_MARK);
+        el.removeAttribute(UNCLIP_CONTAIN_MARK);
+        el.removeAttribute(HOVER_MARK);
+      });
+  };
+
+  const markUnclipAncestors = (host) => {
+    let cur = host;
+    for (let depth = 0; depth < 5 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+      if (depth > 0 && (cur.matches(UNCLIP_STOP_SEL) || cur.querySelector(UNCLIP_LARGE_CHILD_SEL))) {
+        break;
+      }
+      const cs = getComputedStyle(cur);
+      if (
+        cs.overflowX === 'auto' ||
+        cs.overflowX === 'scroll' ||
+        cs.overflowY === 'auto' ||
+        cs.overflowY === 'scroll'
+      ) {
+        break;
+      }
+      if (depth > 0) {
+        const rect = cur.getBoundingClientRect();
+        if (rect.height > 180) break;
+      }
+      const clipsOverflow = cs.overflowX !== 'visible' || cs.overflowY !== 'visible';
+      const clipsContain = /paint|strict|content/.test(cs.contain || '');
+      if (clipsOverflow || clipsContain) {
+        const truncates = cur.scrollWidth > cur.clientWidth + 2;
+        if (cur.getAttribute(UNCLIP_MARK) !== '1') {
+          cur.setAttribute(UNCLIP_MARK, truncates ? 'hover' : '1');
+        }
+        if (clipsContain) cur.setAttribute(UNCLIP_CONTAIN_MARK, '1');
+      }
+      cur = cur.parentElement;
+    }
+  };
+
   const clearHostBadges = (host) => {
     if (!host || !host.hasAttribute(MARK)) return;
     host.removeAttribute(MARK);
     host.querySelectorAll('.' + CLS).forEach((el) => el.remove());
+    clearUnclipChain(host);
   };
 
   const attachBadges = (host, handle, size = 'sm') => {
@@ -1246,6 +1342,34 @@ function badgesScript() {
       } else {
         btn.innerHTML = visual.html;
       }
+      let hoverTimer = null;
+      const setHoverChain = (active) => {
+        if (hoverTimer) {
+          clearTimeout(hoverTimer);
+          hoverTimer = null;
+        }
+        const targets = [];
+        let cur = btn.parentElement;
+        for (let depth = 0; depth < 6 && cur && cur !== document.body && cur !== document.documentElement; depth += 1) {
+          if (cur.hasAttribute(MARK) || cur.hasAttribute(UNCLIP_MARK)) {
+            targets.push(cur);
+          }
+          cur = cur.parentElement;
+        }
+        if (active) {
+          for (const el of targets) el.setAttribute(HOVER_MARK, '1');
+        } else {
+          hoverTimer = setTimeout(() => {
+            hoverTimer = null;
+            for (const el of targets) el.removeAttribute(HOVER_MARK);
+          }, 220);
+        }
+      };
+      btn.addEventListener('pointerenter', () => {
+        if (btn.parentElement) markUnclipAncestors(btn.parentElement);
+        setHoverChain(true);
+      });
+      btn.addEventListener('pointerleave', () => setHoverChain(false));
       btn.addEventListener(
         'click',
         (event) => {
@@ -1261,6 +1385,7 @@ function badgesScript() {
       else host.appendChild(btn);
     }
     host.setAttribute(MARK, sig);
+    markUnclipAncestors(host);
   };
 
   const findInlineHost = (el) => {
@@ -1294,28 +1419,59 @@ function badgesScript() {
     return out.trim();
   };
 
-  const scan = () => {
+  const CANDIDATE_SELECTOR =
+    'a[href*="/@"], [data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], ' +
+    '[data-e2e="comment-username-1"], [data-e2e="comment-username-2"], ' +
+    '[data-e2e="search-card-user-unique-id"], [data-e2e="user-card-unique-id"], ' +
+    '[data-octo-user-handle]';
+
+  const scan = (scopedRoots = null) => {
     if (!currentData || !currentData.users || Object.keys(currentData.users).length === 0) {
       return;
     }
-    const subtitle = document.querySelector('[data-e2e="user-subtitle"]');
-    if (subtitle && !isNavOrHiddenHost(subtitle)) {
-      const h = normHandle(subtitle.textContent) || handleFromHref(location.pathname);
-      if (h && lookupBadges(h)) attachBadges(findInlineHost(subtitle), h, 'lg');
+    const isScoped = Array.isArray(scopedRoots) && scopedRoots.length > 0;
+    const roots = isScoped ? scopedRoots.filter((r) => r && r.isConnected) : [document];
+    if (!roots.length) return;
+
+    if (!isScoped) {
+      const subtitle = document.querySelector('[data-e2e="user-subtitle"]');
+      if (subtitle && !isNavOrHiddenHost(subtitle)) {
+        const h = normHandle(subtitle.textContent) || handleFromHref(location.pathname);
+        if (h && lookupBadges(h)) attachBadges(findInlineHost(subtitle), h, 'lg');
+      } else {
+        const title = document.querySelector('[data-e2e="user-title"]');
+        if (title && !isNavOrHiddenHost(title)) {
+          const h = handleFromHref(location.pathname);
+          if (h && lookupBadges(h)) attachBadges(findInlineHost(title), h, 'lg');
+        }
+      }
     } else {
-      const title = document.querySelector('[data-e2e="user-title"]');
-      if (title && !isNavOrHiddenHost(title)) {
-        const h = handleFromHref(location.pathname);
-        if (h && lookupBadges(h)) attachBadges(findInlineHost(title), h, 'lg');
+      for (const r of roots) {
+        const subtitle =
+          r.matches?.('[data-e2e="user-subtitle"]') ? r : r.querySelector?.('[data-e2e="user-subtitle"]');
+        if (subtitle && !isNavOrHiddenHost(subtitle)) {
+          const h = normHandle(subtitle.textContent) || handleFromHref(location.pathname);
+          if (h && lookupBadges(h)) attachBadges(findInlineHost(subtitle), h, 'lg');
+        } else {
+          const title =
+            r.matches?.('[data-e2e="user-title"]') ? r : r.querySelector?.('[data-e2e="user-title"]');
+          if (title && !isNavOrHiddenHost(title)) {
+            const h = handleFromHref(location.pathname);
+            if (h && lookupBadges(h)) attachBadges(findInlineHost(title), h, 'lg');
+          }
+        }
       }
     }
 
-    const candidates = document.querySelectorAll(
-      'a[href*="/@"], [data-e2e="video-author-uniqueid"], [data-e2e="browse-username"], ' +
-        '[data-e2e="comment-username-1"], [data-e2e="comment-username-2"], ' +
-        '[data-e2e="search-card-user-unique-id"], [data-e2e="user-card-unique-id"], ' +
-        '[data-octo-user-handle]',
-    );
+    const candidates = isScoped ? new Set() : document.querySelectorAll(CANDIDATE_SELECTOR);
+    if (isScoped) {
+      for (const r of roots) {
+        if (r.matches?.(CANDIDATE_SELECTOR)) candidates.add(r);
+        if (r.querySelectorAll) {
+          for (const el of r.querySelectorAll(CANDIDATE_SELECTOR)) candidates.add(el);
+        }
+      }
+    }
 
     candidates.forEach((el) => {
       if (isNavOrHiddenHost(el)) return;
@@ -1352,14 +1508,23 @@ function badgesScript() {
 
   let timer = null;
   let dirtyWhileHidden = false;
+  let scrolling = false;
+  let scrollTimer = null;
+  let fullScanPending = false;
+  const pendingRoots = new Set();
   const isScanPaused = () =>
     document.visibilityState === 'hidden' ||
     Boolean(document.fullscreenElement) ||
     Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
-  const schedule = () => {
-    if (timer) return;
+  const isSwiping = () => scrolling || Date.now() < (Number(window.__octoSwipeUntil) || 0);
+  const schedule = (full = false) => {
+    if (full) fullScanPending = true;
     if (isScanPaused()) {
       dirtyWhileHidden = true;
+      return;
+    }
+    if (isSwiping() || timer) {
+      if (Date.now() < (Number(window.__octoSwipeUntil) || 0) && !scrollTimer) onScroll();
       return;
     }
     timer = setTimeout(() => {
@@ -1368,13 +1533,34 @@ function badgesScript() {
         dirtyWhileHidden = true;
         return;
       }
+      if (isSwiping()) {
+        if (Date.now() < (Number(window.__octoSwipeUntil) || 0) && !scrollTimer) onScroll();
+        return;
+      }
       dirtyWhileHidden = false;
-      scan();
-    }, 220);
+      const runFull = fullScanPending || pendingRoots.size === 0 || pendingRoots.size > 24;
+      const roots = runFull ? null : Array.from(pendingRoots);
+      fullScanPending = false;
+      pendingRoots.clear();
+      scan(roots);
+    }, 450);
+  };
+  const onScroll = () => {
+    scrolling = true;
+    if (scrollTimer) clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => {
+      scrolling = false;
+      scrollTimer = null;
+      if ((fullScanPending || pendingRoots.size > 0) && !timer) schedule();
+    }, 380);
   };
   const onVisibility = () => {
-    if (!isScanPaused() && dirtyWhileHidden) schedule();
+    if (!isScanPaused() && (dirtyWhileHidden || fullScanPending || pendingRoots.size > 0)) {
+      schedule();
+    }
   };
+  window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.addEventListener('wheel', onScroll, { passive: true, capture: true });
   document.addEventListener('visibilitychange', onVisibility);
   document.addEventListener('fullscreenchange', onVisibility, true);
   document.addEventListener('octo-pip-change', onVisibility);
@@ -1382,6 +1568,12 @@ function badgesScript() {
   const IGNORE_MUTATION_SCOPE =
     '#octo-badge-modal, [data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-loading, xg-poster, xg-start, xg-replay, xg-error, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
   const observer = new MutationObserver((mutations) => {
+    if (isSwiping()) {
+      fullScanPending = true;
+      if (!scrollTimer) onScroll();
+      return;
+    }
+    let dirty = false;
     for (const m of mutations) {
       if (
         m.target instanceof Element &&
@@ -1405,12 +1597,20 @@ function badgesScript() {
             node.tagName !== 'CANVAS' &&
             !node.matches?.(IGNORE_MUTATION_SCOPE)
           ) {
-            schedule();
-            return;
+            if (!fullScanPending) {
+              if (pendingRoots.size >= 24) {
+                fullScanPending = true;
+                pendingRoots.clear();
+              } else {
+                pendingRoots.add(node);
+              }
+            }
+            dirty = true;
           }
         }
       }
     }
+    if (dirty) schedule();
   });
   if (document.body) observer.observe(document.body, { childList: true, subtree: true });
 
@@ -1452,10 +1652,14 @@ function badgesScript() {
       currentData = nextData;
       document.querySelectorAll('.' + CLS).forEach((el) => el.remove());
       document.querySelectorAll('[' + MARK + ']').forEach((el) => el.removeAttribute(MARK));
+      clearAllUnclip();
       scan();
     },
     stop() {
       observer.disconnect();
+      window.removeEventListener('scroll', onScroll, { capture: true });
+      window.removeEventListener('wheel', onScroll, { capture: true });
+      if (scrollTimer) clearTimeout(scrollTimer);
       document.removeEventListener('visibilitychange', onVisibility);
       document.removeEventListener('fullscreenchange', onVisibility, true);
       document.removeEventListener('octo-pip-change', onVisibility);
@@ -1465,6 +1669,7 @@ function badgesScript() {
       closeModal();
       document.querySelectorAll('.' + CLS).forEach((el) => el.remove());
       document.querySelectorAll('[' + MARK + ']').forEach((el) => el.removeAttribute(MARK));
+      clearAllUnclip();
       delete window.__octoBadges;
     },
   };
@@ -1483,6 +1688,13 @@ const BADGES_CLEANUP_JS = `(() => {
   if (modal) modal.remove();
   document.querySelectorAll('.${BADGE_CLASS}').forEach((el) => el.remove());
   document.querySelectorAll('[${BADGE_ATTR}]').forEach((el) => el.removeAttribute('${BADGE_ATTR}'));
+  document
+    .querySelectorAll('[${UNCLIP_ATTR}], [${UNCLIP_CONTAIN_ATTR}], [${HOVER_ATTR}]')
+    .forEach((el) => {
+      el.removeAttribute('${UNCLIP_ATTR}');
+      el.removeAttribute('${UNCLIP_CONTAIN_ATTR}');
+      el.removeAttribute('${HOVER_ATTR}');
+    });
 })()`;
 
 module.exports = {

@@ -1,0 +1,251 @@
+/* --- Кнопки: Filled, Tonal, Outlined, Icon и соединённые группы MD3 Expressive --- */
+button:where(
+  :not([id^='octo-']):not([class*='PlayOverlay']):not([class*='VideoMask']):not(
+      [class*='ClickArea']
+    ):not([class*='ButtonActionItem']):not([data-e2e='comment-post']):not(
+      [data-octo-s-ply] button
+    ):not([data-octo-s-psek] button):not([data-octo-s-pctl] button):not(
+      [class*='Control'] button
+    ):not([role='tab']):not([role='menuitem']):not([role='option']):not([role='switch']):not(
+      [role='slider']
+    ):not([data-octo-md3-accent='switch']):not([data-octo-md3-accent='switch-off']):not(
+      [data-octo-md3-accent='switch-thumb']
+    ):not([data-octo-md3-surface='player-volume-thumb'])
+),
+a[role='button']:where(
+    :not([id^='octo-']):not([data-e2e='tiktok-logo']):not([data-e2e='comment-post']):not(
+        [role='tab']
+      ):not([role='menuitem'])
+  ),
+[data-octo-s-tuxb] {
+  border-radius: 14px !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.22s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    box-shadow calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    filter calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-md3-btn='h-first'] {
+  border-radius: 24px 6px 6px 24px !important;
+}
+
+[data-octo-md3-btn='h-mid'] {
+  border-radius: 6px !important;
+}
+
+[data-octo-md3-btn='h-last'] {
+  border-radius: 6px 24px 24px 6px !important;
+}
+
+[data-octo-md3-btn='v-first'] {
+  border-radius: 24px 24px 6px 6px !important;
+}
+
+[data-octo-md3-btn='v-mid'] {
+  border-radius: 6px !important;
+}
+
+[data-octo-md3-btn='v-last'] {
+  border-radius: 6px 6px 24px 24px !important;
+}
+
+[data-octo-md3-btn='h-first']:hover {
+  border-radius: 24px 12px 12px 24px !important;
+}
+
+[data-octo-md3-btn='h-mid']:hover,
+[data-octo-md3-btn='v-mid']:hover {
+  border-radius: 12px !important;
+}
+
+[data-octo-md3-btn='h-last']:hover {
+  border-radius: 12px 24px 24px 12px !important;
+}
+
+[data-octo-md3-btn='v-first']:hover {
+  border-radius: 24px 24px 12px 12px !important;
+}
+
+[data-octo-md3-btn='v-last']:hover {
+  border-radius: 12px 12px 24px 24px !important;
+}
+
+[data-octo-s-pri] {
+  background-color: var(--octo-md-primary) !important;
+  background-image: none !important;
+  color: var(--octo-md-on-primary) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-pri] :where(span, div, p, strong, svg) {
+  color: var(--octo-md-on-primary) !important;
+}
+
+[data-octo-s-pri]:hover {
+  filter: brightness(1.06) !important;
+  box-shadow: var(--octo-md-elevation-1) !important;
+}
+
+[data-octo-s-ton] {
+  background-color: var(--octo-md-secondary-container) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  border-color: transparent !important;
+}
+
+[data-octo-s-ton] :where(span, div, p, strong, svg) {
+  color: var(--octo-md-on-secondary-container) !important;
+}
+
+[data-octo-s-ton]:hover {
+  background-color: color-mix(
+    in srgb,
+    var(--octo-md-secondary-container) 86%,
+    var(--octo-md-on-surface)
+  ) !important;
+}
+
+/* Правая панель действий у видео: без лишних кружков, счётчик чёткий */
+[data-octo-s-actb]:not([data-octo-md3-surface='player-more']) {
+  background-color: transparent !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+}
+
+/* Активные реакции с круглой подложкой (лайк, избранное, репост): заметный акцент темы */
+[data-octo-md3-action='active'][data-octo-md3-action='active'] {
+  background-color: var(--octo-md-primary) !important;
+  color: var(--octo-md-on-primary) !important;
+  box-shadow: var(--octo-md-elevation-1) !important;
+}
+
+[data-octo-md3-action='active'] svg {
+  color: var(--octo-md-on-primary) !important;
+}
+
+[data-octo-md3-action='active'] svg:not([fill='none']),
+[data-octo-md3-action='active']
+  svg:not([fill='none'])
+  :where(path, circle, rect, polygon, polyline, ellipse):not([fill='none']),
+[data-octo-md3-action='active']
+  svg[fill='none']
+  :where(path, circle, rect, polygon, polyline, ellipse)[fill]:not([fill='none']) {
+  fill: var(--octo-md-on-primary) !important;
+}
+
+[data-octo-md3-action='active'] svg[stroke]:not([stroke='none']),
+[data-octo-md3-action='active']
+  svg
+  :where(path, circle, rect, polygon, polyline, ellipse)[stroke]:not([stroke='none']) {
+  stroke: var(--octo-md-on-primary) !important;
+}
+
+/* Активные иконки без круглой подложки (комментарии, компактная вёрстка) */
+[data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *) {
+  color: var(--octo-md-primary) !important;
+}
+
+[data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *):not([fill='none']):is(
+    svg,
+    path,
+    circle,
+    rect,
+    polygon,
+    polyline,
+    ellipse
+  ),
+svg[data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *):not([fill='none'])
+  :where(path, circle, rect, polygon, polyline, ellipse):not([fill='none']),
+svg[fill='none'][data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *)
+  :where(path, circle, rect, polygon, polyline, ellipse)[fill]:not([fill='none']) {
+  fill: var(--octo-md-primary) !important;
+}
+
+[data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *)[stroke]:not([stroke='none']),
+[data-octo-md3-icon='active']:not([data-octo-md3-action='active'] *)
+  :where(path, circle, rect, polygon, polyline, ellipse)[stroke]:not([stroke='none']) {
+  stroke: var(--octo-md-primary) !important;
+}
+
+[data-octo-s-act]:not([data-octo-md3-action='active']):not(:has([data-octo-md3-action='active']))
+  :is(path, circle, rect, polygon, polyline, ellipse):is(
+    [fill='#FE2C55' i],
+    [fill='#FF3B5C' i],
+    [fill='#EA284E' i],
+    [fill='#FACE15' i],
+    [fill='#FFB800' i],
+    [fill='#FFC800' i],
+    [fill='#FFCC00' i]
+  ) {
+  color: var(--octo-md-primary) !important;
+  fill: var(--octo-md-primary) !important;
+}
+
+[data-e2e='like-count'],
+[data-e2e='comment-count'],
+[data-e2e='share-count'],
+[data-e2e='undefined-count'],
+[data-octo-s-act] strong {
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72) !important;
+}
+
+[data-octo-md3='light']
+  :is(
+    [data-e2e='like-count'],
+    [data-e2e='comment-count'],
+    [data-e2e='share-count'],
+    [data-e2e='undefined-count'],
+    [data-octo-s-act] strong
+  ):not([data-octo-s-ply] *):not([class*='VideoContainer'] *) {
+  color: var(--octo-md-on-surface) !important;
+  text-shadow: none !important;
+}
+
+/* Стрелки навигации вверх/вниз в ленте и кнопка «Ещё» (MD3 tonal FABs) */
+[data-octo-s-fnav] {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface) !important;
+  border-color: transparent !important;
+  opacity: 1 !important;
+  box-shadow: var(--octo-md-elevation-1) !important;
+}
+
+[data-octo-md3-surface='player-more'] {
+  border-radius: 24px !important;
+}
+
+[data-octo-s-fnav] :where(svg, path, circle, rect, polyline, polygon) {
+  color: var(--octo-md-on-surface) !important;
+  opacity: 1 !important;
+}
+
+[data-octo-md3-surface='feed-nav-group'] {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+}
+
+[data-octo-md3-surface='feed-nav-group'] :is(button, [role='button'])[data-octo-md3-btn='v-first'] {
+  border-radius: 20px 20px 6px 6px !important;
+}
+
+[data-octo-md3-surface='feed-nav-group'] :is(button, [role='button'])[data-octo-md3-btn='v-last'] {
+  border-radius: 6px 6px 20px 20px !important;
+}
+
+[data-octo-md3-surface='feed-nav-group']
+  :is(button, [role='button'])[data-octo-md3-btn='v-first']:hover {
+  border-radius: 20px 20px 10px 10px !important;
+}
+
+[data-octo-md3-surface='feed-nav-group']
+  :is(button, [role='button'])[data-octo-md3-btn='v-last']:hover {
+  border-radius: 10px 10px 20px 20px !important;
+}
+
+[data-octo-s-fnav]:hover {
+  background-color: var(--octo-md-surface-container-highest) !important;
+}

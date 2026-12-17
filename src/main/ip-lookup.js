@@ -25,6 +25,18 @@ const IP_SERVICES = [
       city: json.city,
     }),
   },
+  {
+    url: 'https://www.cloudflare.com/cdn-cgi/trace',
+    text: true,
+    parseText: (body) => {
+      const map = {};
+      for (const line of String(body || '').split('\n')) {
+        const idx = line.indexOf('=');
+        if (idx > 0) map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+      }
+      return { ip: map.ip || '', country: map.loc || '', city: '' };
+    },
+  },
 ];
 
 /**
@@ -42,11 +54,13 @@ async function lookupExternalIp(ses, { timeoutMs = 8000 } = {}) {
       const response = await ses.fetch(service.url, {
         signal: controller.signal,
         cache: 'no-store',
-        headers: { Accept: 'application/json' },
+        headers: { Accept: service.text ? 'text/plain' : 'application/json' },
       });
       if (!response.ok) continue;
 
-      const info = service.parse(await response.json());
+      const info = service.text
+        ? service.parseText(await response.text())
+        : service.parse(await response.json());
       if (info?.ip) return info;
     } catch {
       /* сервис недоступен — пробуем следующий */

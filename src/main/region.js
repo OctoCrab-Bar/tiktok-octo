@@ -18,6 +18,7 @@ const cosmetics = require('./cosmetics');
 const { lookupExternalIp } = require('./ip-lookup');
 const proxyDiscovery = require('./proxy-discovery');
 const dpiBypass = require('./dpi-bypass');
+const bypassEngine = require('./bypass-engine');
 const { stripProxyCredentials } = require('./proxy-url');
 const logger = require('./logger');
 
@@ -41,6 +42,19 @@ let onChange = null;
 let checkToken = 0;
 /** Прокси текущей сессии: первую загрузку ждём до её применения. */
 let proxyReady = Promise.resolve();
+let startupTransportPending = false;
+let startupTransportReady = Promise.resolve();
+
+function setStartupTransport(promise) {
+  if (!promise) return;
+  startupTransportPending = true;
+  const tracked = Promise.resolve(promise)
+    .catch(() => {})
+    .finally(() => {
+      if (startupTransportReady === tracked) startupTransportPending = false;
+    });
+  startupTransportReady = tracked;
+}
 
 function activePreset() {
   return findPreset(ctx.region.preset);
@@ -385,6 +399,8 @@ async function resetSiteData() {
     });
     await ses.clearHostResolverCache();
     await require('./web-cache').clear();
+    require('./chat').resetView();
+    require('./chat-bridge').clearSnapshotCache(true);
     require('./profile-route').clearKnownProfilePath(
       require('./profiles').activePartition() || PARTITION,
     );
@@ -537,6 +553,11 @@ function tunnelWanted() {
 }
 
 function proxyConfig(raw) {
+  // Встроенный движок обхода (sing-box: WARP или ключ VLESS/Trojan/SS/Hy2)
+  // имеет приоритет над локальным DPI-туннелем и ручным адресом прокси.
+  const bypassRules = bypassEngine.activeProxyRules();
+  if (bypassRules) return { proxyRules: bypassRules, proxyBypassRules: '<local>' };
+
   // Локальный туннель (обход DPI / DoH) важнее сохранённого адреса:
   // включённый режим означает, что пользователь отказался от прокси в его пользу.
   const dpiRules = tunnelWanted() && ctx.dpi.active ? dpiBypass.activeRules() : '';
@@ -549,6 +570,10 @@ function proxyConfig(raw) {
 
 /** Подпись для меню — без логина и пароля, которые могут быть в адресе. */
 function proxyLabel() {
+  if (bypassEngine.isActive()) {
+    if (ctx.bypass.mode === 'rf') return 'Обход РФ: VLESS Reality';
+    return ctx.bypass.mode === 'warp' ? 'Обход: Cloudflare WARP' : 'Встроенный обход включён';
+  }
   const dnsActive = hasActiveDns();
   if (ctx.dpi.enabled && dnsActive) return 'Обход DPI + DoH';
   if (dnsActive) return 'DoH для обхода включён';
@@ -565,17 +590,20 @@ function reloadView(ignoreCache = false) {
   else wc.reload();
 }
 
-function applyProxy(ses) {
+function applyProxy(ses, { immediate = false } = {}) {
   if (!ses) return Promise.resolve();
-  const cfg = proxyConfig(ctx.region.proxy);
-  logger.info('region', 'applyProxy', {
-    mode: cfg.mode || (ctx.dpi?.active ? 'dpi' : 'proxy'),
-    proxy: logger.describeProxy(ctx.region.proxy),
-  });
-  const task = ses.setProxy(cfg).catch((err) => {
-    logger.error('region', 'setProxy failed', err?.message);
-    if (process.env.OCTO_DEBUG) console.warn('[octo] proxy failed:', err.message);
-  });
+  const run = () => {
+    const cfg = proxyConfig(ctx.region.proxy);
+    logger.info('region', 'applyProxy', {
+      mode: cfg.mode || (bypassEngine.isActive() ? 'bypass' : ctx.dpi?.active ? 'dpi' : 'proxy'),
+      proxy: logger.describeProxy(ctx.region.proxy),
+    });
+    return ses.setProxy(cfg).catch((err) => {
+      logger.error('region', 'setProxy failed', err?.message);
+      if (process.env.OCTO_DEBUG) console.warn('[octo] proxy failed:', err.message);
+    });
+  };
+  const task = !immediate && startupTransportPending ? startupTransportReady.then(run) : run();
   proxyReady = task;
   return task;
 }
@@ -586,7 +614,7 @@ function refreshProxy(ignoreCache = false) {
   if (!ses) return;
   // Перезагрузку ждём до применения прокси: иначе первый запрос страницы
   // уйдёт напрямую, а новый адрес заработает только со второго раза.
-  applyProxy(ses).finally(() => {
+  applyProxy(ses, { immediate: true }).finally(() => {
     try {
       ses.closeAllConnections();
     } catch {
@@ -598,6 +626,9 @@ function refreshProxy(ignoreCache = false) {
 
 /** После импорта настроек: применить сохранённый адрес без перезапуска. */
 function applySavedProxy(ignoreCache = false) {
+  if (ctx.region.proxy) {
+    bypassEngine.yieldToOtherTransport();
+  }
   if (ctx.region.proxy && tunnelWanted()) {
     stopDpi();
     writeState({ dpiBypass: false, malwDns: false, dnsPreset: 'off' });
@@ -712,7 +743,10 @@ function setProxy(raw) {
   }
   logger.info('region', 'setProxy', logger.describeProxy(text));
 
-  // Свой прокси и локальный туннель — взаимоисключающие способы: адрес важнее.
+  // Свой прокси, встроенный обход и локальный DPI-туннель взаимоисключающие: адрес важнее.
+  if (text) {
+    bypassEngine.yieldToOtherTransport();
+  }
   if (text && tunnelWanted()) {
     stopDpi();
     writeState({ dpiBypass: false, malwDns: false, dnsPreset: 'off' });
@@ -752,6 +786,7 @@ async function applyTunnelState({
   let targetPort = ctx.dpi.port;
 
   if (wantTunnel) {
+    dpiBypass.setSplitEnabled(nextDpi);
     dpiBypass.setDnsConfig({
       preset: nextDnsActive ? nextPreset : 'off',
       customUrl: nextCustomUrl,
@@ -764,6 +799,7 @@ async function applyTunnelState({
         dnsPreset: nextPreset,
       });
     } catch (err) {
+      dpiBypass.setSplitEnabled(ctx.dpi.enabled);
       dpiBypass.setDnsConfig({
         preset: hasActiveDns() ? ctx.dpi.dnsPreset : 'off',
         customUrl: ctx.dpi.dnsCustomUrl,
@@ -776,13 +812,15 @@ async function applyTunnelState({
       return false;
     }
 
-    // Адрес прокси уступает: одновременно два способа не нужны.
+    // Адрес прокси и встроенный обход уступают: одновременно два способа не нужны.
+    bypassEngine.yieldToOtherTransport();
     if (ctx.region.proxy) {
       ctx.region.proxy = '';
       persistProxy('');
     }
   } else {
     logger.info('region', 'tunnel stopped');
+    dpiBypass.setSplitEnabled(true);
     dpiBypass.setDnsConfig({ preset: 'off', customUrl: nextCustomUrl });
     dpiBypass.stop();
     targetPort = 0;
@@ -951,8 +989,7 @@ function stopDpi() {
   };
 }
 
-/** Восстановить включённый обход или выбранный DoH при старте — до первой загрузки страницы. */
-async function prepareDpi() {
+function syncDpiPrefs() {
   const saved = readState();
   const dpiOn = saved.dpiBypass === true;
   const parsedCustom = dpiBypass.parseDohUrl(saved.dnsCustomUrl);
@@ -964,10 +1001,22 @@ async function prepareDpi() {
   ctx.dpi.dnsPreset = preset;
   ctx.dpi.dnsCustomUrl = customUrl;
   ctx.dpi.malwDns = preset === 'malw';
+  return { dpiOn, preset, customUrl, dnsActive };
+}
+
+function needsStartupDpi() {
+  const { dpiOn, dnsActive } = syncDpiPrefs();
+  return Boolean((dpiOn || dnsActive) && !ctx.region.proxy);
+}
+
+/** Восстановить включённый обход или выбранный DoH при старте — до первой загрузки страницы. */
+async function prepareDpi() {
+  const { dpiOn, preset, customUrl, dnsActive } = syncDpiPrefs();
 
   if (!dpiOn && !dnsActive) return;
-  if (ctx.region.proxy) return;
+  if (ctx.region.proxy || bypassEngine.isActive()) return;
 
+  dpiBypass.setSplitEnabled(dpiOn);
   dpiBypass.setDnsConfig({ preset: dnsActive ? preset : 'off', customUrl });
   try {
     const targetPort = await dpiBypass.start();
@@ -1028,6 +1077,40 @@ function menuItems() {
     { label: 'Популярные', submenu: popular.map(countryMenuItem) },
     ...continentSubmenus,
     { type: 'separator' },
+    {
+      label: 'Встроенный обход РФ (VLESS Reality)',
+      type: 'checkbox',
+      checked: ctx.bypass.mode === 'rf' && ctx.bypass.status === 'active',
+      click: () => {
+        if (
+          ctx.bypass.mode === 'rf' &&
+          (ctx.bypass.status === 'active' ||
+            ctx.bypass.status === 'downloading' ||
+            ctx.bypass.status === 'connecting')
+        ) {
+          bypassEngine.disable();
+        } else {
+          bypassEngine.enableRf();
+        }
+      },
+    },
+    {
+      label: 'Встроенный обход (WARP)',
+      type: 'checkbox',
+      checked: ctx.bypass.mode === 'warp' && ctx.bypass.status === 'active',
+      click: () => {
+        if (
+          ctx.bypass.mode === 'warp' &&
+          (ctx.bypass.status === 'active' ||
+            ctx.bypass.status === 'downloading' ||
+            ctx.bypass.status === 'connecting')
+        ) {
+          bypassEngine.disable();
+        } else {
+          bypassEngine.enableWarp();
+        }
+      },
+    },
     {
       label: 'Обход DPI (экспериментально)',
       type: 'checkbox',
@@ -1150,6 +1233,25 @@ function setOnChange(callback) {
   onChange = typeof callback === 'function' ? callback : null;
 }
 
+bypassEngine.setHooks({
+  beforeActivate: () => {
+    if (tunnelWanted() || ctx.dpi.active) {
+      stopDpi();
+      writeState({ dpiBypass: false, malwDns: false, dnsPreset: 'off' });
+    }
+    if (ctx.region.proxy) {
+      ctx.region.proxy = '';
+      persistProxy('');
+    }
+  },
+  afterChange: () => {
+    checkToken += 1;
+    ctx.regionCheck = { state: 'idle', text: 'Проверить' };
+    refreshProxy();
+    onChange?.();
+  },
+});
+
 module.exports = {
   sync,
   setPreset,
@@ -1163,7 +1265,9 @@ module.exports = {
   setMalwDns,
   setTunnelConfig,
   stopDpi,
+  needsStartupDpi,
   prepareDpi,
+  setStartupTransport,
   applySavedProxy,
   applyProxy,
   reloadView,

@@ -20,7 +20,7 @@ let nextToken = 1;
 let active = null;
 let idleDisposeTimer = null;
 const winListenersAttached = new WeakSet();
-const IDLE_DISPOSE_MS = 60_000;
+const IDLE_DISPOSE_MS = 20_000;
 
 function cancelIdleDispose() {
   if (idleDisposeTimer) {

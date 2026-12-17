@@ -1,0 +1,1248 @@
+.chrome {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.titlebar {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--bar-h);
+  padding: 0 10px 0 14px;
+  background: var(--md-surface-container-low);
+  border-bottom: 0;
+  -webkit-app-region: drag;
+  transition:
+    opacity 0.18s var(--md-spring-effects-fast),
+    background 0.2s var(--md-spring-effects-default);
+}
+
+.titlebar.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+body:has(#titlebar:not([hidden]):not(.is-hidden)) .app-sidenav-logo {
+  display: none;
+}
+
+/* --- Мини-плеер (картинка в картинке) ------------------------------------- */
+
+.pipbar {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 62px;
+  --slider-gap-bg: var(--md-surface-container-low);
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 32%, transparent);
+  -webkit-app-region: drag;
+}
+
+.pip-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 40px;
+  padding: 2px 6px 0;
+}
+
+body.is-pip-peeking .pipbar {
+  border-bottom-color: color-mix(in srgb, var(--md-outline-variant) 58%, transparent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+/* Перемотка: выразительная полоса MD3 с вертикальным маркером и точкой-ограничителем */
+.pip-scrub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  padding: 0 10px 3px;
+  -webkit-app-region: no-drag;
+}
+
+.pip-rewind {
+  flex: none;
+  height: 18px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background 0.14s var(--md-spring-effects-fast),
+    color 0.14s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease);
+}
+
+.pip-rewind:hover {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.pip-rewind:active {
+  border-radius: 6px;
+}
+
+.pip-seek {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.pip-seek::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: var(--md-shape-full);
+  background:
+    radial-gradient(circle at calc(100% - 4px) 50%, var(--md-primary) 1.6px, transparent 2px),
+    linear-gradient(
+      to right,
+      var(--md-primary) var(--progress, 0%),
+      var(--md-surface-container-highest) var(--progress, 0%)
+    );
+}
+
+.pip-seek::-webkit-slider-thumb {
+  width: 4px;
+  height: 18px;
+  margin-top: -5px;
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: var(--md-primary);
+  box-shadow: 0 0 0 2.5px var(--slider-gap-bg);
+  appearance: none;
+  transition:
+    transform 0.28s var(--md-spring-spatial-fast),
+    box-shadow 0.2s var(--md-spring-spatial-fast);
+}
+
+.pip-seek:hover::-webkit-slider-thumb,
+.pip-seek:active::-webkit-slider-thumb {
+  transform: scaleY(1.1);
+}
+
+.pip-time {
+  flex: none;
+  min-width: 62px;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.pip-rewind:focus-visible,
+.pip-seek:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 1px;
+}
+
+/* --- Режим «только полоса» ------------------------------------------------ */
+
+.baronly {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 80px;
+  --slider-gap-bg: var(--md-surface-container-low);
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 32%, transparent);
+  -webkit-app-region: drag;
+}
+
+.baronly-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 40px;
+  padding: 2px 10px 0;
+}
+
+.baronly-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 6px;
+  overflow: hidden;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.baronly .icon-btn {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container);
+  -webkit-app-region: no-drag;
+}
+
+.baronly .baronly-play,
+.pipbar .pip-play {
+  width: 34px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.baronly .baronly-play.is-playing,
+.pipbar .pip-play.is-playing {
+  border-radius: 10px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.baronly .icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.baronly .ico-pause {
+  display: none;
+}
+
+.baronly .is-playing .ico-play {
+  display: none;
+}
+
+.baronly .is-playing .ico-pause {
+  display: inline;
+}
+
+.baronly-row--volume {
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px 4px;
+  -webkit-app-region: no-drag;
+}
+
+.baronly-range {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+}
+
+.baronly-range::-webkit-slider-runnable-track {
+  height: 12px;
+}
+
+.baronly-range::-webkit-slider-thumb {
+  height: 22px;
+  margin-top: -5px;
+}
+
+body.is-bar .titlebar,
+body.is-bar .pipbar,
+body.is-bar .tabstrip,
+body.is-bar .findbar,
+body.is-bar .popover,
+body.is-bar .panel,
+body.is-bar .palette {
+  display: none !important;
+}
+
+/* QR-код страницы */
+
+.qr-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 10px;
+}
+
+.qr-canvas {
+  width: 220px;
+  height: 220px;
+  border-radius: 8px;
+  background: #fff;
+  image-rendering: pixelated;
+}
+
+.qr-url {
+  margin: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.pipbar .icon-btn {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container);
+  -webkit-app-region: no-drag;
+}
+
+.pipbar .icon-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.pip-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0 5px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  -webkit-app-region: drag;
+}
+
+.pip-title.is-toast {
+  color: var(--fg);
+}
+
+.pipbar .ico-pause {
+  display: none;
+}
+
+.pipbar .is-playing .ico-play {
+  display: none;
+}
+
+.pipbar .is-playing .ico-pause {
+  display: inline;
+}
+
+body.is-pip .titlebar,
+body.is-pip .tabstrip,
+body.is-pip .findbar,
+body.is-pip .popover,
+body.is-pip .panel,
+body.is-pip .palette {
+  display: none !important;
+}
+
+/* --- Бренд ---------------------------------------------------------------- */
+
+.brand {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 100%;
+  padding: 0 4px 0 0;
+}
+
+/* Знак бренда — цветок и нота в палитре MD3 Expressive (#ddd2e0 / #8c84a9).
+   PNG с прозрачностью: мягкая тень отделяет знак от поверхности полосы. */
+.brand-mark {
+  display: block;
+  height: 28px;
+  width: auto;
+  filter: drop-shadow(0 1px 2px rgba(24, 20, 36, 0.45));
+  -webkit-user-drag: none;
+  user-select: none;
+  pointer-events: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Открытые панели инструментов MD3 Expressive --------------------------- */
+
+.nav,
+.actions,
+.tools {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+#actionsGroup:not(.is-group-empty) + #toolsGroup::before {
+  content: '';
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+}
+
+.nav .icon-btn,
+.actions .icon-btn,
+.tools .icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--md-shape-pill);
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.icon-btn svg {
+  width: 17px;
+  height: 17px;
+  transition: transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.icon-btn:hover {
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.icon-btn:active {
+  background: var(--md-state-pressed);
+  border-radius: 10px;
+  transform: scale(0.92);
+}
+
+.icon-btn:disabled {
+  color: var(--md-outline);
+  opacity: 0.36;
+  pointer-events: none;
+}
+
+.icon-btn.is-on,
+.nav .icon-btn.is-on,
+.actions .icon-btn.is-on,
+.tools .icon-btn.is-on {
+  border-radius: 10px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: none;
+}
+
+.icon-btn.is-on:hover,
+.nav .icon-btn.is-on:hover,
+.actions .icon-btn.is-on:hover,
+.tools .icon-btn.is-on:hover {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--md-primary) 86%, var(--md-tertiary));
+  color: var(--md-on-primary);
+}
+
+/* --- Кнопка «Настройки» в полосе: MD3 Expressive Pill -> Morph -------------- */
+
+.settings-btn {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 34px;
+  padding: 0 14px 0 11px;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.settings-btn:hover {
+  background: color-mix(in srgb, var(--md-secondary-container) 84%, var(--md-on-surface));
+  color: var(--md-on-surface);
+}
+
+.settings-btn:active {
+  border-radius: 10px;
+  transform: scale(0.95);
+}
+
+.settings-btn.is-on {
+  border-radius: 12px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.settings-btn.is-on svg {
+  transform: rotate(30deg);
+}
+
+.settings-btn.is-on:hover {
+  background: color-mix(in srgb, var(--md-primary) 90%, var(--md-tertiary));
+  color: var(--md-on-primary);
+}
+
+.settings-btn svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  transition: transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.settings-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* На узком окне подпись уступает место адресу страницы. */
+@media (max-width: 1020px) {
+  .settings-label {
+    display: none;
+  }
+
+  .settings-btn {
+    width: 34px;
+    padding: 0;
+  }
+}
+
+@media (max-width: 820px) {
+  .tools:not(.custom-tools):not(.plugin-tools) {
+    display: none;
+  }
+}
+
+.plugin-tool-btn {
+  position: relative;
+}
+
+.plugin-tool-icon-img {
+  width: 17px;
+  height: 17px;
+  object-fit: contain;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.plugin-tool-icon-text {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.plugin-tool-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.plugin-status-widgets {
+  gap: 4px;
+}
+
+.plugin-status-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  max-width: 180px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+  font: 500 12px/1 var(--ui-font);
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-app-region: no-drag;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.plugin-status-pill:hover {
+  background: var(--md-surface-container-high);
+}
+
+.plugin-status-pill.is-accent {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  border-color: transparent;
+}
+
+.plugin-status-pill.is-success {
+  background: var(--md-status-ok-bg);
+  color: var(--md-status-ok-fg);
+  border-color: var(--md-status-ok-border);
+}
+
+.plugin-status-pill.is-warning {
+  background: var(--md-status-warn-bg);
+  color: var(--md-status-warn-fg);
+  border-color: var(--md-status-warn-border);
+}
+
+.plugin-status-pill.is-error {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  border-color: transparent;
+}
+
+.plugin-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 13px;
+}
+
+.plugin-status-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.plugin-status-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plugin-status-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--md-primary);
+  pointer-events: none;
+}
+
+.icon-btn:focus-visible,
+.win-btn:focus-visible,
+.findbar-btn:focus-visible,
+.settings-btn:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+/* --- Плашка со страницей / уведомлением (MD3 Omnibox Pill) --------------- */
+
+.page-pill {
+  display: flex;
+  flex: 1 1 320px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 440px;
+  height: 34px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container);
+  color: color-mix(in srgb, var(--md-on-surface) 88%, var(--md-on-surface-variant));
+  overflow: hidden;
+  -webkit-app-region: drag;
+  transition:
+    color 0.18s var(--md-spring-effects-fast),
+    background 0.18s var(--md-spring-effects-default),
+    border-color 0.18s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.pill-icon {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--md-on-surface-variant);
+}
+
+.page-pill.is-toast {
+  color: var(--md-inverse-on-surface);
+  background: var(--md-inverse-surface);
+  border-color: transparent;
+  border-radius: 12px;
+  font-weight: 600;
+  box-shadow: var(--md-elev-1);
+}
+
+.page-pill.is-toast .pill-icon {
+  color: color-mix(in srgb, var(--md-inverse-on-surface) 75%, transparent);
+}
+
+.status-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--md-outline);
+  transition: background 0.2s ease;
+}
+
+.page-pill.is-loading .status-dot {
+  background: var(--md-primary);
+  animation: pulse 1s ease-in-out infinite;
+}
+
+.page-pill.is-toast .status-dot {
+  background: var(--md-primary-container);
+  animation: none;
+}
+
+.unread {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 9999px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-pill.is-toast .unread {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.page-title {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+.spacer {
+  flex: 1 1 0;
+  min-width: 4px;
+  -webkit-app-region: drag;
+}
+
+/* --- Системные кнопки окна ------------------------------------------------ */
+
+.win-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  height: 34px;
+  padding: 0;
+  margin-inline-start: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+.win-controls::before {
+  content: '';
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+}
+
+.win-btn {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.14s var(--md-spring-effects-fast),
+    color 0.14s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.win-btn svg {
+  width: 24px;
+  height: 24px;
+}
+
+.win-btn:hover {
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.win-btn:active {
+  background: var(--md-state-pressed);
+  border-radius: 10px;
+  transform: scale(0.92);
+}
+
+.win-btn--close:hover {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+  border-radius: var(--md-shape-pill);
+}
+
+.win-btn--close:active {
+  background: var(--md-error);
+  color: var(--md-on-error);
+  border-radius: 10px;
+}
+
+.ico-restore {
+  display: none;
+}
+
+body.is-maximized .ico-max {
+  display: none;
+}
+
+body.is-maximized .ico-restore {
+  display: inline;
+}
+
+/* --- Поиск по странице ---------------------------------------------------- */
+
+/* --- Мини-вкладки («Не терять ленту») -------------------------------------- */
+
+.tabstrip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 32%, transparent);
+  -webkit-app-region: no-drag;
+}
+
+.tabstrip[hidden] {
+  display: none;
+}
+
+.tabstrip-list {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.tabstrip-list::-webkit-scrollbar {
+  display: none;
+}
+
+.tabstrip-item {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 210px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background 0.14s var(--md-spring-effects-fast),
+    color 0.14s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.3s var(--md-spring-spatial-fast);
+}
+
+.tabstrip-item:hover {
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
+
+.tabstrip-item:active {
+  transform: scale(0.96);
+}
+
+.tabstrip-item.is-active,
+.tabstrip-item.is-active:hover {
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 600;
+}
+
+.tabstrip-item--closable {
+  padding-inline-end: 4px;
+}
+
+.tabstrip-icon {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  opacity: 0.85;
+}
+
+.tabstrip-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--md-primary);
+}
+
+.tabstrip-item.is-frozen .tabstrip-dot {
+  background: var(--md-tertiary, var(--md-outline));
+  opacity: 0.75;
+}
+
+.tabstrip-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.tabstrip-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+.tabstrip-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--md-on-surface) 14%, transparent);
+}
+
+.tabstrip-close svg,
+.tabstrip-clear svg {
+  width: 12px;
+  height: 12px;
+}
+
+.tabstrip-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+
+.tabstrip-clear[hidden] {
+  display: none;
+}
+
+.tabstrip-clear:hover {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.findbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px 0 14px;
+  background: var(--md-surface-container-low);
+  border-bottom: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  -webkit-app-region: no-drag;
+}
+
+.findbar-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--md-on-surface-variant);
+}
+
+.findbar-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 55%, transparent);
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  user-select: text;
+  cursor: text;
+  transition:
+    background 0.15s var(--md-spring-effects-fast),
+    border-color 0.15s var(--md-spring-effects-fast);
+}
+
+.findbar-input::placeholder {
+  color: var(--muted);
+}
+
+.findbar-input:focus {
+  border-color: var(--md-primary);
+  background: var(--md-surface-container-highest);
+}
+
+.findbar-count {
+  flex: none;
+  min-width: 52px;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.findbar-count.is-empty {
+  color: var(--md-error);
+}
+
+.findbar-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.12s var(--md-spring-effects-fast),
+    color 0.12s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+#btnFindPrev {
+  border-start-start-radius: var(--md-shape-pill);
+  border-end-start-radius: var(--md-shape-pill);
+}
+
+#btnFindClose {
+  border-start-end-radius: var(--md-shape-pill);
+  border-end-end-radius: var(--md-shape-pill);
+}
+
+.findbar-btn svg {
+  width: 15px;
+  height: 15px;
+}
+
+.findbar-btn:hover {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  border-radius: 12px;
+}
+
+#btnFindPrev:hover {
+  border-start-start-radius: var(--md-shape-pill);
+  border-end-start-radius: var(--md-shape-pill);
+}
+
+#btnFindClose:hover {
+  border-radius: var(--md-shape-pill);
+}
+
+.findbar-btn:active {
+  transform: scale(0.92);
+}
+
+/* --- Волновой индикатор загрузки MD3 Expressive --------------------------- */
+
+.progress {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 7px;
+  overflow: hidden;
+  contain: strict;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s var(--md-spring-effects-fast) 0.1s;
+}
+
+.progress span,
+.download span {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.progress.is-loading {
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+.md3-progress-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transform: translateZ(0);
+  pointer-events: none;
+}
+
+/* --- Волновой прогресс скачивания MD3 Expressive -------------------------- */
+
+.download {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  height: 7px;
+  overflow: hidden;
+  contain: strict;
+  pointer-events: none;
+  background: transparent;
+}
+
+body.is-downloading .progress {
+  opacity: 0;
+  transition: none;
+}
+
+/* Иконки звука переключаются классом на body */
+.ico-muted {
+  display: none;
+}
+
+body.is-muted .ico-sound {
+  display: none;
+}
+
+body.is-muted .ico-muted {
+  display: inline;
+}
+
+/* Арабский интерфейс: текст справа, но системная полоса окна остаётся LTR. */
+[dir='rtl'] .panel-row-label,
+[dir='rtl'] .panel-row-sub,
+[dir='rtl'] .panel-note,
+[dir='rtl'] .panel-field-label,
+[dir='rtl'] .panel-head-text,
+[dir='rtl'] .panel-cat-title,
+[dir='rtl'] .panel-empty,
+[dir='rtl'] .quick-panel-title,
+[dir='rtl'] .active-plugin-action,
+[dir='rtl'] .active-plugin-empty {
+  text-align: right;
+}
+
+[dir='rtl'] .titlebar,
+[dir='rtl'] .pipbar,
+[dir='rtl'] .baronly {
+  direction: ltr;
+}
+
+[dir='rtl'] .tabstrip,
+[dir='rtl'] .findbar,
+[dir='rtl'] .palette-card,
+[dir='rtl'] .popover.is-plugins-drawer {
+  direction: rtl;
+}

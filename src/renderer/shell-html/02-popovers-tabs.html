@@ -1,0 +1,697 @@
+      <div class="popover" id="popover" hidden>
+        <section
+          class="quick-panel quick-panel--stickers"
+          id="stickerPopover"
+          aria-label="Стикеры"
+          hidden
+        >
+          <header class="quick-panel-head">
+            <span class="quick-panel-title">Стикеры</span>
+            <span class="quick-panel-count" id="stickerPopoverCount"></span>
+            <div class="quick-panel-actions">
+              <button
+                type="button"
+                class="quick-panel-action-text"
+                id="btnStickerAdd"
+                title="Добавить стикеры…"
+                aria-label="Добавить стикеры…"
+              >
+                Добавить
+              </button>
+              <button
+                type="button"
+                class="quick-panel-close"
+                id="btnStickerPopoverClose"
+                title="Закрыть (Esc)"
+                aria-label="Закрыть"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                >
+                  <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+                </svg>
+              </button>
+            </div>
+          </header>
+          <div class="sticker-toolbar" id="stickerPopoverToolbar" hidden>
+            <div class="sticker-tabs" id="stickerPopoverTabs" role="tablist"></div>
+            <input
+              type="search"
+              class="sticker-search"
+              id="stickerPopoverSearch"
+              placeholder="Поиск стикеров…"
+              aria-label="Поиск стикеров…"
+              hidden
+            />
+          </div>
+          <div class="quick-panel-body">
+            <div class="sticker-grid sticker-grid--popover" id="stickerPopoverGrid"></div>
+            <div class="sticker-empty" id="stickerPopoverEmpty">
+              <div class="sticker-empty-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M5 4h14v10.2L14.2 19H5z" />
+                  <path d="M19 14.2h-4.8V19" />
+                  <path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.2" />
+                  <path d="M9.3 13c.8.8 1.7 1.2 2.7 1.2s1.9-.4 2.7-1.2" />
+                </svg>
+              </div>
+              <p class="sticker-empty-title">Пока нет стикеров</p>
+              <div class="sticker-empty-actions">
+                <button
+                  type="button"
+                  class="sticker-empty-btn sticker-empty-btn--primary"
+                  data-sticker-empty-add
+                >
+                  Добавить стикеры…
+                </button>
+                <button type="button" class="sticker-empty-btn" data-sticker-empty-pack>
+                  Импорт папки как пак…
+                </button>
+              </div>
+            </div>
+          </div>
+          <footer class="sticker-footer">
+            <p class="sticker-note">
+              Отправляются как картинка. Сохранить стикер из чата можно через ПКМ.
+            </p>
+            <div class="sticker-footer-actions">
+              <button
+                type="button"
+                class="sticker-footer-btn"
+                id="btnStickerAddPack"
+                title="Импорт папки как пак…"
+                aria-label="Импорт папки как пак…"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 7.8h14M4.4 4.8h4l1.2 1.4h6a1.4 1.4 0 0 1 1.4 1.4v6.8a1.4 1.4 0 0 1-1.4 1.4H4.4A1.4 1.4 0 0 1 3 14.4V6.2a1.4 1.4 0 0 1 1.4-1.4z"
+                  />
+                  <path d="M10 9.8v4M8 11.8h4" />
+                </svg>
+                <span>Импорт папки как пак…</span>
+              </button>
+              <button
+                type="button"
+                class="sticker-footer-btn"
+                id="btnStickerFolder"
+                title="Папка стикеров"
+                aria-label="Папка стикеров"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M3 8.2h14M4.4 5.2h4l1.2 1.4h6a1.4 1.4 0 0 1 1.4 1.4v6.6a1.4 1.4 0 0 1-1.4 1.4H4.4A1.4 1.4 0 0 1 3 14.6V6.6a1.4 1.4 0 0 1 1.4-1.4z"
+                  />
+                </svg>
+                <span>Папка</span>
+              </button>
+              <button
+                type="button"
+                class="sticker-footer-btn"
+                id="btnNativeStickers"
+                title="Стикеры TikTok"
+                aria-label="Открыть стикеры TikTok"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 3.6h12v8.6l-3.8 3.8H4z" />
+                  <path d="M16 12.2h-3.8v3.8" />
+                  <path d="M7.1 8.1h.01M12.9 8.1h.01" stroke-width="2.2" />
+                  <path d="M7.4 11c.7.7 1.6 1.1 2.6 1.1s1.9-.4 2.6-1.1" />
+                </svg>
+                <span>Стикеры TikTok</span>
+              </button>
+            </div>
+          </footer>
+        </section>
+
+        <section
+          class="quick-panel quick-panel--drawer"
+          id="pluginsPopover"
+          aria-label="Плагины"
+          hidden
+        >
+          <header class="quick-panel-head">
+            <span class="quick-panel-title">Плагины</span>
+            <span class="quick-panel-count" id="pluginsPopoverCount" data-i18n-skip></span>
+            <div class="quick-panel-actions">
+              <button
+                type="button"
+                class="quick-panel-close"
+                id="btnPluginsPopoverClose"
+                title="Закрыть (Esc)"
+                aria-label="Закрыть"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                >
+                  <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+                </svg>
+              </button>
+            </div>
+          </header>
+          <div class="quick-panel-body">
+            <div class="active-plugins" id="pluginsPopoverList"></div>
+            <p class="quick-panel-empty" id="pluginsPopoverEmpty">Нет активных плагинов</p>
+          </div>
+          <footer class="plugins-drawer-foot">
+            <button type="button" class="plugins-drawer-manage" id="btnPluginsManager">
+              Менеджер плагинов
+            </button>
+            <button
+              type="button"
+              class="plugins-drawer-install"
+              id="btnPluginsQuickInstall"
+              title="Установить из файла"
+              aria-label="Установить из файла"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10 3.5v8" />
+                <path d="m6.8 8.4 3.2 3.2 3.2-3.2" />
+                <path d="M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+              </svg>
+            </button>
+          </footer>
+        </section>
+
+        <section
+          class="quick-panel quick-panel--drawer quick-panel--agent"
+          id="agentPopover"
+          aria-label="Окти"
+          hidden
+        >
+          <header class="quick-panel-head agent-head">
+            <div class="agent-head-brand">
+              <div class="agent-head-avatar-wrap" id="agentHeadAvatarWrap" data-mood="normal">
+                <img
+                  class="agent-head-avatar"
+                  id="agentHeadAvatar"
+                  src="assets/octi-normal.png"
+                  alt="Окти"
+                  draggable="false"
+                />
+              </div>
+              <div class="agent-head-meta">
+                <div class="agent-head-title-row">
+                  <span class="quick-panel-title">Окти</span>
+                  <span class="agent-status-pill" id="agentHeadStatus">Готова помочь</span>
+                </div>
+                <button
+                  type="button"
+                  class="agent-head-model-btn"
+                  id="btnAgentModelQuick"
+                  title="Сменить модель"
+                  aria-expanded="false"
+                  aria-controls="agentModelDropdown"
+                >
+                  <span class="agent-head-model" id="agentHeadModel" data-i18n-skip></span>
+                  <svg
+                    class="agent-head-model-caret"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m4.5 6.5 3.5 3.5 3.5-3.5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="quick-panel-actions agent-head-actions">
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentThreads"
+                title="Диалоги и память"
+                aria-label="Диалоги и память"
+                aria-expanded="false"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 5.5h12M4 10h8M4 14.5h10" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentNew"
+                title="Новый диалог"
+                aria-label="Новый диалог"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 4.5v11M4.5 10h11" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentExpand"
+                title="Широкая панель"
+                aria-label="Широкая панель"
+                aria-pressed="false"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M7.5 5.5 3.5 10l4 4.5M12.5 5.5l4 4.5-4 4.5" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentSettings"
+                title="Настройки провайдера и ключа"
+                aria-label="Настройки провайдера и ключа"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="10" cy="10" r="2.6" />
+                  <path
+                    d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"
+                  />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-action"
+                id="btnAgentClear"
+                title="Очистить диалог"
+                aria-label="Очистить диалог"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4.5 5.5h11M7.5 5.5V4h5v1.5M6.5 5.5l.6 10h5.8l.6-10" />
+                </svg>
+              </button>
+              <button
+                type="button"
+                class="quick-panel-close"
+                id="btnAgentPopoverClose"
+                title="Закрыть (Esc)"
+                aria-label="Закрыть"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                >
+                  <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+                </svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="agent-model-dropdown" id="agentModelDropdown" hidden>
+            <div class="agent-model-dropdown-head">
+              <span class="agent-sheet-label">Быстрый выбор модели</span>
+              <button type="button" class="agent-mini-link" id="btnAgentQuickRefreshModels">
+                Обновить
+              </button>
+            </div>
+            <div class="agent-model-dropdown-list" id="agentModelDropdownList"></div>
+          </div>
+
+          <div class="agent-sheet" id="agentDrawerSheet" hidden>
+            <div class="agent-sheet-tabs" role="tablist">
+              <button
+                type="button"
+                class="agent-sheet-tab is-active"
+                id="agentTabThreads"
+                role="tab"
+                aria-selected="true"
+                data-agent-sheet-tab="threads"
+              >
+                Диалоги
+              </button>
+              <button
+                type="button"
+                class="agent-sheet-tab"
+                id="agentTabMemory"
+                role="tab"
+                aria-selected="false"
+                data-agent-sheet-tab="memory"
+              >
+                Память
+              </button>
+            </div>
+            <div class="agent-sheet-pane" id="agentSheetThreadsPane">
+              <div class="agent-threads-list" id="agentThreadsList"></div>
+            </div>
+            <div class="agent-sheet-pane" id="agentSheetMemoryPane" hidden>
+              <div class="agent-memory-add-row">
+                <input
+                  id="agentMemoryInput"
+                  class="agent-memory-input"
+                  type="text"
+                  maxlength="280"
+                  placeholder="Добавить факт в память Окти…"
+                  aria-label="Добавить факт в память Окти"
+                />
+                <button type="button" class="agent-mini-btn" id="btnAgentMemoryAdd">
+                  Сохранить
+                </button>
+              </div>
+              <div class="agent-memories-list" id="agentMemoriesList"></div>
+            </div>
+          </div>
+
+          <div class="agent-setup-banner" id="agentSetupBanner" hidden>
+            <p class="agent-setup-text">
+              Привяжите API-ключ любого провайдера, чтобы Окти могла отвечать и помогать.
+            </p>
+            <button type="button" class="agent-setup-btn" id="btnAgentQuickSetup">
+              Подключить ключ
+            </button>
+          </div>
+
+          <div class="quick-panel-body agent-body" id="agentBody">
+            <div class="agent-empty" id="agentEmpty">
+              <img
+                class="agent-empty-avatar"
+                id="agentEmptyAvatar"
+                src="assets/octi-normal.png"
+                alt="Окти"
+                draggable="false"
+              />
+              <p class="agent-empty-title">Привет! Я Окти</p>
+              <p class="agent-empty-desc">
+                Вижу экран, помню предпочтения, управляю плеером и статистикой, качаю ролики,
+                настраиваю интерфейс и пишу плагины под ваши задачи.
+              </p>
+              <div class="agent-prompt-chips" id="agentPromptChips">
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Посмотри на текущий экран TikTok и опиши, что сейчас открыто"
+                >
+                  Что на экране сейчас?
+                </button>
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Покажи мою статистику просмотров за сегодня и за неделю"
+                >
+                  Статистика просмотров
+                </button>
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Скачай текущее видео"
+                >
+                  Скачай текущее видео
+                </button>
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Подбери и примени сборку: тёмная тема, AMOLED, без рекламы и с полезными плагинами"
+                >
+                  Собери сборку для меня
+                </button>
+                <button
+                  type="button"
+                  class="agent-prompt-chip"
+                  data-agent-prompt="Напиши и запусти плагин калькулятора с кнопкой в верхней панели и отдельным окном"
+                >
+                  Калькулятор в отдельном окне
+                </button>
+              </div>
+            </div>
+            <div class="agent-messages" id="agentMessages" hidden></div>
+          </div>
+
+          <footer class="agent-composer-foot">
+            <div class="agent-slash-menu" id="agentSlashMenu" role="listbox" hidden></div>
+            <div class="agent-edit-banner" id="agentEditBanner" hidden>
+              <span class="agent-edit-banner-text">Редактирование сообщения</span>
+              <button type="button" class="agent-mini-link" id="btnAgentEditCancel">
+                Отменить
+              </button>
+            </div>
+            <div class="agent-attach-strip" id="agentAttachStrip" hidden></div>
+            <input
+              type="file"
+              id="agentImageFile"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              hidden
+            />
+            <div class="agent-composer-box">
+              <div class="agent-composer-tools">
+                <button
+                  type="button"
+                  class="agent-tool-btn"
+                  id="btnAgentAttachFrame"
+                  title="Прикрепить кадр экрана"
+                  aria-label="Прикрепить кадр экрана"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="3" y="5" width="14" height="10.5" rx="2.5" />
+                    <circle cx="10" cy="10.25" r="2.5" />
+                    <path d="M7.2 5 8.2 3.5h3.6l1 1.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="agent-tool-btn"
+                  id="btnAgentAttachImage"
+                  title="Прикрепить изображение"
+                  aria-label="Прикрепить изображение"
+                >
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                  >
+                    <rect x="3.2" y="3.8" width="13.6" height="12.4" rx="2.4" />
+                    <circle cx="7.4" cy="7.8" r="1.2" />
+                    <path d="m4.5 14 3.8-3.6 2.7 2.5 2.1-2 2.4 3.1" />
+                  </svg>
+                </button>
+              </div>
+              <textarea
+                id="agentInput"
+                class="agent-input"
+                rows="1"
+                placeholder="Попросите Окти или введите /…"
+                aria-label="Сообщение для Окти"
+              ></textarea>
+              <button
+                type="button"
+                class="agent-send-btn"
+                id="btnAgentSend"
+                title="Отправить"
+                aria-label="Отправить"
+              >
+                <svg
+                  class="ico-agent-send"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M17 3 9 11" />
+                  <path d="m17 3-5 14-3-6-6-3z" />
+                </svg>
+                <svg
+                  class="ico-agent-stop"
+                  viewBox="0 0 20 20"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <rect x="5.5" y="5.5" width="9" height="9" rx="2" />
+                </svg>
+              </button>
+            </div>
+          </footer>
+        </section>
+      </div>
+
+      <div class="tabstrip" id="tabstrip" role="tablist" aria-label="Вкладки" hidden>
+        <div class="tabstrip-list" id="tabstripList"></div>
+        <button
+          type="button"
+          class="tabstrip-clear"
+          id="btnTabCloseAll"
+          title="Закрыть все вкладки"
+          aria-label="Закрыть все вкладки"
+          hidden
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="findbar" id="findbar" role="search" aria-label="Поиск по странице" hidden>
+        <svg
+          class="findbar-icon"
+          viewBox="0 0 20 20"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.7"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <circle cx="9" cy="9" r="5.2" />
+          <path d="m13 13 4 4" />
+        </svg>
+        <input
+          id="findInput"
+          class="findbar-input"
+          type="text"
+          placeholder="Найти на странице"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Текст для поиска"
+        />
+        <span class="findbar-count" id="findCount" aria-live="polite"></span>
+        <button
+          type="button"
+          class="findbar-btn"
+          id="btnFindPrev"
+          title="Предыдущее (Shift+Enter)"
+          aria-label="Предыдущее совпадение"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 12.5 10 7.5l5 5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="findbar-btn"
+          id="btnFindNext"
+          title="Следующее (Enter)"
+          aria-label="Следующее совпадение"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M5 7.5 10 12.5l5-5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class="findbar-btn"
+          id="btnFindClose"
+          title="Закрыть (Esc)"
+          aria-label="Закрыть поиск"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+          >
+            <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+          </svg>
+        </button>
+      </div>

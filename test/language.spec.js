@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
@@ -291,5 +292,233 @@ test('словари: все строки интерфейса и ключи п�
     'Новое сообщение',
   ]) {
     expect(en[required], `отсутствует ключ en.json: ${required}`).toBeTruthy();
+  }
+});
+
+test('RTL ОС (--lang=ar): WebContentsView не зеркалится и не оставляет пустую колонку справа', async () => {
+  test.setTimeout(90_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-rtl-bounds-'));
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', connection: 'close' });
+    res.end(
+      '<!doctype html><html><body style="margin:0"><div style="position:fixed;inset:0;background:#ff0000;z-index:2147483647"></div></body></html>',
+    );
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const home = `http://127.0.0.1:${server.address().port}/`;
+
+  const isRed = (px) => Boolean(px && px.r > 200 && px.g < 50 && px.b < 50);
+  const samplePixels = (app, points) =>
+    app.evaluate(async ({ BrowserWindow, desktopCapturer, screen }, pts) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      const cb = win.getContentBounds();
+      const db = screen.getPrimaryDisplay().bounds;
+      const sources = await desktopCapturer.getSources({
+        types: ['screen'],
+        thumbnailSize: { width: db.width, height: db.height },
+      });
+      const src = sources[0];
+      if (!src) return null;
+      const img = src.thumbnail;
+      const { width, height } = img.getSize();
+      if (!width || !height) return null;
+      const scaleX = width / db.width;
+      const scaleY = height / db.height;
+      const buf = img.toBitmap();
+      const out = {};
+      for (const [key, pt] of Object.entries(pts)) {
+        const px = Math.min(width - 1, Math.max(0, Math.round((cb.x - db.x + pt.x) * scaleX)));
+        const py = Math.min(height - 1, Math.max(0, Math.round((cb.y - db.y + pt.y) * scaleY)));
+        const idx = (py * width + px) * 4;
+        out[key] = { b: buf[idx], g: buf[idx + 1], r: buf[idx + 2], a: buf[idx + 3] };
+      }
+      return out;
+    }, points);
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox', '--lang=ar'],
+      env: {
+        ...process.env,
+        LANGUAGE: 'ar',
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: home,
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForFileWindow(app);
+    const site = await waitForWindow(app, (candidate) => candidate.url() === home);
+    expect(page, 'главное окно не появилось').toBeTruthy();
+    expect(site, 'страница сайта не появилась').toBeTruthy();
+    await expect.poll(() => site.evaluate(() => document.readyState === 'complete')).toBe(true);
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      win.setBounds({ x: 0, y: 0, width: 1280, height: 800 });
+    });
+
+    // Начальное состояние (дровер плагинов закрыт): левое меню не перекрыто, справа нет пустой колонки.
+    await expect
+      .poll(async () => {
+        const px = await samplePixels(app, {
+          left: { x: 40, y: 200 },
+          mid: { x: 300, y: 200 },
+          right: { x: 1240, y: 200 },
+        });
+        return px && { left: isRed(px.left), mid: isRed(px.mid), right: isRed(px.right) };
+      })
+      .toEqual({ left: false, mid: true, right: true });
+
+    // Арабский UI (HTML dir="rtl") + открытый дровер плагинов.
+    await page.evaluate(() => window.octo.cmd('language', 'ar'));
+    await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+    await page.click('#btnPluginsActive');
+    await expect(page.locator('#pluginsPopover')).toBeVisible();
+
+    await expect
+      .poll(
+        async () => {
+          const px = await samplePixels(app, {
+            left: { x: 40, y: 200 },
+            afterNav: { x: 260, y: 200 },
+            drawer: { x: 980, y: 200 },
+          });
+          return (
+            px && {
+              left: isRed(px.left),
+              afterNav: isRed(px.afterNav),
+              drawer: isRed(px.drawer),
+            }
+          );
+        },
+        { timeout: 5000 },
+      )
+      .toEqual({ left: false, afterNav: true, drawer: false });
+
+    // Закрытие дровера плагинов: лента снова занимает всю ширину до правого края.
+    await page.click('#btnPluginsPopoverClose');
+    await expect(page.locator('#popover')).toBeHidden();
+
+    await expect
+      .poll(
+        async () => {
+          const px = await samplePixels(app, {
+            left: { x: 40, y: 200 },
+            right: { x: 1240, y: 200 },
+          });
+          return px && { left: isRed(px.left), right: isRed(px.right) };
+        },
+        { timeout: 5000 },
+      )
+      .toEqual({ left: false, right: true });
+
+    // Переключение интерфейса на английский (LTR): пустой колонки справа нет.
+    await page.evaluate(() => window.octo.cmd('language', 'en'));
+    await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
+
+    await expect
+      .poll(async () => {
+        const px = await samplePixels(app, {
+          left: { x: 40, y: 200 },
+          right: { x: 1240, y: 200 },
+        });
+        return px && { left: isRed(px.left), right: isRed(px.right) };
+      })
+      .toEqual({ left: false, right: true });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('i18n: индексированный поиск совпадает с линейным по всем шаблонам и сбрасывает кэш при смене языка', () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-i18n-unit-'));
+  const electronId = require.resolve('electron');
+  const modIds = [
+    require.resolve('../src/main/logger'),
+    require.resolve('../src/main/store'),
+    require.resolve('../src/main/app-context'),
+    require.resolve('../src/main/i18n'),
+  ];
+  const prevElectron = require.cache[electronId];
+  const prevMods = modIds.map((id) => [id, require.cache[id]]);
+
+  require.cache[electronId] = {
+    id: electronId,
+    filename: electronId,
+    loaded: true,
+    exports: {
+      app: { getPath: () => userData, setBadgeCount: () => {} },
+      BrowserWindow: { getAllWindows: () => [] },
+    },
+  };
+  for (const id of modIds) delete require.cache[id];
+
+  try {
+    const i18n = require('../src/main/i18n');
+    const enDict = JSON.parse(
+      fs.readFileSync(path.join(__dirname, '../src/main/locales/en.json'), 'utf8'),
+    );
+
+    const escapeRx = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const linearPatterns = Object.entries(enDict)
+      .filter(([key, val]) => typeof val === 'string' && /\{\d+\}/.test(key))
+      .map(([key, val]) => ({
+        regex: new RegExp(`^${escapeRx(key).replace(/\\\{(\d+)\\\}/g, '([\\s\\S]+?)')}$`, 's'),
+        value: val,
+        weight: key.replace(/\{\d+\}/g, '').length,
+      }))
+      .sort((a, b) => b.weight - a.weight);
+
+    const linearLookup = (source) => {
+      if (typeof enDict[source] === 'string') return enDict[source];
+      for (const pat of linearPatterns) {
+        const match = source.match(pat.regex);
+        if (match) {
+          return pat.value.replace(/\{(\d+)\}/g, (_all, idx) => match[Number(idx) + 1] ?? '');
+        }
+      }
+      return source;
+    };
+
+    i18n.setLanguage('en');
+    const templateKeys = Object.keys(enDict).filter((k) => /\{\d+\}/.test(k));
+    expect(templateKeys.length).toBeGreaterThan(200);
+    for (const tpl of templateKeys) {
+      const sample = tpl.replace(/\{(\d+)\}/g, (_all, idx) => `VAL_${idx}`);
+      const expected = linearLookup(sample);
+      const actual = i18n.t(sample);
+      expect(actual, `pattern mismatch for: ${tpl}`).toBe(expected);
+      // Повторный вызов из кэша даёт тот же результат.
+      expect(i18n.t(sample)).toBe(expected);
+    }
+
+    // Проверка защиты бренда и сброса кэша при переключении языка.
+    const brandSample = 'Добро пожаловать в TikTok Octo';
+    const enBrand = i18n.t(brandSample);
+    expect(enBrand).toBe('Welcome to TikTok Octo');
+
+    i18n.setLanguage('de');
+    const deBrand = i18n.t(brandSample);
+    expect(deBrand).toContain('TikTok Octo');
+    expect(deBrand).not.toBe(enBrand);
+
+    i18n.setLanguage('ru');
+    expect(i18n.t(brandSample)).toBe(brandSample);
+  } finally {
+    for (const [id, prev] of prevMods) {
+      if (prev) require.cache[id] = prev;
+      else delete require.cache[id];
+    }
+    if (prevElectron) require.cache[electronId] = prevElectron;
+    else delete require.cache[electronId];
+    fs.rmSync(userData, { recursive: true, force: true });
   }
 });

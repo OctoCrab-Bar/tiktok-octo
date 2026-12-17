@@ -1,0 +1,693 @@
+          <section class="panel-cat" data-cat="custom">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catCustomHead"
+              data-cat-head="custom"
+              aria-expanded="false"
+              aria-controls="catCustom"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="m7 5-4 5 4 5M13 5l4 5-4 5" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Свой код</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catCustom"
+              role="group"
+              aria-labelledby="catCustomHead"
+              hidden
+            >
+              <button
+                type="button"
+                class="panel-row"
+                id="rowCustom"
+                role="switch"
+                aria-checked="false"
+                data-cmd="customCodeToggle"
+              >
+                <span class="panel-row-label">Свой CSS и JavaScript</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-field">
+                <label class="panel-field-label" for="customCss">CSS для страницы</label>
+                <textarea
+                  id="customCss"
+                  class="panel-input panel-replies"
+                  rows="3"
+                  spellcheck="false"
+                  placeholder='[data-e2e="recommend-list-item-container"] { border-radius: 18px; }'
+                  aria-label="CSS для страницы"
+                ></textarea>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="customJs">JavaScript на странице</label>
+                <textarea
+                  id="customJs"
+                  class="panel-input panel-replies"
+                  rows="3"
+                  spellcheck="false"
+                  placeholder="document.documentElement.setAttribute('data-my', '1');"
+                  aria-label="JavaScript на странице"
+                ></textarea>
+              </div>
+              <div class="panel-field-actions panel-field-actions--row">
+                <button type="button" class="panel-mini" data-cmd="customCodeApply">
+                  Применить и сохранить
+                </button>
+              </div>
+              <p class="panel-note">
+                Расширенный режим: CSS применяется к странице, JavaScript выполняется в
+                изолированном мире. Включайте только свой проверенный код; выключается одной
+                кнопкой.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="gif">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catGifHead"
+              data-cat-head="gif"
+              aria-expanded="false"
+              aria-controls="catGif"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="4.4" width="14" height="11.2" rx="2" />
+                  <path d="M3.4 12.6 7 9l3.4 3.4L13 10l3.6 3.4" />
+                  <circle cx="7.6" cy="7.6" r="1.1" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">GIF из ролика</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catGif"
+              role="group"
+              aria-labelledby="catGifHead"
+              hidden
+            >
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="gifDuration">Длительность, с</label>
+                <select id="gifDuration" class="panel-select" aria-label="Длительность, с">
+                  <option value="3">3</option>
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                </select>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="gifFps">Кадров в секунду</label>
+                <select id="gifFps" class="panel-select" aria-label="Кадров в секунду">
+                  <option value="5">5</option>
+                  <option value="10">10</option>
+                  <option value="15">15</option>
+                </select>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="gifWidth">Ширина, px</label>
+                <select id="gifWidth" class="panel-select" aria-label="Ширина, px">
+                  <option value="320">320</option>
+                  <option value="480">480</option>
+                  <option value="640">640</option>
+                </select>
+              </div>
+              <button type="button" class="panel-row" data-cmd="gifExport">
+                <span class="panel-row-label">Экспорт GIF</span>
+              </button>
+              <p class="panel-note">
+                GIF собирается локально: кадры снимаются с текущего ролика начиная с текущей
+                секунды, кодирование идёт в фоне. Внешние сервисы не используются.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="filters">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catFiltersHead"
+              data-cat-head="filters"
+              aria-expanded="false"
+              aria-controls="catFilters"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3.2 4.6h13.6l-5.2 6v5.2l-3.2-1.6v-3.6z" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Фильтры</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catFilters"
+              role="group"
+              aria-labelledby="catFiltersHead"
+              hidden
+            >
+              <button
+                type="button"
+                class="panel-row"
+                id="rowFilters"
+                role="switch"
+                aria-checked="false"
+                data-cmd="filtersToggle"
+              >
+                <span class="panel-row-label">Скрывать по словам, хэштегам и авторам</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowFilterHideLive"
+                role="switch"
+                aria-checked="false"
+              >
+                <span class="panel-row-label">Скрывать прямые эфиры (LIVE)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowFilterHidePhoto"
+                role="switch"
+                aria-checked="false"
+              >
+                <span class="panel-row-label">Скрывать фото-карусели</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="filterMinDuration">Скрывать короче</label>
+                <select id="filterMinDuration" class="panel-select" aria-label="Скрывать короче">
+                  <option value="0">Выкл</option>
+                  <option value="5">5 с</option>
+                  <option value="10">10 с</option>
+                  <option value="15">15 с</option>
+                  <option value="30">30 с</option>
+                  <option value="60">1 мин</option>
+                </select>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="filterMaxDuration">Скрывать длиннее</label>
+                <select id="filterMaxDuration" class="panel-select" aria-label="Скрывать длиннее">
+                  <option value="0">Выкл</option>
+                  <option value="15">15 с</option>
+                  <option value="30">30 с</option>
+                  <option value="60">1 мин</option>
+                  <option value="180">3 мин</option>
+                  <option value="300">5 мин</option>
+                </select>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="filterKeywords">Слова</label>
+                <textarea
+                  id="filterKeywords"
+                  class="panel-input panel-replies"
+                  rows="2"
+                  spellcheck="false"
+                  placeholder="по одному в строке"
+                  aria-label="Ключевые слова"
+                ></textarea>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="filterHashtags">Хэштеги</label>
+                <textarea
+                  id="filterHashtags"
+                  class="panel-input panel-replies"
+                  rows="2"
+                  spellcheck="false"
+                  placeholder="#спойлер"
+                  aria-label="Хэштеги"
+                ></textarea>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="filterAuthors">Авторы</label>
+                <textarea
+                  id="filterAuthors"
+                  class="panel-input panel-replies"
+                  rows="2"
+                  spellcheck="false"
+                  placeholder="@nickname"
+                  aria-label="Авторы"
+                ></textarea>
+              </div>
+              <p class="panel-note">
+                Смотрим только видимый DOM активного ролика: описание, хэштеги и ссылку на автора.
+                Совпадение перелистывает ленту дальше, как при пропуске рекламы.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="ads">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catAdsHead"
+              data-cat-head="ads"
+              aria-expanded="false"
+              aria-controls="catAds"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4.2 6.6 9.4 10l-5.2 3.4z" />
+                  <path d="M10.6 6.6 15.8 10l-5.2 3.4z" />
+                  <path d="M16.8 6.2v7.6" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Реклама</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catAds"
+              role="group"
+              aria-labelledby="catAdsHead"
+              hidden
+            >
+              <button
+                type="button"
+                class="panel-row"
+                id="rowAdSkip"
+                role="switch"
+                aria-checked="false"
+                data-cmd="adsSkip"
+              >
+                <span class="panel-row-label">Пропускать рекламу</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowAdsPip"
+                role="switch"
+                aria-checked="true"
+                data-cmd="adsPip"
+              >
+                <span class="panel-row-label">Пропускать и в PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Пропущено рекламы</span>
+                <span class="panel-value" id="adsCount">0</span>
+              </div>
+              <div class="ad-journal" id="adsJournal"></div>
+              <button type="button" class="panel-row" data-cmd="adsReset">
+                <span class="panel-row-label">Сбросить счётчик</span>
+              </button>
+              <p class="panel-note">Автоматически пролистывает рекламные ролики в ленте.</p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="region">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catRegionHead"
+              data-cat-head="region"
+              aria-expanded="false"
+              aria-controls="catRegion"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="10" cy="10" r="6.5" />
+                  <path d="M3.6 10h12.8" />
+                  <path
+                    d="M10 3.5c1.8 1.8 2.8 4 2.8 6.5s-1 4.7-2.8 6.5c-1.8-1.8-2.8-4-2.8-6.5s1-4.7 2.8-6.5Z"
+                  />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Регион</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catRegion"
+              role="group"
+              aria-labelledby="catRegionHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Страна и прокси</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="regionSelect">Страна</label>
+                <select id="regionSelect" class="panel-select" aria-label="Страна региона"></select>
+              </div>
+              <p class="panel-note">
+                Подстраивает язык запросов, часовой пояс, геолокацию и регион ленты TikTok под
+                выбранную страну. Для смены IP и отвязки от истории аккаунта используйте встроенный
+                обход, прокси или отдельный профиль.
+              </p>
+              <h3 class="panel-subhead">Встроенный обход (РФ)</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassRf"
+                role="switch"
+                aria-checked="false"
+                data-cmd="bypassRfToggle"
+              >
+                <span class="panel-row-label">Обход РФ (VLESS Reality, бесплатно)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassWarp"
+                role="switch"
+                aria-checked="false"
+                data-cmd="bypassWarpToggle"
+              >
+                <span class="panel-row-label">Cloudflare WARP (бесплатно)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="bypass-status-card" id="bypassStatusCard" hidden>
+                <div class="bypass-status-head">
+                  <span class="bypass-status-dot" aria-hidden="true"></span>
+                  <span class="bypass-status-text" id="bypassStatusLine" data-i18n-skip></span>
+                  <span class="bypass-status-meta" id="bypassStatusMeta" data-i18n-skip></span>
+                </div>
+                <div
+                  class="bypass-progress"
+                  id="bypassProgressTrack"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  hidden
+                >
+                  <div class="bypass-progress-fill" id="bypassProgressFill"></div>
+                </div>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="bypassUriInput">
+                  Ключ или подписка (VLESS / Trojan / SS / Hy2)
+                </label>
+                <input
+                  id="bypassUriInput"
+                  class="panel-input"
+                  type="text"
+                  placeholder="vless://... или https://... подписка"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="Ключ или подписка для обхода"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" data-cmd="bypassApplyInput">
+                    Подключить
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassRfRefresh"
+                    data-cmd="bypassRfRefresh"
+                    hidden
+                  >
+                    Другой узел РФ
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassWarpRotate"
+                    data-cmd="bypassWarpRotate"
+                    hidden
+                  >
+                    Сменить узел WARP
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassRefreshSub"
+                    data-cmd="bypassRefreshSub"
+                    hidden
+                  >
+                    Обновить подписку
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassDisable"
+                    data-cmd="bypassDisable"
+                    hidden
+                  >
+                    Выключить
+                  </button>
+                </div>
+              </div>
+              <div class="panel-row panel-row--static" id="bypassNodeRow" hidden>
+                <label class="panel-row-label" for="bypassNodeSelect">Узел обхода</label>
+                <select
+                  id="bypassNodeSelect"
+                  class="panel-select"
+                  aria-label="Узел обхода"
+                ></select>
+              </div>
+              <p class="panel-note" id="bypassStateNote">
+                Меняет внешний IP только для TikTok Octo через sing-box (скачивается по запросу с
+                проверкой SHA-256). Бесплатный обход РФ сам выбирает живой публичный узел
+                VLESS+Reality; HTTPS до TikTok шифруется, но для максимальной приватности и скорости
+                вставьте свой ключ или подписку.
+              </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassRemoveEngine"
+                data-cmd="bypassRemoveEngine"
+                hidden
+              >
+                <span class="panel-row-label">Удалить движок обхода</span>
+                <span class="panel-value" id="bypassEngineVersion" data-i18n-skip></span>
+              </button>
+              <h3 class="panel-subhead">Свой прокси и локальный DPI</h3>
+              <div class="panel-field">
+                <label class="panel-field-label" for="regionProxy">Прокси для смены IP</label>
+                <input
+                  id="regionProxy"
+                  class="panel-input"
+                  type="text"
+                  placeholder="socks5://127.0.0.1:1080"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="Адрес прокси"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" data-cmd="regionProxyApply">
+                    Применить
+                  </button>
+                  <button type="button" class="panel-mini" data-cmd="regionProxyClear">
+                    Сбросить
+                  </button>
+                </div>
+              </div>
+              <p class="panel-note" id="regionProxyState">Прокси не задан — сайт видит ваш IP.</p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowDpiBypass"
+                role="switch"
+                aria-checked="false"
+                data-cmd="dpiToggle"
+              >
+                <span class="panel-row-label">Обход DPI (экспериментально)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">
+                Фрагментирует TLS-рукопожатие локально: без прокси и VPN, трафик не идёт через
+                третьи руки. Помогает при блокировке по имени сайта; если TikTok недоступен по IP,
+                не сработает.
+              </p>
+              <h3 class="panel-subhead">Диагностика и сброс</h3>
+              <button type="button" class="panel-row" data-cmd="regionCheckIp">
+                <span class="panel-row-label">Внешний IP</span>
+                <span class="panel-value" id="regionIpValue">Проверить</span>
+              </button>
+              <p class="panel-result" id="regionIpResult" data-i18n-skip hidden></p>
+              <button type="button" class="panel-row" data-cmd="regionTestProxy">
+                <span class="panel-row-label">Проверка связи с TikTok</span>
+                <span class="panel-value" id="regionPingValue">Проверить</span>
+              </button>
+              <p class="panel-result" id="regionPingResult" data-i18n-skip hidden></p>
+              <button type="button" class="panel-row" data-cmd="welcomeOpen">
+                <span class="panel-row-label">Мастер настройки</span>
+                <span class="panel-value">Прокси и язык</span>
+              </button>
+              <button type="button" class="panel-row panel-row--danger" data-cmd="regionResetData">
+                <span class="panel-row-label">Сбросить данные сайта</span>
+              </button>
+              <p class="panel-note">
+                Проверка идёт через текущий прокси. Сброс удалит cookies, кэш и вход в TikTok, чтобы
+                сайт заново определил регион по IP.
+              </p>
+              <p class="panel-note">
+                Страна меняет язык, часовой пояс и геолокацию страницы. IP меняется только через
+                прокси или системный VPN.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="language">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catLanguageHead"
+              data-cat-head="language"
+              aria-expanded="false"
+              aria-controls="catLanguage"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3.4 5.2h7.2M7 3.5v1.7M5.1 5.2c.5 2.7 2.2 4.9 4.6 6.3" />
+                  <path d="M9.7 5.2c-.5 2.7-2.2 4.9-4.6 6.3" />
+                  <path d="m10.8 16.5 2.8-7 2.8 7" />
+                  <path d="M11.8 14.2h3.6" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Язык</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catLanguage"
+              role="group"
+              aria-labelledby="catLanguageHead"
+              hidden
+            >
+              <div class="panel-field">
+                <label class="panel-field-label" for="appLanguageSelect">Язык интерфейса</label>
+                <select
+                  id="appLanguageSelect"
+                  class="panel-select panel-select--wide"
+                  aria-label="Язык интерфейса"
+                ></select>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="siteLanguageSelect">Язык TikTok</label>
+                <select
+                  id="siteLanguageSelect"
+                  class="panel-select panel-select--wide"
+                  aria-label="Язык TikTok"
+                ></select>
+              </div>
+              <p class="panel-note">
+                Язык интерфейса меняет меню, панель и диалоги. Язык TikTok задаёт язык сайта и
+                применяется после перезагрузки.
+              </p>
+              <p class="panel-note">
+                Если язык сайта не сменился, выберите его в настройках самого TikTok: аккаунт может
+                хранить свой выбор.
+              </p>
+            </div>
+          </section>

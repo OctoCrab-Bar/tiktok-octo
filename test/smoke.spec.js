@@ -193,13 +193,12 @@ test('окно, команды, поиск и панель функций', asyn
     await expect(page.locator('#panelSearch')).toHaveValue('');
     await expect(page.locator('#catCosmetics')).toBeVisible();
 
-    // Быстрое меню стикеров открывается из полосы заголовка и закрывает настройки.
-    await page.click('#btnStickers');
+    // Быстрое меню стикеров открывается командой stickerPanel и закрывает настройки.
+    await page.evaluate(() => window.octo.cmd('stickerPanel'));
     await expect(page.locator('#stickerPopover')).toBeVisible();
     await expect(page.locator('#panel')).toBeHidden();
     await expect(page.locator('#stickerPopoverEmpty')).toBeVisible();
-    await expect(page.locator('#btnStickers')).toHaveAttribute('aria-pressed', 'true');
-    await page.click('#btnStickers');
+    await page.click('#btnStickerPopoverClose');
     await expect(page.locator('#popover')).toBeHidden();
 
     // Такое же меню для активных плагинов: без плагинов — пустое состояние.

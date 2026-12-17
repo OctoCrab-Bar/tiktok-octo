@@ -168,6 +168,7 @@ body.manager {
 .manager-bar {
   position: relative;
   height: 10px;
+  contain: strict;
   overflow: hidden;
   background: transparent;
 }
@@ -185,6 +186,7 @@ body.manager {
   width: 100%;
   height: 100%;
   display: block;
+  transform: translateZ(0);
   pointer-events: none;
 }
 

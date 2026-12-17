@@ -1,0 +1,78 @@
+/* --- Карточки, превью и рамка плеера (без влияния на fullscreen и PiP) -- */
+[data-e2e='user-post-item'],
+[data-e2e='explore-item'],
+[data-e2e='search_top-item'],
+[data-e2e='favorites-item'],
+[data-octo-s-vcard] {
+  border-radius: 14px !important;
+}
+
+[data-octo-s-vwrap]:not(:fullscreen),
+[data-e2e='feed-video'] [class*='DivVideoWrapper']:not(:fullscreen),
+[class*='DivBasicPlayerWrapper']:not(:fullscreen) {
+  border-radius: 16px !important;
+  background-color: var(--octo-md-surface-dim) !important;
+  isolation: isolate !important;
+  box-shadow:
+    0 4px 12px rgba(8, 6, 16, 0.36),
+    0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 50%, transparent) !important;
+}
+
+html[data-octo-low-spec='1'] [data-octo-s-vwrap]:not(:fullscreen),
+html[data-octo-low-spec='1'] [data-e2e='feed-video'] [class*='DivVideoWrapper']:not(:fullscreen),
+html[data-octo-low-spec='1'] [class*='DivBasicPlayerWrapper']:not(:fullscreen) {
+  box-shadow: 0 0 0 1px rgba(128, 128, 128, 0.22) !important;
+}
+
+[data-octo-md3-surface='video-stage']:not(:fullscreen),
+[data-e2e='browse-video']:not(:fullscreen),
+[class*='DivBrowserModeContainer'] [class*='DivVideoContainer']:not(:fullscreen),
+[data-e2e='browse-video'] [class*='DivVideoWrapper']:not(:fullscreen),
+[class*='DivBrowserModeContainer'] [class*='DivVideoWrapper']:not(:fullscreen),
+[class*='xgplayer']:not(:fullscreen) {
+  background-color: var(--octo-md-surface-dim) !important;
+  isolation: isolate !important;
+}
+
+:fullscreen,
+:fullscreen [data-octo-s-vwrap],
+:fullscreen [data-e2e='feed-video'] [class*='DivVideoWrapper'],
+:fullscreen [data-e2e='browse-video'],
+:fullscreen [class*='DivBrowserModeContainer'] [class*='DivVideoContainer'],
+:fullscreen [data-e2e='browse-video'] [class*='DivVideoWrapper'],
+:fullscreen [class*='DivBrowserModeContainer'] [class*='DivVideoWrapper'],
+:fullscreen [class*='DivBasicPlayerWrapper'],
+:fullscreen [class*='xgplayer'],
+:fullscreen [data-octo-md3-surface='video-stage'],
+:fullscreen video,
+:-webkit-full-screen,
+:-webkit-full-screen [data-octo-s-vwrap],
+:-webkit-full-screen [data-e2e='feed-video'] [class*='DivVideoWrapper'],
+:-webkit-full-screen [data-e2e='browse-video'],
+:-webkit-full-screen [class*='DivBrowserModeContainer'] [class*='DivVideoContainer'],
+:-webkit-full-screen [data-e2e='browse-video'] [class*='DivVideoWrapper'],
+:-webkit-full-screen [class*='DivBrowserModeContainer'] [class*='DivVideoWrapper'],
+:-webkit-full-screen [class*='DivBasicPlayerWrapper'],
+:-webkit-full-screen [class*='xgplayer'],
+:-webkit-full-screen [data-octo-md3-surface='video-stage'],
+:-webkit-full-screen video {
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  isolation: auto !important;
+}
+
+[data-octo-s-icard] {
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 40%, transparent) !important;
+}
+
+[data-octo-s-icard] [data-octo-s-icard] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}

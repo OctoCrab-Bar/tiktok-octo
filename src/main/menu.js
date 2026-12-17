@@ -29,6 +29,21 @@ function attachContextMenu(wc, options = {}) {
     const selection = (params.selectionText || '').trim();
     if (editableOnly && !params.isEditable && !selection) return;
 
+    if (!editableOnly && ctx.pipActive) {
+      template.push(
+        {
+          label: ctx.pipBarHidden ? 'Показать полосу PiP' : 'Скрыть полосу PiP',
+          click: () => handleCommand('pipBarToggle'),
+        },
+        {
+          label: ctx.pipOnTop !== false ? 'Открепить окно PiP' : 'Закрепить PiP поверх окон',
+          click: () => handleCommand('pipOnTop'),
+        },
+        { label: 'Выйти из PiP', click: () => handleCommand('pipClose') },
+        { type: 'separator' },
+      );
+    }
+
     if (params.misspelledWord) {
       for (const suggestion of (params.dictionarySuggestions || []).slice(0, 4)) {
         template.push({ label: suggestion, click: () => wc.replaceMisspelling(suggestion) });
@@ -270,6 +285,8 @@ function buildAppMenu() {
         { label: 'Предыдущее видео', click: () => handleCommand('feedPrev') },
         { label: 'Автолистание в PiP', click: () => handleCommand('pipAuto') },
         { label: 'Адаптивный PiP', click: () => handleCommand('pipAdaptive') },
+        { label: 'Поверх окон в PiP', click: () => handleCommand('pipOnTop') },
+        { label: 'Скрывать полосу в PiP', click: () => handleCommand('pipBarToggle') },
         { label: 'Без звука', click: () => handleCommand('mute') },
       ],
     },

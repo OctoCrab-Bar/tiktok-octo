@@ -271,6 +271,7 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
     }
     if (root.nodeType !== 1 || root.closest(excluded)) return;
     learnDomEmojis(root);
+    if (!root.textContent || !root.textContent.includes('[')) return;
     const textNodes = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
@@ -286,6 +287,7 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
 
   let scrolling = false;
   let scrollTimer = null;
+  const isSwiping = () => scrolling || Date.now() < (Number(window.__octoSwipeUntil) || 0);
   const onScroll = () => {
     scrolling = true;
     if (scrollTimer) clearTimeout(scrollTimer);
@@ -293,13 +295,17 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
       scrolling = false;
       scrollTimer = null;
       if (pending.size && timer === null) timer = setTimeout(flush, 60);
-    }, 180);
+    }, 380);
   };
   window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+  window.addEventListener('wheel', onScroll, { passive: true, capture: true });
 
   function flush() {
     timer = null;
-    if (scrolling) return;
+    if (isSwiping()) {
+      if (Date.now() < (Number(window.__octoSwipeUntil) || 0) && !scrollTimer) onScroll();
+      return;
+    }
     getCatalog(false);
     const rawRoots = [...pending];
     pending.clear();
@@ -318,7 +324,32 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
     }
   }
 
+  const SKIP_TAGS = new Set([
+    'VIDEO',
+    'AUDIO',
+    'SOURCE',
+    'IMG',
+    'SVG',
+    'PATH',
+    'G',
+    'CANVAS',
+    'SCRIPT',
+    'STYLE',
+    'LINK',
+    'META',
+    'IFRAME',
+  ]);
+
   const observer = new MutationObserver((mutations) => {
+    if (isSwiping()) {
+      for (let i = 0; i < mutations.length && pending.size < 24; i += 1) {
+        const t = mutations[i].target;
+        const el = t && t.nodeType === 3 ? t.parentElement : t;
+        if (el && el.nodeType === 1 && !SKIP_TAGS.has(el.tagName)) pending.add(el);
+      }
+      if (!scrollTimer) onScroll();
+      return;
+    }
     for (const mutation of mutations) {
       if (mutation.type === 'characterData') {
         const parent = mutation.target.parentElement;
@@ -337,18 +368,18 @@ function installEmoji(emoji, replace, parseCatalog, isTrustedUrl) {
           if (node.nodeType === 3) {
             if (node.data.includes('[')) pending.add(node);
           } else if (node.nodeType === 1) {
+            if (SKIP_TAGS.has(node.tagName)) continue;
             if (node.matches && node.matches(excluded)) continue;
-            if (
-              node.childElementCount > 20 ||
-              (node.textContent && node.textContent.includes('['))
-            ) {
+            if (node.childElementCount > 6) {
+              pending.add(node);
+            } else if (node.textContent && node.textContent.includes('[')) {
               pending.add(node);
             }
           }
         }
       }
     }
-    if (pending.size && timer === null && !scrolling) timer = setTimeout(flush, 100);
+    if (pending.size && timer === null && !scrolling) timer = setTimeout(flush, 320);
   });
   // Наблюдаем документ, чтобы пережить замену body и SPA-переходы.
   observer.observe(document, { childList: true, characterData: true, subtree: true });

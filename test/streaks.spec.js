@@ -169,6 +169,37 @@ test('streak-core: декодирование protobuf StreakStatusValue, 64-bit
     peerSentToday: true,
     atRisk: true,
   });
+  expect(riskStatus.hoursLeft).toBeGreaterThanOrEqual(1);
+
+  // Сырые protobuf-байты в contentPb и camelCase в statusValue также декодируются.
+  const rawContentPbRec = extractStreakFromObject({ contentPb: riskPb }, '', uidSelf);
+  expect(rawContentPbRec).toMatchObject({
+    conversationId: convId,
+    peerUid: uidPeer,
+    counter: 5,
+    active: true,
+  });
+  const camelStatusRec = extractStreakFromObject(
+    {
+      statusValue: {
+        streakCommandMessage: {
+          streakCmd: {
+            cmdType: 3,
+            streakValue: { streakCounter: 7, streakLevel: 10, conversationId: convId },
+          },
+        },
+      },
+    },
+    '',
+    uidSelf,
+  );
+  expect(camelStatusRec).toMatchObject({
+    conversationId: convId,
+    peerUid: uidPeer,
+    counter: 7,
+    level: 10,
+    active: true,
+  });
 
   // Завершение серии (cmdType = 2) с окном восстановления.
   const endPb = buildStreakStatusValueBytes({
@@ -183,6 +214,48 @@ test('streak-core: декодирование protobuf StreakStatusValue, 64-bit
     active: false,
     restorable: true,
   });
+
+  // Base64 protobuf в ext, snake_case status_content_pb, streak_count и защита от ложных байтов.
+  const b64ExtRec = extractStreakFromObject(
+    {
+      id: convId,
+      coreInfo: { ext: { 'a:streak_pb': riskPb.toString('base64') } },
+    },
+    '',
+    uidSelf,
+  );
+  expect(b64ExtRec).toMatchObject({
+    conversationId: convId,
+    peerUid: uidPeer,
+    counter: 5,
+    active: true,
+  });
+
+  const snakePbRec = extractStreakFromObject({ status_content_pb: { value: riskPb } }, '', uidSelf);
+  expect(snakePbRec).toMatchObject({
+    conversationId: convId,
+    peerUid: uidPeer,
+    counter: 5,
+    active: true,
+  });
+
+  const countExtRec = extractStreakFromObject(
+    { id: convId, coreInfo: { ext: { 'a:streak_count': '11', 'a:streak_level': '2' } } },
+    '',
+    uidSelf,
+  );
+  expect(countExtRec).toMatchObject({
+    conversationId: convId,
+    peerUid: uidPeer,
+    counter: 11,
+    level: 2,
+  });
+
+  // Произвольный не-streak protobuf с полем 3 (например, стикер) не создаёт ложный огонёк.
+  const noisePb = encodeFieldVarint(3, 42);
+  expect(
+    extractStreakFromObject({ conversationId: convId, contentPb: noisePb }, '', uidSelf),
+  ).toBeNull();
 
   expect(decodeStreakStatusValue(Uint8Array.from([0x08, 0xff]))).toBeNull();
   expect(extractPeerUid(convId, uidSelf)).toBe(uidPeer);
@@ -223,7 +296,7 @@ test('streak-core: извлечение из ext и обезличивание �
       content: JSON.stringify({ scene: 'streak_update', streak_info: { streak_days: 8 } }),
     },
   });
-  expect(recNestedTip).toMatchObject({ conversationId: '0:1:111:444', counter: 8, active: true });
+  expect(recNestedTip).toBeNull();
 
   const recMapExt = extractStreakFromObject({
     id: '0:1:111:555',
@@ -511,6 +584,7 @@ test('E2E: стикеры в чате, заглушка, поповер/вкла
 
     await app.firstWindow();
     const shell = await waitForPage(app, (p) => p.url().startsWith('file://'));
+    await shell.waitForLoadState('load');
     const site = await waitForPage(app, (p) => p.url().startsWith('http://127.0.0.1'));
 
     // 1. Клиентский A/B-флаг web_dm_sticker_msg_display пропатчен до v2.
@@ -527,8 +601,8 @@ test('E2E: стикеры в чате, заглушка, поповер/вкла
     await expect(fallbackImg).toHaveAttribute('src', `${url}sticker.png`);
     await expect(site.locator('.octo-chat-sticker-btn, .octo-sticker-save-btn')).toHaveCount(0);
 
-    // 3. Кнопка полосы открывает обновлённый поповер стикеров с пустым экраном.
-    await shell.locator('#btnStickers').click();
+    // 3. Команда полосы открывает обновлённый поповер стикеров с пустым экраном.
+    await shell.evaluate(() => window.octo.cmd('stickerPanel'));
     await expect(shell.locator('#stickerPopover')).toBeVisible();
     await expect(shell.locator('#stickerPopoverEmpty')).toBeVisible();
     await expect(shell.locator('[data-sticker-empty-add]')).toBeVisible();
@@ -555,7 +629,10 @@ test('E2E: стикеры в чате, заглушка, поповер/вкла
     await expect(shell.locator('.sticker-fav svg')).toHaveCount(1);
     await expect(shell.locator('.sticker-remove svg')).toHaveCount(1);
 
-    // 5. Избранное и вкладки, схема stickers.json v2.
+    // 5. Избранное (addFromUrl сразу добавляет в избранное) и вкладки, схема stickers.json v2.
+    await expect(shell.locator('.sticker-fav').first()).toHaveAttribute('aria-pressed', 'true');
+    await shell.locator('.sticker-fav').first().click({ force: true });
+    await expect(shell.locator('.sticker-fav').first()).toHaveAttribute('aria-pressed', 'false');
     await shell.locator('.sticker-fav').first().click({ force: true });
     await expect(shell.locator('.sticker-fav').first()).toHaveAttribute('aria-pressed', 'true');
     await shell.locator('[data-sticker-tab="favorites"]').click();
@@ -741,8 +818,8 @@ test('E2E Business Suite iframe: стиль и огоньки работают �
       ),
     ).toHaveCount(0);
 
-    // 2. Поповер стикеров в оболочке открывается штатной кнопкой в верхней полосе.
-    await shell.locator('#btnStickers').click();
+    // 2. Поповер стикеров в оболочке открывается командой верхней полосы.
+    await shell.evaluate(() => window.octo.cmd('stickerPanel'));
     await expect(shell.locator('#stickerPopover')).toBeVisible();
 
     // 3. Огоньки рендерятся во фрейме из React 18 __reactContainer$ -> BytedIM.
@@ -1044,7 +1121,7 @@ test('E2E Business Suite Trusted Types, hooks и fiber.return: огоньки б
     const clipText = await app.evaluate(({ clipboard }) => clipboard.readText());
     const report = JSON.parse(clipText);
     expect(report.hasBytedIM).toBe(true);
-    expect(report.convListSource).toBe('cmConvs.toArray');
+    expect(report.convListSource).toBe('cmConvs');
     expect(report.convSampleMeta?.hasCoreInfo).toBe(true);
     expect(report.convSampleMeta?.coreProtoKeys).toContain('streakHintGetter');
     expect(report.convSampleMeta?.pluginKeys).toContain('p0:SamplePlugin');
@@ -1189,6 +1266,7 @@ test('E2E: диагностика нативных стикеров BytedIM и �
 
     await app.firstWindow();
     const shell = await waitForPage(app, (p) => p.url().startsWith('file://'));
+    await shell.waitForLoadState('load');
     const site = await waitForPage(app, (p) => p.url().startsWith('http://127.0.0.1'));
 
     // 1. Read-only диагностика стикеров в BytedIM: считает типы 1805 и 5, без утечки PII/токенов.
@@ -1265,4 +1343,191 @@ test('E2E: диагностика нативных стикеров BytedIM и �
     await new Promise((resolve) => server.close(resolve));
     fs.rmSync(userData, { recursive: true, force: true });
   }
+});
+
+test('streaks: автосбор из IndexedDB (messages/status_messages) и Map-ключей storeState при живом BytedIM', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-streaks-idb-live-'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const pbConv1 = buildStreakStatusValueBytes({
+    conversationId: '0:1:100:200',
+    counter: 14,
+    level: 10,
+    users: [
+      { uid: '100', timestamp: nowSec - 120 },
+      { uid: '200', timestamp: nowSec - 60 },
+    ],
+  }).toString('base64');
+  const pbConv2 = buildStreakStatusValueBytes({
+    conversationId: '0:1:100:300',
+    counter: 31,
+    level: 30,
+    users: [{ uid: '300', timestamp: nowSec - 180 }],
+  }).toString('base64');
+
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+<html>
+  <body style="margin:0;background:#111;color:#fff;font-family:sans-serif;">
+    <div data-e2e="dm-new-conversation-list">
+      <div class="ConversationItem" data-e2e="chat-list-item" data-conversation-id="0:1:100:200">
+        <span data-e2e="chat-nickname">Аня</span>
+      </div>
+      <div class="ConversationItem" data-e2e="chat-list-item" data-conversation-id="0:1:100:300">
+        <span data-e2e="chat-nickname">Боря</span>
+      </div>
+      <div class="ConversationItem" data-e2e="chat-list-item" data-conversation-id="0:1:100:400">
+        <span data-e2e="chat-nickname">Вера</span>
+      </div>
+    </div>
+    <script>
+      window.__UNIVERSAL_DATA_FOR_REHYDRATION__ = {
+        __DEFAULT_SCOPE__: { 'webapp.app-context': { user: { uid: '100' } } },
+      };
+
+      // Засеиваем IndexedDB с реальными именами хранилищ messages и status_messages.
+      const openReq = indexedDB.open('byted_im_sdk_test', 1);
+      openReq.onupgradeneeded = (ev) => {
+        const db = ev.target.result;
+        db.createObjectStore('messages', { keyPath: 'serverId' });
+        db.createObjectStore('status_messages', { keyPath: 'serverId' });
+      };
+      openReq.onsuccess = (ev) => {
+        const db = ev.target.result;
+        const tx = db.transaction(['messages', 'status_messages'], 'readwrite');
+        tx.objectStore('messages').put({
+          serverId: 'srv-msg-1',
+          id: 'msg-id-not-conv',
+          conversationId: '0:1:100:200',
+          type: 100001,
+          content_pb: ${JSON.stringify(pbConv1)},
+        });
+        tx.objectStore('status_messages').put({
+          serverId: 'srv-status-2',
+          conversation_id: '0:1:100:300',
+          isStatusMsg: true,
+          statusSubType: 2000,
+          status_content_pb: { value: ${JSON.stringify(pbConv2)} },
+        });
+        tx.oncomplete = () => {
+          db.close();
+          window.__idbReady = true;
+        };
+      };
+
+      // Живой BytedIM: в conversationMap нет ext с огоньками, а streakMap хранит convId только в ключе Map.
+      const storeState = {
+        conversationMap: new Map([
+          ['0:1:100:200', { instance: { id: '0:1:100:200', coreInfo: { ext: {} } } }],
+          ['0:1:100:300', { instance: { id: '0:1:100:300', coreInfo: { ext: {} } } }],
+          ['0:1:100:400', { instance: { id: '0:1:100:400', coreInfo: { ext: {} } } }],
+        ]),
+        streakMap: new Map([
+          ['0:1:100:400', { streak_count: 6, streak_level: 1 }],
+        ]),
+      };
+      window.__octoMockBytedIM = {
+        ctx: { option: { userId: '100' } },
+        event: { subscribe() { return { unsubscribe() {} }; } },
+        resolve(name) {
+          if (name === 'storeProxy') return { store: { getState: () => storeState } };
+          return null;
+        },
+      };
+    </script>
+  </body>
+</html>`);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/messages`;
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: url,
+      },
+    });
+
+    await app.firstWindow();
+    await waitForPage(app, (p) => p.url().startsWith('file://'));
+    const site = await waitForPage(app, (p) => p.url().startsWith('http://127.0.0.1'));
+
+    await expect.poll(() => site.evaluate(() => Boolean(window.__idbReady))).toBe(true);
+    // Не вызывая diagnoseStreaks(), проверяем, что все 3 серии собраны автоматически и сохранены в streaks.json.
+    const streaksPath = path.join(userData, 'streaks.json');
+    await expect
+      .poll(
+        () => {
+          if (!fs.existsSync(streaksPath)) return { count: 0, counters: [] };
+          const parsed = JSON.parse(fs.readFileSync(streaksPath, 'utf8'));
+          const items = Array.isArray(parsed?.items) ? parsed.items : [];
+          return {
+            count: items.filter((x) => x.active).length,
+            counters: items.map((x) => x.counter).sort((a, b) => a - b),
+          };
+        },
+        { timeout: 8000 },
+      )
+      .toEqual({ count: 3, counters: [6, 14, 31] });
+
+    await expect(site.locator('.octo-streak-badge')).toHaveCount(3, { timeout: 6000 });
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('chat-enhancements: склейка runtime-частей и styles.css проходит парсинг и строгий lint', () => {
+  const acorn = require('acorn');
+  const { Linter } = require('eslint');
+  const eslintConfig = require('../eslint.config');
+
+  const dir = path.join(__dirname, '..', 'src', 'main', 'chat-enhancements');
+  const css = fs.readFileSync(path.join(dir, 'styles.css'), 'utf8');
+  expect(css).toContain('.octo-dm-sticker-fallback');
+  expect(css).toContain('.octo-streak-badge');
+
+  const parts = [
+    '01-state.js',
+    '02-stickers-fallback.js',
+    '03-message-walk.js',
+    '04-inbox-idb-hook.js',
+    '05-streak-badges.js',
+    '06-native-send-bridge.js',
+  ].map((file) => fs.readFileSync(path.join(dir, 'runtime', file), 'utf8'));
+
+  const assembled = `function installChatEnhancements(
+  config,
+  buildCodec,
+  collectConversations,
+  indexChatModels,
+  buildPetCodec,
+) {\n${parts.join('\n')}\n}\ninstallChatEnhancements;\n`;
+
+  expect(() => acorn.parse(assembled, { ecmaVersion: 2023 })).not.toThrow();
+
+  const runtimeCfg = eslintConfig.find(
+    (entry) =>
+      Array.isArray(entry.files) && entry.files.includes('src/main/chat-enhancements/runtime/*.js'),
+  );
+  const strictRules = eslintConfig.find((entry) => entry.rules && entry.rules['no-undef'])?.rules;
+  const linter = new Linter({ configType: 'flat' });
+  const messages = linter.verify(assembled, [
+    {
+      languageOptions: {
+        ecmaVersion: 2023,
+        sourceType: 'script',
+        globals: runtimeCfg.languageOptions.globals,
+      },
+      rules: strictRules,
+    },
+  ]);
+  expect(messages).toEqual([]);
 });

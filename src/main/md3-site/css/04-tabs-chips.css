@@ -1,0 +1,177 @@
+/* --- Все вкладки и чипы фильтрации (Профиль, Обзор, Поиск, Видео, Live, Studio) --- */
+[data-octo-s-tlst] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-bottom-color: color-mix(
+    in srgb,
+    var(--octo-md-outline-variant) 55%,
+    transparent
+  ) !important;
+}
+
+[data-octo-md3-surface='tab-bar'] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-tbar]
+  > :where(div, section):not([class*='BottomLine']):not([class*='Indicator']):not(
+    [class*='TabLine']
+  ):not([data-octo-md3-surface='drawer-segmented']):not([data-octo-s-tlst] *) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-md3-surface='profile-head'] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-md3-tab-wrap='1'] {
+  display: flex !important;
+  height: auto !important;
+  min-height: 0 !important;
+  flex-wrap: wrap !important;
+  column-gap: 12px !important;
+  row-gap: 10px !important;
+  align-items: center !important;
+}
+
+[data-octo-md3-tab-extra='1'] {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  margin-top: 4px !important;
+  margin-bottom: 4px !important;
+  margin-inline: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+[role='tab'],
+[data-octo-s-tab],
+[data-e2e='videos-tab'],
+[data-e2e='liked-tab'],
+[data-e2e='favorites-tab'],
+[data-e2e='repost-tab'] {
+  border-radius: 6px 6px 0 0 !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.2s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-tlst] > :first-child {
+  border-top-left-radius: 12px !important;
+  border-bottom-left-radius: 0 !important;
+}
+
+[data-octo-s-tlst] > :last-child {
+  border-top-right-radius: 12px !important;
+  border-bottom-right-radius: 0 !important;
+}
+
+[role='tab']:hover,
+[data-octo-s-tab]:hover {
+  background-color: var(--octo-md-state-hover) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[role='tab']:is(
+  [aria-selected='true'],
+  [class*='-Active'],
+  [class*='--active'],
+  [class*='IsActive']
+),
+[data-octo-s-tab]:is(
+  [aria-selected='true'],
+  [class*='-Active'],
+  [class*='--active'],
+  [class*='IsActive']
+),
+[data-e2e='videos-tab'][aria-selected='true'],
+[data-e2e='liked-tab'][aria-selected='true'],
+[data-e2e='favorites-tab'][aria-selected='true'],
+[data-e2e='repost-tab'][aria-selected='true'] {
+  color: var(--octo-md-secondary) !important;
+  border-radius: 12px 12px 0 0 !important;
+  border-bottom-color: var(--octo-md-primary) !important;
+}
+
+[data-octo-s-tind] {
+  background-color: var(--octo-md-primary) !important;
+  border-radius: 9999px !important;
+}
+
+[data-octo-md3-surface='chip-bar'],
+[data-octo-s-cat] {
+  scrollbar-width: none !important;
+}
+
+:is([data-octo-md3-surface='chip-bar'], [data-octo-s-cat])::-webkit-scrollbar {
+  display: none !important;
+  height: 0 !important;
+}
+
+[data-octo-s-cat] button,
+[data-octo-s-cat] a,
+[data-octo-s-chip],
+[data-e2e*='category'],
+[data-octo-md3-surface='chip'] {
+  border-radius: 24px !important;
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  border: 0 !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-cat] button:hover,
+[data-octo-s-cat] a:hover,
+[data-octo-s-chip]:hover,
+[data-e2e*='category']:hover,
+[data-octo-md3-surface='chip']:hover {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface) !important;
+  border-radius: 24px !important;
+}
+
+[data-octo-s-cat]
+  :is(button, a):is(
+    [aria-selected='true'],
+    [aria-pressed='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='Selected']
+  ),
+[data-octo-s-chip]:is(
+  [aria-selected='true'],
+  [aria-pressed='true'],
+  [class*='-Active'],
+  [class*='--active'],
+  [class*='IsActive'],
+  [class*='Selected']
+),
+[data-e2e*='category']:is(
+  [aria-selected='true'],
+  [aria-pressed='true'],
+  [class*='-Active'],
+  [class*='--active'],
+  [class*='IsActive'],
+  [class*='Selected']
+),
+[data-octo-md3-surface='chip-active'],
+[data-octo-md3-surface='chip-active']:hover {
+  border-radius: 24px !important;
+  background-color: var(--octo-md-secondary-container) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+}

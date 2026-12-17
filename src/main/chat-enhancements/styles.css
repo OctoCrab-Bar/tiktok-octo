@@ -1,0 +1,110 @@
+.octo-dm-sticker-fallback {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  min-height: 48px;
+  max-width: 148px;
+  max-height: 148px;
+  border-radius: 8px;
+  overflow: visible;
+}
+.octo-dm-sticker-fallback img {
+  display: block;
+  max-width: 140px;
+  max-height: 140px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+.octo-streak-badge {
+  --octo-streak-1: var(--social-streak-02-1, #f7e2d4);
+  --octo-streak-2: var(--social-streak-02-2, #ff8c38);
+  --octo-streak-3: var(--social-streak-02-3, #ff5e3b);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  flex-shrink: 0;
+  color: var(--octo-streak-3);
+}
+.octo-streak-badge[data-level='1'] {
+  --octo-streak-1: var(--social-streak-01-1, #f7f0d4);
+  --octo-streak-2: var(--social-streak-01-2, #ffd338);
+  --octo-streak-3: var(--social-streak-01-3, #ba9407);
+}
+.octo-streak-badge[data-level='2'] {
+  --octo-streak-1: var(--social-streak-02-1, #f7e2d4);
+  --octo-streak-2: var(--social-streak-02-2, #ff8c38);
+  --octo-streak-3: var(--social-streak-02-3, #ff5e3b);
+}
+.octo-streak-badge[data-level='3'] {
+  --octo-streak-1: var(--social-streak-03-1, #ffd1d9);
+  --octo-streak-2: var(--social-streak-03-2, #ff6288);
+  --octo-streak-3: var(--social-streak-03-3, #d50f32);
+}
+.octo-streak-badge[data-level='4'] {
+  --octo-streak-1: var(--social-streak-04-1, #fdcbec);
+  --octo-streak-2: var(--social-streak-04-2, #f262c1);
+  --octo-streak-3: var(--social-streak-04-3, #d9218f);
+}
+.octo-streak-badge[data-level='5'] {
+  --octo-streak-1: var(--social-streak-05-1, #eacaf2);
+  --octo-streak-2: var(--social-streak-05-2, #e558f1);
+  --octo-streak-3: var(--social-streak-05-3, #af10fa);
+}
+html:is([data-octo-md3='dark'], [data-theme='dark'], [data-tux-color-scheme='dark'])
+  .octo-streak-badge,
+body:is([data-theme='dark'], [data-tux-color-scheme='dark']) .octo-streak-badge,
+[data-tux-color-scheme='dark'] .octo-streak-badge,
+[data-theme='dark'] .octo-streak-badge {
+  color: var(--octo-streak-2);
+}
+.octo-streak-fire {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.octo-streak-fire-svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+  overflow: visible;
+}
+.octo-streak-flame-outer {
+  fill: var(--octo-streak-3);
+}
+.octo-streak-flame-mid {
+  fill: var(--octo-streak-2);
+}
+.octo-streak-flame-core {
+  fill: var(--octo-streak-1);
+}
+.octo-streak-count {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.octo-streak-badge--risk {
+  text-decoration: underline dotted currentColor;
+  text-underline-offset: 2px;
+}
+.octo-streak-badge--restorable {
+  filter: grayscale(1);
+}

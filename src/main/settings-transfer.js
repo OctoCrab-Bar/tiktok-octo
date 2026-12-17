@@ -339,7 +339,12 @@ function liveDefaults() {
     chatDock: ctx.chatDock,
     chatCustomUi: ctx.chatCustomUi !== false,
     feedTabs: ctx.feedTabs !== false,
-    pip: { auto: ctx.pipAuto, adaptive: ctx.pipAdaptive },
+    pip: {
+      auto: ctx.pipAuto,
+      adaptive: ctx.pipAdaptive,
+      onTop: ctx.pipOnTop !== false,
+      hideBar: Boolean(ctx.pipBarHidden),
+    },
     sleep: { mode: 'off', endsAt: 0, videos: 3, minutes: 0, videosLeft: 0, fade: false },
     downloadNaming: ctx.downloadNaming,
     filters: {
@@ -738,6 +743,15 @@ function createBackup(reason = 'manual', { silent = false } = {}) {
       }
       safePlugins[pluginId] = copy;
     }
+    const safeState = { ...state };
+    if (safeState.region) safeState.region = stripRegionCredentials(safeState.region);
+    if (safeState.bypass && typeof safeState.bypass === 'object') {
+      const safeBypass = { ...safeState.bypass };
+      delete safeBypass.secrets;
+      delete safeBypass.secretsEncrypted;
+      delete safeBypass.subscriptionUrl;
+      safeState.bypass = safeBypass;
+    }
     const payload = {
       app: 'TikTok Octo',
       kind: BACKUP_KIND,
@@ -746,8 +760,8 @@ function createBackup(reason = 'manual', { silent = false } = {}) {
       createdAt: createdAt.toISOString(),
       reason,
       // Копию могут переслать или приложить к отчёту об ошибке: пароль
-      // прокси и секреты плагинов в неё не пишем, адрес остаётся.
-      state: state.region ? { ...state, region: stripRegionCredentials(state.region) } : state,
+      // прокси, ключи обхода и секреты плагинов в неё не пишем, адрес остаётся.
+      state: safeState,
       plugins: { settings: saved.settings, plugins: safePlugins },
     };
     const content = `${JSON.stringify(payload, null, 2)}\n`;

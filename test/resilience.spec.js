@@ -371,10 +371,174 @@ test('во время загрузки страницы показывается
     await expect(page.locator('#loadingScreen')).toBeVisible({ timeout: 15000 });
     await expect(page.locator('#loadingScreen .loading-logo')).toBeVisible();
     await expect(page.locator('#loadingScreen .loading-ring .md3-progress-canvas')).toBeVisible();
-    const animName = await page
-      .locator('#loadingScreen .loading-logo')
-      .evaluate((el) => getComputedStyle(el).animationName);
-    expect(animName).toBe('loading-logo-spin');
+    await expect(page.locator('#progress .md3-progress-canvas')).toBeAttached();
+
+    const progressPerfCheck = await page.evaluate(async () => {
+      const progressEl = document.getElementById('progress');
+      const contain = progressEl ? getComputedStyle(progressEl).contain : '';
+
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;top:0;left:0;width:320px;height:7px;opacity:1;';
+      document.body.append(host);
+
+      const origRaf = window.requestAnimationFrame;
+      const origCancel = window.cancelAnimationFrame;
+      const origGetComputedStyle = window.getComputedStyle;
+      const origClearRect = window.CanvasRenderingContext2D.prototype.clearRect;
+
+      let seq = 0;
+      const queued = new Map();
+      let clearCalls = 0;
+      let styleCalls = 0;
+      const prevLowSpec = document.documentElement.dataset.lowSpec;
+
+      try {
+        window.requestAnimationFrame = (cb) => {
+          const id = ++seq;
+          queued.set(id, cb);
+          return id;
+        };
+        window.cancelAnimationFrame = (id) => {
+          queued.delete(id);
+        };
+        window.CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+          if (this.canvas?.parentElement === host) clearCalls += 1;
+          return origClearRect.apply(this, args);
+        };
+
+        document.documentElement.dataset.lowSpec = 'false';
+        const ctrl = window.octoProgress.attachLinear(host, {
+          mode: 'indeterminate',
+          active: true,
+        });
+
+        const step = (ts) => {
+          const entries = [...queued.entries()];
+          queued.clear();
+          for (const [, cb] of entries) cb(ts);
+        };
+
+        // Первый кадр прогревает размеры, следующие 4 шага по 16.6 мс проверяют 60 FPS.
+        step(1000);
+        await Promise.resolve();
+        window.getComputedStyle = (target, ...rest) => {
+          if (target === host) styleCalls += 1;
+          return origGetComputedStyle.call(window, target, ...rest);
+        };
+        clearCalls = 0;
+        for (const ts of [1016.6, 1033.2, 1049.8, 1066.4]) step(ts);
+        const normalDraws = clearCalls;
+
+        // Длинный прогон > 500 мс не должен вызывать периодический getComputedStyle/reflow.
+        for (let i = 1; i <= 28; i += 1) step(1066.4 + i * 16.6);
+        const steadyStyleCalls = styleCalls;
+
+        // Повторный set() и запись того же lowSpec не должны вызывать лишний schedule/getComputedStyle.
+        ctrl.set({ mode: 'indeterminate', active: true });
+        const styleCallsOnNoop = styleCalls;
+        document.documentElement.dataset.lowSpec = 'false';
+        await Promise.resolve();
+        step(1547.8);
+        const styleCallsOnSameAttr = styleCalls;
+
+        // В режиме lowSpec полоска не пропускает кадры и сохраняет волну (плоской остаётся только при reduced-motion).
+        document.documentElement.dataset.lowSpec = 'true';
+        clearCalls = 0;
+        for (const ts of [1564.4, 1581.0, 1597.6, 1614.2]) step(ts);
+        const lowSpecDraws = clearCalls;
+
+        const canvas = host.querySelector('.md3-progress-canvas');
+        const ctx2d = canvas ? canvas.getContext('2d') : null;
+        let lowSpecHasWaveCrest = false;
+        if (ctx2d && canvas.width > 0 && canvas.height > 0) {
+          const topRow = ctx2d.getImageData(0, 0, canvas.width, 1).data;
+          for (let i = 3; i < topRow.length; i += 4) {
+            if (topRow[i] > 20) {
+              lowSpecHasWaveCrest = true;
+              break;
+            }
+          }
+        }
+
+        ctrl.destroy();
+        return {
+          contain,
+          normalDraws,
+          steadyStyleCalls,
+          styleCallsOnNoop,
+          styleCallsOnSameAttr,
+          lowSpecDraws,
+          lowSpecHasWaveCrest,
+        };
+      } finally {
+        document.documentElement.dataset.lowSpec = prevLowSpec || 'false';
+        window.requestAnimationFrame = origRaf;
+        window.cancelAnimationFrame = origCancel;
+        window.getComputedStyle = origGetComputedStyle;
+        window.CanvasRenderingContext2D.prototype.clearRect = origClearRect;
+        host.remove();
+      }
+    });
+    expect(progressPerfCheck.contain).toBe('strict');
+    expect(progressPerfCheck.normalDraws).toBe(4);
+    expect(progressPerfCheck.steadyStyleCalls).toBe(0);
+    expect(progressPerfCheck.styleCallsOnNoop).toBe(0);
+    expect(progressPerfCheck.styleCallsOnSameAttr).toBe(0);
+    expect(progressPerfCheck.lowSpecDraws).toBe(4);
+    expect(progressPerfCheck.lowSpecHasWaveCrest).toBe(true);
+    const animState = await page.locator('#loadingScreen').evaluate((screen) => {
+      const logo = screen.querySelector('.loading-logo');
+      const halo = screen.querySelector('.loading-halo');
+      const normal = {
+        logoName: getComputedStyle(logo).animationName,
+        logoDuration: parseFloat(getComputedStyle(logo).animationDuration),
+      };
+      document.documentElement.dataset.lowSpec = 'true';
+      const lowSpec = {
+        logoName: getComputedStyle(logo).animationName,
+        logoDuration: parseFloat(getComputedStyle(logo).animationDuration),
+        haloName: getComputedStyle(halo).animationName,
+      };
+      document.documentElement.dataset.lowSpec = 'false';
+      return { normal, lowSpec };
+    });
+    expect(animState.normal.logoName).toBe('loading-logo-spin');
+    expect(animState.normal.logoDuration).toBeGreaterThan(1);
+    expect(animState.lowSpec.logoName).toBe('loading-logo-spin');
+    expect(animState.lowSpec.logoDuration).toBeGreaterThan(1);
+    expect(animState.lowSpec.haloName).toBe('loading-halo-pulse');
+
+    const trimCheck = await app.evaluate(({ app: electronApp }) => {
+      const appCtxMod = process.mainModule.require(
+        `${electronApp.getAppPath()}/src/main/app-context`,
+      );
+      const resMod = process.mainModule.require(`${electronApp.getAppPath()}/src/main/resilience`);
+      const origSend = [];
+      const targets = [
+        ['win', appCtxMod.ctx.win?.webContents],
+        ['view', appCtxMod.ctx.view?.webContents],
+      ];
+      for (const [label, wc] of targets) {
+        if (!wc || wc.isDestroyed()) continue;
+        const prev = wc.send.bind(wc);
+        const sent = [];
+        wc.send = (ch, ...args) => {
+          if (ch === 'octo:trim-memory') sent.push(ch);
+          return prev(ch, ...args);
+        };
+        origSend.push({ label, wc, prev, sent });
+      }
+      resMod.trimMemory({ aggressive: false, reason: 'soft-limit' });
+      const softSent = Object.fromEntries(origSend.map((t) => [t.label, t.sent.length]));
+      for (const t of origSend) t.sent.length = 0;
+      resMod.trimMemory({ aggressive: true, reason: 'hard-limit' });
+      const hardSent = Object.fromEntries(origSend.map((t) => [t.label, t.sent.length]));
+      for (const t of origSend) t.wc.send = t.prev;
+      return { softSent, hardSent };
+    });
+    expect(trimCheck.softSent.win).toBe(0);
+    expect(trimCheck.softSent.view).toBe(0);
+    expect(trimCheck.hardSent.view).toBe(1);
 
     await expect.poll(() => typeof releaseResponse).toBe('function');
     releaseResponse();

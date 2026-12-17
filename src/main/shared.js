@@ -36,7 +36,7 @@ const SIDENAV_COLLAPSED_W = 72;
 const CHAT_W = 420;
 
 // Полоска между чатом и лентой: за неё тянем ширину чата.
-const CHAT_HANDLE_W = 6;
+const CHAT_HANDLE_W = 12;
 
 // Отдельная persistent-сессия: логин и настройки сайта живут между запусками.
 const PARTITION = 'persist:octo-tiktok';

@@ -1,8 +1,8 @@
 {
   "name": "tiktok-octo",
   "productName": "TikTok Octo",
-  "version": "3.1.1",
-  "description": "Неофициальный десктоп-клиент TikTok: официальный веб-сайт в нативной оболочке Electron",
+  "version": "4.0.0",
+  "description": "TikTok Octo",
   "main": "src/main/main.js",
   "desktopName": "tiktok-octo.desktop",
   "author": {
@@ -39,13 +39,14 @@
     "plugin:new": "node scripts/create-plugin.js",
     "plugin:dev": "node scripts/plugin-dev.js",
     "docs:build": "node scripts/build-plugin-docs.js",
-    "prestart": "npm run docs:build",
-    "predev": "npm run docs:build",
-    "pretest": "npm run docs:build",
-    "predist": "npm run docs:build",
-    "predist:linux": "npm run docs:build",
-    "predist:win": "npm run docs:build",
-    "predist:mac": "npm run docs:build",
+    "shell:build": "node scripts/build-shell-html.js",
+    "prestart": "npm run shell:build && npm run docs:build",
+    "predev": "npm run shell:build && npm run docs:build",
+    "pretest": "npm run shell:build && npm run docs:build",
+    "predist": "npm run shell:build && npm run docs:build",
+    "predist:linux": "npm run shell:build && npm run docs:build",
+    "predist:win": "npm run shell:build && npm run docs:build",
+    "predist:mac": "npm run shell:build && npm run docs:build",
     "dist": "electron-builder",
     "dist:linux": "electron-builder --linux",
     "dist:win": "electron-builder --win",
@@ -69,7 +70,7 @@
   "build": {
     "appId": "app.octo.tiktok",
     "productName": "TikTok Octo",
-    "copyright": "TikTok Octo. Неофициальный клиент, не связан с TikTok Ltd.",
+    "copyright": "Copyright (c) TikTok Octo contributors",
     "artifactName": "${name}-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist",
@@ -91,7 +92,8 @@
     "linux": {
       "target": [
         "AppImage",
-        "deb"
+        "deb",
+        "rpm"
       ],
       "category": "Network",
       "icon": "build/icon.png",
@@ -125,6 +127,7 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "shortcutName": "TikTok Octo",
+      "uninstallDisplayName": "${productName}",
       "artifactName": "${name}-${version}-win-${arch}-setup.${ext}"
     },
     "portable": {

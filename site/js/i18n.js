@@ -23,11 +23,11 @@
     'theme.system.aria': 'Theme: system',
 
     'hero.chip': 'Latest release',
-    'hero.t1': 'TikTok on',
-    'hero.t2': 'your desktop',
-    'hero.t3': 'not in a tab',
+    'hero.t1': 'TikTok Octo —',
+    'hero.t2': 'desktop',
+    'hero.t3': 'client',
     'hero.lead':
-      'An unofficial Electron desktop app. The regular tiktok.com site runs inside, with an always-on-top mini player, side chat, sleep timer, 20 Material 3 palettes and plugins built on top.',
+      'A full-featured client with an always-on-top mini player, side chat, themes, and plugins.',
     'hero.download': 'Download',
     'hero.downloadSub': 'Linux · Windows · macOS',
     'hero.more': 'Other download options',

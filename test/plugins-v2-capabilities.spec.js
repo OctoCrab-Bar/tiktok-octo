@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 async function waitForWindow(app, predicate, label) {
   for (let attempt = 0; attempt < 90; attempt += 1) {
@@ -418,16 +419,12 @@ test('E2E: права PERMISSION_DENIED, WASM/Worker/.mjs, Range /__data/, net.s
     const site = await waitForWindow(app, (w) => w.url().startsWith(srv.baseUrl), 'site view');
     await page.waitForLoadState('load');
 
-    const noPermHost = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.caps-noperm/'),
-      'noperm plugin host',
-    );
-    const fullHost = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.caps-full/'),
-      'full plugin host',
-    );
+    const noPermHost = await waitForPluginHost(app, 'app.octo.caps-noperm', {
+      label: 'noperm plugin host',
+    });
+    const fullHost = await waitForPluginHost(app, 'app.octo.caps-full', {
+      label: 'full plugin host',
+    });
 
     // 1. Verify unified PERMISSION_DENIED errors
     await page.evaluate(() => window.octo.cmd('plugin:app.octo.caps-noperm:probe'));

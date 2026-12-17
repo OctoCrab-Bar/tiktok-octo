@@ -35,6 +35,7 @@ const SENSITIVE_COMMANDS = new Set([
   'filtersSet',
   'sideNavSearch',
   'find',
+  'bypassApplyInput',
 ]);
 
 const ring = [];
@@ -194,7 +195,7 @@ function sanitizeValue(value, depth = 0) {
     const entries = Object.entries(value).slice(0, 16);
     for (const [key, item] of entries) {
       if (
-        /^(?:password|passwd|secret|token|cookie|cookies|authorization|proxy|proxySecret|text|message|content|js|css)$/i.test(
+        /^(?:password|passwd|secret|secrets|privateKey|uuid|token|cookie|cookies|authorization|proxy|proxySecret|subscriptionUrl|text|message|content|js|css)$/i.test(
           key,
         )
       ) {

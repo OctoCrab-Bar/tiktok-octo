@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { createZip } = require('../src/main/plugins/zip');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Плагины в живом Electron:
@@ -65,12 +66,8 @@ test('плагин, команды, панель и менеджер', async () 
       'страница сайта',
     );
 
-    // Хост плагина — отдельное скрытое окно на octo-plugin://.
-    const host = await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.hello/'),
-      'хост плагина',
-    );
+    // Хост плагина — изолированный фрейм на octo-plugin://octo--host/__plugin/<id>/.
+    const host = await waitForPluginHost(app, 'app.octo.hello', { label: 'хост плагина' });
     expect(host).toBeTruthy();
 
     // onPageReady выполняется в изолированном мире и ставит маркер в DOM.

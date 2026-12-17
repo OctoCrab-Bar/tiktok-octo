@@ -812,13 +812,19 @@
     }
   }
 
-  function shellVisibleClips() {
+  let shellClipsCache = null;
+  let shellClipsAt = 0;
+
+  function shellVisibleClips(now = Date.now()) {
     if (!isShell) return null;
+    if (now - shellClipsAt < 250) return shellClipsCache;
+    shellClipsAt = now;
     if (
       document.querySelector(
         '#panel:not([hidden]), #pluginsPanel:not([hidden]), #palette:not([hidden]), #offlineScreen:not([hidden]), #loadingScreen:not([hidden]), #pluginDialog:not([hidden]), .app-dialog:not([hidden]), #popover:not([hidden]), #welcome:not([hidden]), #welcomeOverlay:not([hidden]), .welcome:not([hidden])',
       )
     ) {
+      shellClipsCache = null;
       return null;
     }
     const clips = [];
@@ -832,7 +838,8 @@
       const r = sideNav.getBoundingClientRect();
       if (r.width > 0 && r.height > 0) clips.push(r);
     }
-    return clips.length > 0 ? clips : null;
+    shellClipsCache = clips.length > 0 ? clips : null;
+    return shellClipsCache;
   }
 
   function renderFrame() {

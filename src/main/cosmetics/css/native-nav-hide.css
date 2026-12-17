@@ -1,0 +1,99 @@
+:is(
+  [class*='DivSideNavContainer'],
+  [class*='SideNavContainer'],
+  [class*='DivSideNavPlaceholder'],
+  [class*='SideNavPlaceholder']
+):not(
+  [data-octo-md3-chat-layout='sidebar'],
+  [data-octo-md3-chat-layout='list'],
+  [data-octo-md3-chat-layout='main'],
+  [data-octo-md3-chat-layout='frame'],
+  [data-e2e='chat-list-item'],
+  [data-e2e='dm-new-conversation-list'],
+  [data-e2e='dm-new-conversation-item'],
+  [data-e2e='dm-new-message-list'],
+  [data-e2e='dm-new-chat-bottom'],
+  [data-e2e='dm-new-conversation-header'],
+  [data-e2e='message-input-area'],
+  [class*='SessionList' i],
+  [class*='ConversationList' i],
+  [class*='DivConversationList' i],
+  [class*='ChatList' i],
+  [class*='MessageList' i],
+  [class*='InboxList' i],
+  [class*='DivInboxList' i],
+  [class*='DivChatMain' i],
+  [class*='DivChatBox' i],
+  [class*='IMProvider' i],
+  [class*='ChatSideNavContainer' i],
+  [class*='InboxSideNavContainer' i],
+  [class*='MessageSideNavContainer' i],
+  [class*='IMSideNavContainer' i],
+  [data-octo-md3-chat-layout='sidebar'] *,
+  [data-octo-md3-chat-layout='list'] *,
+  [data-octo-md3-chat-layout='main'] *,
+  [data-octo-md3-chat-layout='frame'] *,
+  [class*='SessionList' i] *,
+  [class*='ConversationList' i] *,
+  [class*='ChatList' i] *,
+  [class*='MessageList' i] *,
+  [class*='InboxList' i] *,
+  :has(
+    [data-octo-md3-chat-layout='sidebar'],
+    [data-octo-md3-chat-layout='list'],
+    [data-octo-md3-chat-layout='main'],
+    [data-octo-md3-chat-layout='frame'],
+    [data-e2e='chat-list-item'],
+    [data-e2e='dm-new-conversation-list'],
+    [data-e2e='dm-new-conversation-item'],
+    [data-e2e='dm-new-message-list'],
+    [data-e2e='dm-new-chat-bottom'],
+    [data-e2e='dm-new-conversation-header'],
+    [data-e2e='message-input-area'],
+    [class*='SessionList' i],
+    [class*='ConversationList' i],
+    [class*='DivConversationList' i],
+    [class*='ChatList' i],
+    [class*='MessageList' i],
+    [class*='InboxList' i],
+    [class*='DivInboxList' i],
+    [class*='DivChatMain' i],
+    [class*='DivChatBox' i],
+    [class*='IMProvider' i]
+  )
+),
+[data-octo-md3-surface='sidenav'],
+[data-octo-native-sidenav='1'] {
+  display: none !important;
+}
+:is([class*='DivBodyContainer'], [class*='DivLayoutContainer'], [class*='DivMainContainer']):not(
+    [data-octo-md3-chat-clear]
+  ):not([data-octo-chat-keep-inset='1']),
+[data-octo-native-nav-flush='1'] {
+  margin-inline-start: 0 !important;
+  padding-inline-start: 0 !important;
+}
+[data-octo-native-nav-wide='block'] {
+  width: 100% !important;
+  max-width: none !important;
+}
+[data-octo-native-nav-wide='flex'] {
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  width: auto !important;
+  max-width: none !important;
+}
+[data-octo-native-nav-pos='1'] {
+  inset-inline-start: 0 !important;
+}
+[data-octo-native-nav-grid='parent'] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+[data-octo-native-nav-grid='child'] {
+  grid-column: 1 / -1 !important;
+}
+[data-octo-orphaned-tip='1'] {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}

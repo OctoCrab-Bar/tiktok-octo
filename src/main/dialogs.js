@@ -229,22 +229,38 @@ function openSingleDialog(parent, options) {
       const ownerWin = ctx.win;
       const ownerWc = ownerWin.webContents;
       const onParentGone = () => finish(fallbackIndex);
+      const sendOpen = () => {
+        if (done || active?.token !== token) return;
+        if (ownerWin.isDestroyed() || ownerWc.isDestroyed()) {
+          finish(fallbackIndex);
+          return;
+        }
+        try {
+          ownerWc.send('octo:app-dialog', {
+            action: 'open',
+            token,
+            ...payload,
+          });
+        } catch {
+          finish(fallbackIndex);
+        }
+      };
       ownerWin.once('closed', onParentGone);
       ownerWc.once('render-process-gone', onParentGone);
+      if (ownerWc.isLoading()) {
+        ownerWc.once('did-finish-load', sendOpen);
+      }
       cleanupListeners = () => {
         if (!ownerWin.isDestroyed()) ownerWin.removeListener('closed', onParentGone);
-        if (!ownerWc.isDestroyed()) ownerWc.removeListener('render-process-gone', onParentGone);
+        if (!ownerWc.isDestroyed()) {
+          ownerWc.removeListener('render-process-gone', onParentGone);
+          ownerWc.removeListener('did-finish-load', sendOpen);
+        }
       };
       active = { token, payload, fallbackIndex, finish, standaloneWin: null };
       setAppDialogOpen(true);
-      try {
-        ctx.win.webContents.send('octo:app-dialog', {
-          action: 'open',
-          token,
-          ...payload,
-        });
-      } catch {
-        finish(fallbackIndex);
+      if (!ownerWc.isLoading()) {
+        sendOpen();
       }
       return;
     }

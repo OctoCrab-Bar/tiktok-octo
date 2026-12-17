@@ -1,0 +1,908 @@
+          <section class="panel-cat" data-cat="page">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPageHead"
+              data-cat-head="page"
+              aria-expanded="true"
+              aria-controls="catPage"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="4" width="14" height="12" rx="2" />
+                  <path d="M3 7.6h14" />
+                  <path d="M5.6 5.8h.01M7.9 5.8h.01" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Страница</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div class="panel-cat-body" id="catPage" role="group" aria-labelledby="catPageHead">
+              <h3 class="panel-subhead">Навигация и поиск</h3>
+              <button type="button" class="panel-row" data-cmd="palette">
+                <span class="panel-row-label">Палитра команд</span>
+                <kbd>Ctrl K</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="home">
+                <span class="panel-row-label">Главная</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="hardReload">
+                <span class="panel-row-label">Обновить без кэша</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="find">
+                <span class="panel-row-label">Поиск по странице</span>
+                <kbd>Ctrl F</kbd>
+              </button>
+              <button
+                type="button"
+                class="panel-row panel-row--hinted"
+                id="rowFeedTabs"
+                role="switch"
+                aria-checked="true"
+                data-cmd="feedTabsToggle"
+              >
+                <span class="panel-row-label">Не терять ленту</span>
+                <span class="panel-row-sub">Открывать профили, поиск и Studio во вкладке</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <h3 class="panel-subhead">Чат и окно</h3>
+              <button type="button" class="panel-row" data-cmd="chat">
+                <span class="panel-row-label">Чат сбоку</span>
+                <kbd>Ctrl Shift C</kbd>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowChatDock"
+                role="switch"
+                aria-checked="true"
+                data-cmd="chatDock"
+              >
+                <span class="panel-row-label">Чат поджимает ленту</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowTopbarHidden"
+                role="switch"
+                aria-checked="false"
+                data-cmd="topbarToggle"
+              >
+                <span class="panel-row-label">Скрыть верхнюю полосу</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="barOnly">
+                <span class="panel-row-label">Режим «только полоса»</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="ambientToggle">
+                <span class="panel-row-label">Амбиентный режим</span>
+              </button>
+              <button type="button" class="panel-row panel-row--hinted" id="btnOpenTopbarSettings">
+                <span class="panel-row-label">Настройка кнопок верхней полосы</span>
+                <span class="panel-row-sub">Добавить, убрать, скрыть</span>
+              </button>
+              <h3 class="panel-subhead">Масштаб</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="uiScaleRange">Масштаб интерфейса</label>
+                <span class="volume-group">
+                  <input
+                    id="uiScaleRange"
+                    class="volume-range"
+                    type="range"
+                    min="75"
+                    max="175"
+                    step="5"
+                    value="100"
+                    aria-label="Масштаб интерфейса"
+                  />
+                  <button
+                    type="button"
+                    class="volume-value zoom-value-btn"
+                    id="uiScaleValue"
+                    title="Сбросить до 100 %"
+                  >
+                    100 %
+                  </button>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="videoZoomRange">Масштаб видео</label>
+                <span class="volume-group">
+                  <input
+                    id="videoZoomRange"
+                    class="volume-range"
+                    type="range"
+                    min="50"
+                    max="300"
+                    step="5"
+                    value="100"
+                    aria-label="Масштаб видео"
+                  />
+                  <button
+                    type="button"
+                    class="volume-value zoom-value-btn"
+                    id="panelZoom"
+                    data-cmd="zoomReset"
+                    title="Сбросить до 100 %"
+                  >
+                    100 %
+                  </button>
+                </span>
+              </div>
+              <p class="panel-note">
+                Интерфейс масштабирует полосу, боковое меню и панели; видео — страницу TikTok и
+                кнопки плеера (Ctrl +/−). Нажмите на проценты для сброса.
+              </p>
+              <h3 class="panel-subhead">Снимки и ссылки</h3>
+              <button type="button" class="panel-row" data-cmd="screenshot">
+                <span class="panel-row-label">Снимок кадра</span>
+                <kbd>Ctrl Shift S</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="screenshotAnnotate">
+                <span class="panel-row-label">Снимок с аннотацией</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="openInBrowser">
+                <span class="panel-row-label">Открыть в браузере</span>
+                <kbd>Ctrl Shift U</kbd>
+              </button>
+              <button type="button" class="panel-row" data-cmd="qrVideo">
+                <span class="panel-row-label">QR-код видео</span>
+              </button>
+              <div class="qr-card" id="qrCard" hidden>
+                <canvas id="qrCanvas" width="240" height="240" class="qr-canvas"></canvas>
+                <p class="panel-note qr-url" id="qrUrl" data-i18n-skip></p>
+              </div>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="playback">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPlaybackHead"
+              data-cat-head="playback"
+              aria-expanded="false"
+              aria-controls="catPlayback"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="10" cy="10" r="7" />
+                  <path d="M8.4 7.2 13 10l-4.6 2.8z" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Воспроизведение</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catPlayback"
+              role="group"
+              aria-labelledby="catPlaybackHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Звук</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowMute"
+                role="switch"
+                aria-checked="true"
+                data-cmd="mute"
+              >
+                <span class="panel-row-label">Звук</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="volumeRange">Громкость</label>
+                <span class="volume-group">
+                  <input
+                    id="volumeRange"
+                    class="volume-range"
+                    type="range"
+                    min="0"
+                    max="200"
+                    step="1"
+                    value="100"
+                    aria-label="Громкость"
+                  />
+                  <span class="volume-value" id="volumeValue">100 %</span>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="eqSelect">Эквалайзер</label>
+                <select id="eqSelect" class="panel-select" aria-label="Эквалайзер">
+                  <option value="off">Выкл</option>
+                  <option value="speech">Речь</option>
+                  <option value="music">Музыка</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowMono"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="mono"
+              >
+                <span class="panel-row-label">Моно для одного наушника</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowNormalize"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="normalize"
+              >
+                <span class="panel-row-label">Выравнивание громкости</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">Компрессор сглаживает скачки громкости между роликами.</p>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="audioSinkSelect">Аудиовыход</label>
+                <select id="audioSinkSelect" class="panel-select" aria-label="Аудиовыход"></select>
+              </div>
+              <button type="button" class="panel-row" data-cmd="audioDevices">
+                <span class="panel-row-label">Обновить список выходов</span>
+              </button>
+              <h3 class="panel-subhead">Картинка в картинке</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPip"
+                role="switch"
+                aria-checked="false"
+                data-cmd="pip"
+              >
+                <span class="panel-row-label">Картинка в картинке</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipAuto"
+                role="switch"
+                aria-checked="true"
+                data-cmd="pipAuto"
+              >
+                <span class="panel-row-label">Автолистание в PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipAdaptive"
+                role="switch"
+                aria-checked="false"
+                data-cmd="pipAdaptive"
+              >
+                <span class="panel-row-label">Адаптивный PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipOnTop"
+                role="switch"
+                aria-checked="true"
+                data-cmd="pipOnTop"
+              >
+                <span class="panel-row-label">Поверх окон в PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipBarHidden"
+                role="switch"
+                aria-checked="false"
+                data-cmd="pipBarToggle"
+              >
+                <span class="panel-row-label">Скрывать полосу в PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowOnTop"
+                role="switch"
+                aria-checked="false"
+                data-cmd="onTop"
+              >
+                <span class="panel-row-label">Поверх всех окон</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <h3 class="panel-subhead">Таймер сна</h3>
+              <button type="button" class="panel-row" data-cmd="togglePlayback">
+                <span class="panel-row-label">Играть / пауза</span>
+                <kbd>Media</kbd>
+              </button>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label" id="sleepLabel">Таймер сна</span>
+                <span class="timer-group" role="group" aria-label="Таймер сна">
+                  <button type="button" class="timer-btn" data-sleep="15" title="15 минут">
+                    15
+                  </button>
+                  <button type="button" class="timer-btn" data-sleep="30" title="30 минут">
+                    30
+                  </button>
+                  <button type="button" class="timer-btn" data-sleep="60" title="60 минут">
+                    60
+                  </button>
+                  <button
+                    type="button"
+                    class="timer-btn timer-btn--off"
+                    data-sleep="0"
+                    title="Выключить таймер"
+                    aria-label="Выключить таймер"
+                  >
+                    ×
+                  </button>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowSleepEnd"
+                role="switch"
+                aria-checked="false"
+                data-cmd="sleepMode"
+              >
+                <span class="panel-row-label">До конца ролика</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label" id="sleepVideosLabel">Стоп после видео</span>
+                <span class="stepper" role="group" aria-label="Стоп после видео">
+                  <button
+                    type="button"
+                    class="stepper-btn"
+                    data-sleep-videos="-1"
+                    aria-label="Меньше видео"
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    class="stepper-value"
+                    id="sleepVideosValue"
+                    data-sleep-videos="start"
+                    title="Начать отсчёт"
+                  >
+                    3
+                  </button>
+                  <button
+                    type="button"
+                    class="stepper-btn"
+                    data-sleep-videos="1"
+                    aria-label="Больше видео"
+                  >
+                    +
+                  </button>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowSleepFade"
+                role="switch"
+                aria-checked="false"
+                data-cmd="sleepFade"
+              >
+                <span class="panel-row-label">Плавное затухание</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="player">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPlayerHead"
+              data-cat-head="player"
+              aria-expanded="false"
+              aria-controls="catPlayer"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 6.5h12M4 10h12M4 13.5h12" />
+                  <circle cx="7.6" cy="6.5" r="1.5" />
+                  <circle cx="12.4" cy="10" r="1.5" />
+                  <circle cx="6.4" cy="13.5" r="1.5" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Плеер</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catPlayer"
+              role="group"
+              aria-labelledby="catPlayerHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Воспроизведение</h3>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Скорость</span>
+                <span class="speed-group" role="group" aria-label="Скорость воспроизведения">
+                  <button type="button" class="speed-btn" data-player-speed="0.5">0.5×</button>
+                  <button type="button" class="speed-btn" data-player-speed="1">1×</button>
+                  <button type="button" class="speed-btn" data-player-speed="1.5">1.5×</button>
+                  <button type="button" class="speed-btn" data-player-speed="2">2×</button>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowStickySpeed"
+                role="switch"
+                aria-checked="true"
+                data-player-toggle="stickySpeed"
+              >
+                <span class="panel-row-label">Закреплять скорость</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Покадрово</span>
+                <span class="panel-field-actions panel-field-actions--row">
+                  <button type="button" class="panel-mini" data-cmd="framePrev">−1 кадр</button>
+                  <button type="button" class="panel-mini" data-cmd="frameNext">+1 кадр</button>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Цикл A–B</span>
+                <span class="panel-value" id="abLoopValue">Выкл</span>
+              </div>
+              <div class="panel-field-actions panel-field-actions--row">
+                <button type="button" class="panel-mini" data-cmd="abLoopA">Точка A</button>
+                <button type="button" class="panel-mini" data-cmd="abLoopB">Точка B</button>
+                <button type="button" class="panel-mini" data-cmd="abLoopClear">Сброс</button>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowStartMuted"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="startMuted"
+              >
+                <span class="panel-row-label">Запускать без звука</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowLoop"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="loop"
+              >
+                <span class="panel-row-label">Повторять видео</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPauseBlur"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="pauseOnBlur"
+              >
+                <span class="panel-row-label">Пауза в фоне</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="idlePauseSelect">Автопауза по простою</label>
+                <select id="idlePauseSelect" class="panel-select" aria-label="Автопауза по простою">
+                  <option value="0">Выкл</option>
+                  <option value="3">3 мин</option>
+                  <option value="5">5 мин</option>
+                  <option value="10">10 мин</option>
+                  <option value="30">30 мин</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowKeepAwake"
+                role="switch"
+                aria-checked="false"
+                data-cmd="keepAwake"
+              >
+                <span class="panel-row-label">Не спать, пока играет</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <h3 class="panel-subhead">Видео и декодирование</h3>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Дата публикации</span>
+                <span class="panel-value panel-value--wide" id="videoDateValue" data-i18n-skip
+                  >—</span
+                >
+              </div>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Качество</span>
+                <span class="panel-value panel-value--wide" id="videoQualityValue">—</span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">HEVC (H.265)</span>
+                <span class="panel-value panel-value--wide" id="videoHevcValue">—</span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowHardwareVideo"
+                role="switch"
+                aria-checked="false"
+                data-cmd="hardwareVideo"
+              >
+                <span class="panel-row-label">Аппаратный декодер</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note" id="hardwareVideoNote">
+                На Linux включает системный декодер HEVC. Применяется после перезапуска; если кадры
+                замирают, выключите.
+              </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowReelVeil"
+                role="switch"
+                aria-checked="true"
+                data-cmd="reelVeil"
+              >
+                <span class="panel-row-label">Затемнение при перелистывании</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowSmoothScroll"
+                role="switch"
+                aria-checked="true"
+                data-cmd="smoothScroll"
+              >
+                <span class="panel-row-label">Плавная прокрутка ленты</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="keys">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catKeysHead"
+              data-cat-head="keys"
+              aria-expanded="false"
+              aria-controls="catKeys"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="2.5" y="5" width="15" height="10" rx="2" />
+                  <path
+                    d="M5.4 8h.01M8.1 8h.01M10.8 8h.01M13.5 8h.01M5.4 10.6h.01M8.1 10.6h.01M10.8 10.6h.01M13.5 10.6h.01M7 13h6"
+                  />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Клавиши</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catKeys"
+              role="group"
+              aria-labelledby="catKeysHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Сочетания клавиш</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="keymapProfile">Профиль сочетаний</label>
+                <select
+                  id="keymapProfile"
+                  class="panel-select"
+                  aria-label="Профиль сочетаний"
+                ></select>
+              </div>
+              <div class="keymap-list" id="keymapRows"></div>
+              <button type="button" class="panel-row" data-cmd="keymapReset">
+                <span class="panel-row-label">Сбросить сочетания</span>
+              </button>
+              <h3 class="panel-subhead">Лента</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowFeedKeys"
+                role="switch"
+                aria-checked="true"
+                data-cmd="feedKeys"
+              >
+                <span class="panel-row-label">Клавиатурная лента</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">
+                J / L — перемотка на 10 секунд, K и пробел — пауза, 0–9 — процент ролика, ? — эта
+                подсказка.
+              </p>
+              <p class="panel-note">
+                Сочетание можно назначить любое, но с Ctrl или Alt: без них клавиша перехватит ввод.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="picture">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catPictureHead"
+              data-cat-head="picture"
+              aria-expanded="false"
+              aria-controls="catPicture"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="10" cy="10" r="3.4" />
+                  <path d="M10 2.6v1.8M10 15.6v1.8M2.6 10h1.8M15.6 10h1.8" />
+                  <path
+                    d="m4.8 4.8 1.3 1.3M13.9 13.9l1.3 1.3M15.2 4.8l-1.3 1.3M6.1 13.9l-1.3 1.3"
+                  />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Картинка</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catPicture"
+              role="group"
+              aria-labelledby="catPictureHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Изображение</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="brightnessRange">Яркость</label>
+                <span class="volume-group">
+                  <input
+                    id="brightnessRange"
+                    class="volume-range"
+                    type="range"
+                    min="50"
+                    max="150"
+                    step="1"
+                    value="100"
+                    aria-label="Яркость"
+                  />
+                  <span class="volume-value" id="brightnessValue">100 %</span>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="contrastRange">Контраст</label>
+                <span class="volume-group">
+                  <input
+                    id="contrastRange"
+                    class="volume-range"
+                    type="range"
+                    min="50"
+                    max="150"
+                    step="1"
+                    value="100"
+                    aria-label="Контраст"
+                  />
+                  <span class="volume-value" id="contrastValue">100 %</span>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="sharpnessRange">Резкость</label>
+                <span class="volume-group">
+                  <input
+                    id="sharpnessRange"
+                    class="volume-range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="0"
+                    aria-label="Резкость"
+                  />
+                  <span class="volume-value" id="sharpnessValue">0 %</span>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="warmthRange">Тёплый оттенок</label>
+                <span class="volume-group">
+                  <input
+                    id="warmthRange"
+                    class="volume-range"
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    value="0"
+                    aria-label="Тёплый оттенок"
+                  />
+                  <span class="volume-value" id="warmthValue">0 %</span>
+                </span>
+              </div>
+              <div class="panel-row panel-row--static">
+                <span class="panel-row-label">Кадр</span>
+                <span class="speed-group" role="group" aria-label="Кадр">
+                  <button type="button" class="speed-btn" data-picture-fit="auto">
+                    Как на сайте
+                  </button>
+                  <button type="button" class="speed-btn" data-picture-fit="contain">
+                    Вписать
+                  </button>
+                  <button type="button" class="speed-btn" data-picture-fit="cover">
+                    Заполнить
+                  </button>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowUpscale"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="upscale"
+              >
+                <span class="panel-row-label">Повышение чёткости</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note" id="upscaleNote">
+                Апскейл и адаптивная резкость на видеокарте (как AMD FSR). Ползунок «Резкость»
+                задаёт силу.
+              </p>
+              <button type="button" class="panel-row" data-cmd="pictureEnhance">
+                <span class="panel-row-label">Улучшить картинку</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="pictureReset">
+                <span class="panel-row-label">Сбросить картинку</span>
+              </button>
+              <h3 class="panel-subhead">Субтитры</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowCaptions"
+                role="switch"
+                aria-checked="false"
+                data-cmd="captionToggle"
+              >
+                <span class="panel-row-label">Субтитры по умолчанию</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="captionSizeRange">Размер субтитров</label>
+                <span class="volume-group">
+                  <input
+                    id="captionSizeRange"
+                    class="volume-range"
+                    type="range"
+                    min="75"
+                    max="150"
+                    step="5"
+                    value="100"
+                    aria-label="Размер субтитров"
+                  />
+                  <span class="volume-value" id="captionSizeValue">100 %</span>
+                </span>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowCaptionBg"
+                role="switch"
+                aria-checked="true"
+                data-cmd="captionBackground"
+              >
+                <span class="panel-row-label">Фон субтитров</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowCaptionOutline"
+                role="switch"
+                aria-checked="true"
+                data-cmd="captionOutline"
+              >
+                <span class="panel-row-label">Обводка субтитров</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note">
+                Субтитры включает кнопка самого сайта: приложение не меняет настройки аккаунта.
+                Оформление применяется к разметке, которую TikTok помечает как caption.
+              </p>
+            </div>
+          </section>

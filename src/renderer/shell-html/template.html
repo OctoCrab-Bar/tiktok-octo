@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data: octo-sticker: https:; font-src 'self';"
+    />
+    <title>TikTok Octo</title>
+    <link rel="icon" href="assets/octo-logo-mark.png" />
+    <link rel="stylesheet" href="fonts.css" />
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/chrome.css" />
+    <link rel="stylesheet" href="styles/popovers.css" />
+    <link rel="stylesheet" href="styles/settings-layout.css" />
+    <link rel="stylesheet" href="styles/settings-controls.css" />
+    <link rel="stylesheet" href="styles/settings-widgets.css" />
+    <link rel="stylesheet" href="styles/sidenav.css" />
+    <link rel="stylesheet" href="styles/welcome.css" />
+    <link rel="stylesheet" href="styles/theme-editor.css" />
+    <link rel="stylesheet" href="styles/ui-custom-runtime.css" />
+    <link rel="stylesheet" href="styles/agent.css" />
+    <link rel="stylesheet" href="md3-select.css" />
+    <link rel="stylesheet" href="plugins.css" />
+    <link rel="stylesheet" href="app-dialog.css" />
+  </head>
+  <body>
+    <div class="chrome" id="chrome">
+      <!-- @include 01-titlebar.html -->
+
+      <!-- @include 02-popovers-tabs.html -->
+    </div>
+    <!-- @include 03-sidenav.html -->
+
+    <div
+      class="panel"
+      id="panel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="panelHeadTitle"
+      hidden
+    >
+      <div class="panel-dialog" id="panelDialog">
+        <header class="panel-head">
+          <div class="panel-brand" aria-hidden="true">
+            <img src="assets/octo-logo-mark.png" alt="" draggable="false" />
+          </div>
+          <div class="panel-head-text">
+            <span class="panel-head-title" id="panelHeadTitle">Настройки</span>
+            <span class="panel-head-version" id="panelVersion"></span>
+          </div>
+          <div class="panel-search" id="panelSearchBar">
+            <svg
+              class="panel-search-icon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              id="panelSearch"
+              class="panel-search-input"
+              type="search"
+              placeholder="Поиск настроек…"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="Поиск настроек"
+            />
+            <button
+              type="button"
+              class="panel-search-clear"
+              id="btnPanelSearchClear"
+              title="Очистить поиск"
+              aria-label="Очистить поиск"
+              hidden
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+              </svg>
+            </button>
+          </div>
+          <button
+            type="button"
+            class="panel-close"
+            id="btnPanelClose"
+            title="Закрыть (Esc)"
+            aria-label="Закрыть"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            >
+              <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+            </svg>
+          </button>
+        </header>
+
+        <div class="panel-body" id="panelBody">
+          <p
+            class="panel-empty panel-empty--search"
+            id="panelNoResults"
+            role="status"
+            aria-live="polite"
+            hidden
+          >
+            Ничего не найдено
+          </p>
+          <!-- @include 04-panel-playback.html -->
+
+          <!-- @include 05-panel-content.html -->
+
+          <!-- @include 06-panel-cosmetics.html -->
+
+          <!-- @include 07-panel-components.html -->
+
+          <!-- @include 08-panel-tools.html -->
+
+          <!-- @include 09-panel-system.html -->
+        </div>
+      </div>
+    </div>
+    <!-- @include 10-plugins-overlay.html -->
+
+    <!-- @include 11-dialogs-welcome.html -->
+
+    <script src="i18n-dom.js"></script>
+    <script src="theme-sync.js"></script>
+    <script src="atmosphere.js"></script>
+    <script src="md3-select.js"></script>
+    <script src="welcome.js"></script>
+    <script src="plugins.js"></script>
+    <script src="app-dialog.js"></script>
+    <script src="ui-custom-core.js"></script>
+    <script src="ui-custom/01-topbar.js"></script>
+    <script src="ui-custom/02-presets.js"></script>
+    <script src="ui-custom/03-picker-bind.js"></script>
+    <script src="ui-custom/04-render.js"></script>
+    <script src="md3-progress.js"></script>
+    <script src="shell/01-state.js"></script>
+    <script src="shell/02-agent.js"></script>
+    <script src="shell/03-theme.js"></script>
+    <script src="shell/04-palette.js"></script>
+    <script src="shell/05-chrome-nav.js"></script>
+    <script src="shell/06-popovers.js"></script>
+    <script src="shell/07-settings.js"></script>
+    <script src="shell/08-bootstrap.js"></script>
+  </body>
+</html>

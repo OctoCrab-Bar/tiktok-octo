@@ -1,0 +1,571 @@
+'use strict';
+
+const crypto = require('node:crypto');
+const dgram = require('node:dgram');
+const fs = require('node:fs');
+const http = require('node:http');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+const zlib = require('node:zlib');
+const { test, expect, _electron: electron } = require('@playwright/test');
+
+const bypassUri = require('../src/main/bypass-uri');
+const warpClient = require('../src/main/warp-client');
+const awgRelay = require('../src/main/awg-relay');
+const singboxBinary = require('../src/main/singbox-binary');
+const dpiBypass = require('../src/main/dpi-bypass');
+const { createZip } = require('../src/main/plugins/zip');
+
+function makeTarGz(entryName, contentBuf) {
+  const header = Buffer.alloc(512, 0);
+  header.write(entryName, 0, Math.min(100, entryName.length), 'utf8');
+  header.write('0000755\0', 100, 8, 'ascii');
+  header.write('0000000\0', 108, 8, 'ascii');
+  header.write('0000000\0', 116, 8, 'ascii');
+  header.write(`${contentBuf.length.toString(8).padStart(11, '0')}\0`, 124, 12, 'ascii');
+  header.write('00000000000\0', 136, 12, 'ascii');
+  header.fill(0x20, 148, 156);
+  header[156] = 0x30;
+  header.write('ustar\0', 257, 6, 'ascii');
+  header.write('00', 263, 2, 'ascii');
+  let sum = 0;
+  for (let i = 0; i < 512; i += 1) sum += header[i];
+  header.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 8, 'ascii');
+
+  const padLen = (512 - (contentBuf.length % 512)) % 512;
+  const tar = Buffer.concat([header, contentBuf, Buffer.alloc(padLen, 0), Buffer.alloc(1024, 0)]);
+  return zlib.gzipSync(tar);
+}
+
+function createMockSingBoxScript(dir) {
+  const scriptPath = path.join(dir, 'mock-sing-box.sh');
+  const jsPath = path.join(dir, 'mock-sing-box.js');
+  fs.writeFileSync(
+    jsPath,
+    `'use strict';
+const fs = require('node:fs');
+const net = require('node:net');
+const args = process.argv.slice(2);
+const idx = args.indexOf('-c');
+if (idx < 0 || !args[idx + 1]) process.exit(2);
+const cfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
+const inbound = Array.isArray(cfg.inbounds) ? cfg.inbounds[0] : null;
+if (!inbound || inbound.listen !== '127.0.0.1' || !inbound.listen_port) process.exit(3);
+const srv = net.createServer((sock) => sock.on('error', () => sock.destroy()));
+srv.listen(inbound.listen_port, '127.0.0.1', () => {
+  if (Array.isArray(cfg.outbounds) && cfg.outbounds[0]?.type === 'urltest') {
+    process.stderr.write('DEBUG[0001] outbound/urltest[proxy-out]: outbound node-0 available: 145ms\\n');
+  }
+});
+const stop = () => { srv.close(() => process.exit(0)); setTimeout(() => process.exit(0), 200); };
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+`,
+    'utf8',
+  );
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${jsPath}" "$@"\n`, {
+    mode: 0o755,
+  });
+  return scriptPath;
+}
+
+async function waitForWindow(app, predicate) {
+  let page = app.windows().find(predicate);
+  for (let attempt = 0; attempt < 60 && !page; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    page = app.windows().find(predicate);
+  }
+  return page;
+}
+
+function readState(userData) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(userData, 'octo-state.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+test('bypass-uri: разбор протоколов, валидация Reality, urltest и схема sing-box 1.12+', () => {
+  const keys = warpClient.generateWireGuardKeyPair();
+  expect(Buffer.from(keys.privateKey, 'base64')).toHaveLength(32);
+  expect(Buffer.from(keys.publicKey, 'base64')).toHaveLength(32);
+
+  const vless = bypassUri.parseShareUri(
+    `vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?encryption=none&flow=xtls-rprx-vision&security=reality&sni=www.microsoft.com&fp=unknown_fp&pbk=${keys.publicKey}&sid=a1b#DE%20Reality`,
+  );
+  expect(vless.ok).toBe(true);
+  expect(vless.node.name).toBe('DE Reality');
+  expect(vless.node.outbound.tls.reality.enabled).toBe(true);
+  expect(vless.node.outbound.tls.reality.public_key.endsWith('=')).toBe(false);
+  expect(vless.node.outbound.tls.reality.short_id).toBe('a1b0');
+  expect(vless.node.outbound.tls.utls.fingerprint).toBe('chrome');
+
+  // Битый pbk или невалидный sid отклоняются, а flow сбрасывается на не-TCP транспорте.
+  expect(
+    bypassUri.parseShareUri(
+      'vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=reality&pbk=shortkey',
+    ).ok,
+  ).toBe(false);
+  expect(
+    bypassUri.parseShareUri(
+      `vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=reality&pbk=${keys.publicKey}&sid=zzzz`,
+    ).ok,
+  ).toBe(false);
+  const vlessWs = bypassUri.parseShareUri(
+    'vless://b831381d-6324-4d53-ad4f-8cda48b30811@9.8.7.6:443?security=tls&type=ws&flow=xtls-rprx-vision#WS',
+  );
+  expect(vlessWs.ok).toBe(true);
+  expect(vlessWs.node.outbound.flow).toBeUndefined();
+
+  const trojan = bypassUri.parseShareUri(
+    'trojan://pw123@example.com:443?sni=cdn.example.com&type=ws&path=%2Ftr&host=cdn.example.com#TR-WS',
+  );
+  expect(trojan.ok).toBe(true);
+  expect(trojan.node.outbound.transport).toEqual({
+    type: 'ws',
+    path: '/tr',
+    headers: { Host: 'cdn.example.com' },
+  });
+
+  const ssSip002 = bypassUri.parseShareUri(
+    `ss://${Buffer.from('aes-256-gcm:pass123').toString('base64')}@2.3.4.5:8388#SS1`,
+  );
+  expect(ssSip002.ok).toBe(true);
+  expect(ssSip002.node.outbound.method).toBe('aes-256-gcm');
+
+  const ssLegacy = bypassUri.parseShareUri(
+    `ss://${Buffer.from('chacha20-ietf-poly1305:pw@2.3.4.5:8388').toString('base64')}#SS2`,
+  );
+  expect(ssLegacy.ok).toBe(true);
+  expect(ssLegacy.node.outbound.server_port).toBe(8388);
+
+  const hy2 = bypassUri.parseShareUri(
+    'hy2://secret@hy.example.com:443?sni=hy.example.com&obfs=salamander&obfs-password=obfspw#HY2',
+  );
+  expect(hy2.ok).toBe(true);
+  expect(hy2.node.outbound.obfs).toEqual({ type: 'salamander', password: 'obfspw' });
+
+  const vmess = bypassUri.parseShareUri(
+    `vmess://${Buffer.from(
+      JSON.stringify({
+        add: 'vm.example.com',
+        port: '443',
+        id: 'b831381d-6324-4d53-ad4f-8cda48b30811',
+        aid: '0',
+        scy: 'auto',
+        net: 'grpc',
+        path: 'svc',
+        tls: 'tls',
+        sni: 'vm.example.com',
+        ps: 'VM-gRPC',
+      }),
+    ).toString('base64')}`,
+  );
+  expect(vmess.ok).toBe(true);
+  expect(vmess.node.outbound.transport).toEqual({ type: 'grpc', service_name: 'svc' });
+
+  const tuic = bypassUri.parseShareUri(
+    'tuic://b831381d-6324-4d53-ad4f-8cda48b30811:pw@tuic.example.com:443?sni=tuic.example.com&congestion_control=bbr#TUIC',
+  );
+  expect(tuic.ok).toBe(true);
+  expect(tuic.node.outbound.congestion_control).toBe('bbr');
+
+  // WireGuard: буквальный '+' в query-параметре не теряется при разборе URLSearchParams.
+  const wg = bypassUri.parseShareUri(
+    `wg://${encodeURIComponent(keys.privateKey)}@1.2.3.4:51820?publickey=${warpClient.WARP_PEER_PUBLIC_KEY}&address=10.0.0.2/32&reserved=12,34,56#WG`,
+  );
+  expect(wg.ok).toBe(true);
+  expect(wg.node.endpoint.peers[0].public_key).toBe(warpClient.WARP_PEER_PUBLIC_KEY);
+  expect(wg.node.endpoint.peers[0].reserved).toEqual([12, 34, 56]);
+
+  // Base64-подписка.
+  const subPayload = Buffer.from(
+    `${vless.node.raw}\n${trojan.node.raw}\ninvalid://line\n`,
+  ).toString('base64');
+  const sub = bypassUri.parseSubscriptionText(subPayload);
+  expect(sub.ok).toBe(true);
+  expect(sub.nodes).toHaveLength(2);
+  expect(sub.skipped).toBe(1);
+
+  // Публичное представление узла не содержит секретов.
+  const pub = bypassUri.toPublicNode(vless.node);
+  expect(pub).toEqual({
+    id: vless.node.id,
+    type: 'vless',
+    name: 'DE Reality',
+    host: '1.2.3.4',
+    port: 443,
+  });
+
+  // Для VLESS/Trojan правило ip_is_private не добавляется (чтобы DNS резолвился на сервере).
+  const vlessCfg = bypassUri.buildSingBoxConfig({ node: vless.node, listenPort: 23455 });
+  expect(vlessCfg.route.rules.some((r) => r.ip_is_private)).toBe(false);
+
+  // Мульти-узловой urltest: дедупликация по host:port, приоритет Reality и корректные теги.
+  const dupVless = bypassUri.parseShareUri(
+    `vless://aaaaaaaa-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=reality&pbk=${keys.publicKey}#Dup`,
+  );
+  const multi = bypassUri.buildMultiNodeSingBoxConfig({
+    nodes: [trojan.node, vless.node, dupVless.node, wg.node],
+    listenPort: 23457,
+  });
+  expect(multi.nodes).toHaveLength(2);
+  expect(multi.nodes[0].id).toBe(vless.node.id);
+  expect(multi.nodes[1].id).toBe(trojan.node.id);
+  expect(multi.config.outbounds[0].type).toBe('urltest');
+  expect(multi.config.outbounds[0].tag).toBe('proxy-out');
+  expect(multi.config.outbounds[0].outbounds).toEqual(['node-0', 'node-1']);
+  expect(multi.config.route.rules.some((r) => r.ip_is_private)).toBe(false);
+  expect(multi.tagMap['node-0'].name).toBe('DE Reality');
+
+  // Схема sing-box 1.12+ для WARP (WireGuard в endpoints[], ip_is_private, ipv4_only DNS).
+  const warpNode = bypassUri.buildWarpNode(
+    {
+      privateKey: keys.privateKey,
+      peerPublicKey: warpClient.WARP_PEER_PUBLIC_KEY,
+      v4: '172.16.0.2/32',
+      v6: '2606:4700:110::2/128',
+      reserved: [1, 2, 3],
+    },
+    { host: '188.114.96.3', port: 894 },
+  );
+  const cfg = bypassUri.buildSingBoxConfig({ node: warpNode, listenPort: 23456 });
+  expect(cfg.inbounds[0]).toEqual({
+    type: 'mixed',
+    tag: 'mixed-in',
+    listen: '127.0.0.1',
+    listen_port: 23456,
+  });
+  expect(cfg.endpoints[0].type).toBe('wireguard');
+  expect(cfg.endpoints[0].peers[0].reserved).toEqual([1, 2, 3]);
+  expect(cfg.dns.servers.every((s) => typeof s.type === 'string')).toBe(true);
+  expect(cfg.dns.strategy).toBe('ipv4_only');
+  expect(cfg.route.default_domain_resolver).toBe('dns-local');
+  expect(cfg.route.rules.some((r) => r.ip_is_private)).toBe(true);
+});
+
+test('awg-relay: шлёт junk-пакеты перед WireGuard handshake и пробрасывает ответы', async () => {
+  const received = [];
+  const target = dgram.createSocket('udp4');
+  await new Promise((resolve) => target.bind(0, '127.0.0.1', resolve));
+  const targetPort = target.address().port;
+
+  target.on('message', (msg, rinfo) => {
+    received.push(Buffer.from(msg));
+    if (msg.length === 148 && msg[0] === 0x01) {
+      target.send(Buffer.from('wg-reply'), rinfo.port, rinfo.address);
+    }
+  });
+
+  const relay = await awgRelay.startAwgRelay('127.0.0.1', targetPort, { junkCount: 4 });
+  const client = dgram.createSocket('udp4');
+
+  try {
+    const replyPromise = new Promise((resolve) => {
+      client.once('message', (msg) => resolve(msg.toString('utf8')));
+    });
+
+    const handshake = Buffer.alloc(148, 0xaa);
+    handshake[0] = 0x01;
+    client.send(handshake, relay.port, '127.0.0.1');
+
+    expect(await replyPromise).toBe('wg-reply');
+    expect(received).toHaveLength(5);
+    // Первые 4 пакета — случайный мусор с типом > 4, 5-й — сам WireGuard handshake.
+    for (let i = 0; i < 4; i += 1) {
+      expect(received[i].length).toBeGreaterThanOrEqual(40);
+      expect(received[i][0]).toBeGreaterThan(4);
+    }
+    expect(received[4].equals(handshake)).toBe(true);
+  } finally {
+    relay.close();
+    client.close();
+    target.close();
+  }
+});
+
+test('singbox-binary: проверка SHA-256, отмена загрузки и распаковка tar.gz / zip', async () => {
+  const payload = Buffer.from('#!/bin/sh\necho ok\n', 'utf8');
+  const tarGz = makeTarGz('sing-box-1.12.12-linux-amd64/sing-box', payload);
+  expect(singboxBinary.extractFromTarGz(tarGz, 'sing-box').equals(payload)).toBe(true);
+
+  const zipBuf = createZip([
+    { name: 'sing-box-1.12.12-windows-amd64/sing-box.exe', data: payload },
+  ]);
+  expect(singboxBinary.extractFromZip(zipBuf, 'sing-box.exe').equals(payload)).toBe(true);
+
+  const goodHash = crypto.createHash('sha256').update(tarGz).digest('hex');
+  const server = http.createServer((req, res) => {
+    if (req.url === '/slow') {
+      res.writeHead(200, { 'content-length': String(10 * 1024 * 1024) });
+      res.write(Buffer.alloc(1024, 1));
+      return;
+    }
+    res.writeHead(200, { 'content-length': String(tarGz.length) });
+    res.end(tarGz);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-sb-dl-'));
+
+  const prevE2e = process.env.OCTO_E2E;
+  const prevUrl = process.env.OCTO_SINGBOX_DOWNLOAD_URL;
+  const prevHash = process.env.OCTO_SINGBOX_SHA256;
+  const prevBin = process.env.OCTO_SINGBOX_BIN;
+  process.env.OCTO_E2E = '1';
+  delete process.env.OCTO_SINGBOX_BIN;
+
+  try {
+    // Отмена во время медленной загрузки.
+    process.env.OCTO_SINGBOX_DOWNLOAD_URL = `http://127.0.0.1:${port}/slow`;
+    process.env.OCTO_SINGBOX_SHA256 = goodHash;
+    const dlPromise = singboxBinary.ensureBinary(tmpDir);
+    setTimeout(() => singboxBinary.cancelDownload(), 50);
+    await expect(dlPromise).rejects.toThrow(/отменена/);
+
+    // Несовпадение SHA-256 отклоняется до записи бинарника.
+    process.env.OCTO_SINGBOX_DOWNLOAD_URL = `http://127.0.0.1:${port}/sing-box.tar.gz`;
+    process.env.OCTO_SINGBOX_SHA256 = '0'.repeat(64);
+    await expect(singboxBinary.ensureBinary(tmpDir)).rejects.toThrow(/SHA-256/);
+    expect(singboxBinary.findExistingBinary(tmpDir)).toBeNull();
+
+    // Совпадение SHA-256 устанавливает бинарник в userData/bin/ с событиями прогресса.
+    process.env.OCTO_SINGBOX_SHA256 = goodHash;
+    const progressEvents = [];
+    const installed = await singboxBinary.ensureBinary(tmpDir, {
+      onProgress: (ev) => progressEvents.push(ev),
+    });
+    expect(installed.source).toBe('managed');
+    expect(progressEvents.length).toBeGreaterThan(0);
+    expect(progressEvents[progressEvents.length - 1].percent).toBe(100);
+    expect(fs.readFileSync(installed.path).equals(payload)).toBe(true);
+
+    expect(singboxBinary.removeManagedBinary(tmpDir)).toBe(true);
+    expect(singboxBinary.findExistingBinary(tmpDir)).toBeNull();
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
+    else delete process.env.OCTO_E2E;
+    if (prevUrl !== undefined) process.env.OCTO_SINGBOX_DOWNLOAD_URL = prevUrl;
+    else delete process.env.OCTO_SINGBOX_DOWNLOAD_URL;
+    if (prevHash !== undefined) process.env.OCTO_SINGBOX_SHA256 = prevHash;
+    else delete process.env.OCTO_SINGBOX_SHA256;
+    if (prevBin !== undefined) process.env.OCTO_SINGBOX_BIN = prevBin;
+    else delete process.env.OCTO_SINGBOX_BIN;
+  }
+});
+
+test('dpi-bypass: покрывает инфраструктурные домены TikTok и не режет TLS при splitEnabled=false', async () => {
+  expect(dpiBypass.isTikTokDomain('www.tiktok.com')).toBe(true);
+  expect(dpiBypass.isTikTokDomain('api16-normal-c-useast1a.tiktokv.com')).toBe(true);
+  expect(dpiBypass.isTikTokDomain('v16-webapp.tiktokcdn-eu.com')).toBe(true);
+  expect(dpiBypass.isTikTokDomain('sf16.ttwstatic.com')).toBe(true);
+  expect(dpiBypass.isTikTokDomain('evil-tiktok.com')).toBe(false);
+  expect(dpiBypass.isTikTokDomain('accounts.google.com')).toBe(false);
+
+  const chunks = [];
+  const echo = net.createServer((sock) => {
+    sock.on('data', (data) => {
+      chunks.push(data.length);
+      sock.write(data);
+    });
+  });
+  await new Promise((resolve) => echo.listen(0, '127.0.0.1', resolve));
+  const echoPort = echo.address().port;
+
+  const prevE2e = process.env.OCTO_E2E;
+  process.env.OCTO_E2E = '1';
+  dpiBypass.setSplitEnabled(false);
+  const proxyPort = await dpiBypass.start();
+
+  try {
+    const client = net.connect(proxyPort, '127.0.0.1');
+    await new Promise((resolve) => client.once('connect', resolve));
+    client.write(`CONNECT 127.0.0.1:${echoPort} HTTP/1.1\r\nHost: 127.0.0.1:${echoPort}\r\n\r\n`);
+    await new Promise((resolve) => {
+      let buf = '';
+      const onData = (c) => {
+        buf += c.toString('latin1');
+        if (buf.includes('\r\n\r\n')) {
+          client.off('data', onData);
+          resolve();
+        }
+      };
+      client.on('data', onData);
+    });
+
+    const payload = Buffer.concat([
+      Buffer.from([0x16, 0x03, 0x01, 0x00, 0x40]),
+      Buffer.alloc(64, 9),
+    ]);
+    client.write(payload);
+    const echoed = await new Promise((resolve) => {
+      let buf = Buffer.alloc(0);
+      client.on('data', (c) => {
+        buf = Buffer.concat([buf, c]);
+        if (buf.length >= payload.length) resolve(buf);
+      });
+    });
+    expect(echoed.subarray(0, payload.length).equals(payload)).toBe(true);
+    // Без DPI-фрагментации (режим SNI-прокси) ClientHello уходит целиком одним пакетом.
+    expect(chunks).toEqual([payload.length]);
+    client.destroy();
+  } finally {
+    dpiBypass.setSplitEnabled(true);
+    dpiBypass.stop();
+    echo.close();
+    if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
+    else delete process.env.OCTO_E2E;
+  }
+});
+
+test('встроенный обход в Electron: РФ VLESS Reality, WARP, подписка с автовыбором и восстановление при старте', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-bypass-e2e-'));
+  const userData = path.join(tmpRoot, 'profile');
+  fs.mkdirSync(userData, { recursive: true });
+  const mockBin = createMockSingBoxScript(tmpRoot);
+
+  const keys = warpClient.generateWireGuardKeyPair();
+  const clientIdB64 = Buffer.from([17, 42, 99]).toString('base64');
+  const rfNode1 = `vless://b831381d-6324-4d53-ad4f-8cda48b30811@10.20.30.40:443?security=reality&sni=www.microsoft.com&fp=chrome&pbk=${keys.publicKey}&sid=ab12#RF-Reality-1`;
+  const rfNode2 = `vless://c931381d-6324-4d53-ad4f-8cda48b30822@10.20.30.41:443?security=reality&sni=www.apple.com&fp=chrome&pbk=${keys.publicKey}&sid=cd34#RF-Reality-2`;
+  const vlessUri =
+    'vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=tls&sni=node1.test#Node-One';
+  const trojanUri = 'trojan://supersecretpw@5.6.7.8:443?sni=node2.test#Node-Two';
+  const subBody = Buffer.from(`${vlessUri}\n${trojanUri}\n`).toString('base64');
+
+  let warpRegCount = 0;
+  let rfPoolHits = 0;
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/warp/reg' && req.method === 'POST') {
+      warpRegCount += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          config: {
+            client_id: clientIdB64,
+            interface: { addresses: { v4: '172.16.0.2', v6: '2606:4700:110::2' } },
+            peers: [{ public_key: warpClient.WARP_PEER_PUBLIC_KEY }],
+          },
+        }),
+      );
+      return;
+    }
+    if (req.url === '/rf-pool') {
+      rfPoolHits += 1;
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(`${rfNode1}\n${rfNode2}\n`);
+      return;
+    }
+    if (req.url === '/sub') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(subBody);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockServer.address().port;
+
+  let app;
+  const launchEnv = {
+    ...process.env,
+    OCTO_E2E: '1',
+    OCTO_USER_DATA: userData,
+    OCTO_HOME_URL: 'about:blank',
+    OCTO_SINGBOX_BIN: mockBin,
+    OCTO_RF_POOL_URL: `http://127.0.0.1:${mockPort}/rf-pool`,
+    OCTO_WARP_API_URL: `http://127.0.0.1:${mockPort}/warp/reg`,
+  };
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: launchEnv,
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(app, (w) => w.url().startsWith('file://'));
+    expect(page).toBeTruthy();
+
+    await page.click('#btnPanel');
+    await page.click('[data-cat-head="region"]');
+    await expect(page.locator('#rowBypassRf')).toBeVisible();
+    await expect(page.locator('#rowBypassWarp')).toBeVisible();
+
+    // 0. Включаем бесплатный обход РФ (VLESS Reality + urltest).
+    await page.click('#rowBypassRf');
+    await expect(page.locator('#rowBypassRf')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#bypassStatusLine')).toContainText('VLESS Reality');
+    await expect(page.locator('#btnBypassRfRefresh')).toBeVisible();
+    expect(rfPoolHits).toBeGreaterThanOrEqual(1);
+    const rfProxy = await app.evaluate(({ session }) =>
+      session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+    );
+    expect(rfProxy).toMatch(/SOCKS5 127\.0\.0\.1:\d+/);
+
+    // 1. Переключаемся на Cloudflare WARP.
+    await page.click('#rowBypassWarp');
+    await expect(page.locator('#rowBypassWarp')).toHaveAttribute('aria-checked', 'true');
+    await expect(page.locator('#rowBypassRf')).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('#bypassStatusLine')).toContainText('Cloudflare WARP');
+    expect(warpRegCount).toBe(1);
+
+    const warpProxy = await app.evaluate(({ session }) =>
+      session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+    );
+    expect(warpProxy).toMatch(/SOCKS5 127\.0\.0\.1:\d+/);
+
+    // 2. Смена узла WARP продвигает индекс эндпоинта.
+    const idxBefore = readState(userData).bypass?.warpEndpointIndex;
+    await page.click('#btnBypassWarpRotate');
+    await expect.poll(() => readState(userData).bypass?.warpEndpointIndex).toBe(idxBefore + 1);
+
+    // 3. Импорт подписки с двумя узлами: по умолчанию включается Автовыбор (urltest).
+    await page.fill('#bypassUriInput', `http://127.0.0.1:${mockPort}/sub`);
+    await page.click('[data-cmd="bypassApplyInput"]');
+    await expect(page.locator('#bypassNodeRow')).toBeVisible();
+    await expect(page.locator('#bypassNodeSelect')).toHaveValue('__auto__');
+    await expect(page.locator('#bypassStatusLine')).toContainText('Автовыбор');
+    // Поле ввода очистилось, а секреты не утекли в текст UI.
+    await expect(page.locator('#bypassUriInput')).toHaveValue('');
+    await expect(page.locator('#bypassStatusLine')).not.toContainText('b831381d');
+
+    // Ручной выбор второго узла в списке.
+    const secondNodeId = await page
+      .locator('#bypassNodeSelect option')
+      .nth(2)
+      .getAttribute('value');
+    await page.selectOption('#bypassNodeSelect', secondNodeId);
+    await expect(page.locator('#bypassStatusLine')).toContainText('Node-Two');
+
+    // 4. Перезапуск восстанавливает активный узел встроенного обхода до загрузки ленты.
+    await app.close();
+    app = null;
+
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: launchEnv,
+    });
+    await app.firstWindow();
+    const restarted = await waitForWindow(app, (w) => w.url().startsWith('file://'));
+    await expect
+      .poll(() =>
+        app.evaluate(({ session }) =>
+          session.fromPartition('persist:octo-tiktok').resolveProxy('https://www.tiktok.com/'),
+        ),
+      )
+      .toMatch(/SOCKS5 127\.0\.0\.1:\d+/);
+
+    // 5. Ручной прокси вытесняет встроенный обход.
+    await restarted.evaluate(() => window.octo.cmd('regionProxyApply', 'socks5://127.0.0.1:1080'));
+    await expect.poll(() => readState(userData).bypass?.mode).toBe('off');
+  } finally {
+    await app?.close();
+    mockServer.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

@@ -1,0 +1,673 @@
+      <header class="baronly" id="baronly" hidden>
+        <div class="baronly-row">
+          <span class="baronly-title" id="barTitle" data-i18n-skip>TikTok</span>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBarPrev"
+            title="Предыдущее видео"
+            aria-label="Предыдущее видео"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12.5 4.5 7 10l5.5 5.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn baronly-play"
+            id="btnBarPlay"
+            title="Играть / пауза"
+            aria-label="Играть"
+          >
+            <svg class="ico-play" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7.4 4.9 15.3 10l-7.9 5.1z" fill="currentColor" />
+            </svg>
+            <svg
+              class="ico-pause"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M7.2 5v10M12.8 5v10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBarNext"
+            title="Следующее видео"
+            aria-label="Следующее видео"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M7.5 4.5 13 10l-5.5 5.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBarPip"
+            title="Картинка в картинке"
+            aria-label="Картинка в картинке"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3.2" y="4.6" width="13.6" height="10.8" rx="2" />
+              <rect x="10.4" y="9.2" width="5" height="4.4" rx="1" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBarExit"
+            title="Выйти из режима (Esc)"
+            aria-label="Выйти из режима «только полоса»"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            >
+              <path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4" />
+            </svg>
+          </button>
+        </div>
+        <div class="baronly-row baronly-row--volume">
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBarMute"
+            title="Звук вкл/выкл"
+            aria-label="Звук"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 8h2.4L10 5v10L6.4 12H4z" />
+              <path d="M13 8.2a2.6 2.6 0 0 1 0 3.6" />
+              <path d="M15.2 6.4a5.2 5.2 0 0 1 0 7.2" />
+            </svg>
+          </button>
+          <input
+            id="barVolume"
+            class="volume-range baronly-range"
+            type="range"
+            min="0"
+            max="200"
+            step="1"
+            value="100"
+            aria-label="Громкость"
+          />
+          <span class="volume-value" id="barVolumeValue">100 %</span>
+        </div>
+      </header>
+
+      <header class="pipbar" id="pipbar" hidden>
+        <div class="pip-row">
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipPrev"
+            title="Предыдущее видео (Ctrl+Shift+←)"
+            aria-label="Предыдущее видео"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12.5 4.5 7 10l5.5 5.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn pip-play"
+            id="btnPipPlay"
+            title="Играть / пауза"
+            aria-label="Играть"
+          >
+            <svg class="ico-play" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M7.4 4.9 15.3 10l-7.9 5.1z" fill="currentColor" />
+            </svg>
+            <svg
+              class="ico-pause"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2.2"
+              stroke-linecap="round"
+              aria-hidden="true"
+            >
+              <path d="M7.2 5v10M12.8 5v10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipNext"
+            title="Следующее видео (Ctrl+Shift+→)"
+            aria-label="Следующее видео"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M7.5 4.5 13 10l-5.5 5.5" />
+            </svg>
+          </button>
+          <span class="pip-title" id="pipTitle" data-i18n-skip>TikTok</span>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipAuto"
+            title="Автолистание"
+            aria-label="Автолистание"
+            aria-pressed="true"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M4 8.5A4.5 4.5 0 0 1 8.5 4H16" />
+              <path d="m13.5 1.5 2.5 2.5-2.5 2.5" />
+              <path d="M16 11.5A4.5 4.5 0 0 1 11.5 16H4" />
+              <path d="m6.5 18.5-2.5-2.5 2.5-2.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipAdaptive"
+            title="Адаптивный режим"
+            aria-label="Адаптивный режим"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="4.5" width="14" height="11" rx="2" />
+              <rect x="7" y="7" width="6" height="6" rx="1" stroke-dasharray="2 1.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn is-on"
+            id="btnPipTop"
+            title="Поверх всех окон в PiP (Ctrl+Shift+O)"
+            aria-label="Поверх всех окон в PiP"
+            aria-pressed="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 17v5" />
+              <path
+                d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipHideBar"
+            title="Скрыть полосу PiP (F9)"
+            aria-label="Скрыть полосу PiP"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="4" width="14" height="12" rx="2" />
+              <path d="M3 8h14" />
+              <path d="M10 14V10M8 12l2-2 2 2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipClose"
+            title="Выйти из PiP (Esc)"
+            aria-label="Выйти из картинки в картинке"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3.5" y="4.5" width="13" height="11" rx="2" />
+              <path d="M12.5 11.5L7.5 8M7.5 8h3.2M7.5 8v3.2" />
+            </svg>
+          </button>
+        </div>
+        <div class="pip-scrub">
+          <button
+            type="button"
+            class="pip-rewind"
+            id="btnPipRewind"
+            title="Назад на 10 секунд"
+            aria-label="Назад на 10 секунд"
+          >
+            −10
+          </button>
+          <input
+            id="pipSeek"
+            class="pip-seek"
+            type="range"
+            min="0"
+            max="1000"
+            step="1"
+            value="0"
+            aria-label="Перемотка видео"
+          />
+          <span class="pip-time" id="pipTime" data-i18n-skip>0:00</span>
+        </div>
+      </header>
+
+      <header class="titlebar" id="titlebar">
+        <div class="brand" title="TikTok Octo">
+          <img
+            class="brand-mark"
+            src="assets/octo-logo-mark.png"
+            alt="TikTok Octo"
+            draggable="false"
+          />
+          <span class="sr-only">TikTok Octo</span>
+        </div>
+
+        <nav class="nav" id="navGroup" aria-label="Навигация по странице">
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnBack"
+            title="Назад (Alt+←)"
+            aria-label="Назад"
+            disabled
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m15 18-6-6 6-6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnForward"
+            title="Вперёд (Alt+→)"
+            aria-label="Вперёд"
+            disabled
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="m9 18 6-6-6-6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnReload"
+            title="Обновить (Ctrl+R)"
+            aria-label="Обновить"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <path d="M21 3v6h-6" />
+            </svg>
+          </button>
+          <button type="button" class="icon-btn" id="btnHome" title="Главная" aria-label="Главная">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M3 10.5 12 3l9 7.5" />
+              <path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" />
+            </svg>
+          </button>
+        </nav>
+
+        <div class="spacer" aria-hidden="true"></div>
+
+        <div class="page-pill" id="pagePill">
+          <svg
+            class="pill-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3 12h18" />
+            <path
+              d="M12 3a13.5 13.5 0 0 1 3.6 9A13.5 13.5 0 0 1 12 21a13.5 13.5 0 0 1-3.6-9A13.5 13.5 0 0 1 12 3Z"
+            />
+          </svg>
+          <span class="unread" id="unreadBadge" hidden></span>
+          <span class="status-dot" id="statusDot"></span>
+          <span class="page-title" id="pageTitle" data-i18n-skip>TikTok</span>
+        </div>
+
+        <div class="spacer" aria-hidden="true"></div>
+
+        <div class="actions" id="actionsGroup" aria-label="Режимы">
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPip"
+            title="Картинка в картинке (Ctrl+Shift+P)"
+            aria-label="Картинка в картинке"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4" />
+              <rect x="12" y="13" width="10" height="7" rx="2" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnMute"
+            title="Звук (Ctrl+Shift+M)"
+            aria-label="Звук"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="ico-sound"
+            >
+              <path
+                d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
+              />
+              <path d="M16 9a5 5 0 0 1 0 6" />
+              <path d="M19.364 18.364a9 9 0 0 0 0-12.728" />
+            </svg>
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              class="ico-muted"
+            >
+              <path
+                d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"
+              />
+              <path d="m16 9 6 6" />
+              <path d="m22 9-6 6" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnTop"
+            title="Поверх всех окон (Ctrl+Shift+O)"
+            aria-label="Поверх всех окон"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 17v5" />
+              <path
+                d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <div class="tools" id="toolsGroup" aria-label="Инструменты">
+          <button
+            type="button"
+            class="icon-btn panel-toggle"
+            id="btnPluginsActive"
+            title="Активные плагины"
+            aria-label="Активные плагины"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                d="M4 7h3a1 1 0 0 0 1-1V5a2 2 0 0 1 4 0v1a1 1 0 0 0 1 1h3a1 1 0 0 1 1 1v3a1 1 0 0 0 1 1h1a2 2 0 0 1 0 4h-1a1 1 0 0 0-1 1v3a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-1a2 2 0 0 0-4 0v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a2 2 0 0 0 0-4h-1a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1"
+              />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn panel-toggle"
+            id="btnChat"
+            title="Сообщения сбоку (Ctrl+Shift+C)"
+            aria-label="Сообщения сбоку"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              <path d="M8 9h8M8 13h5" />
+            </svg>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          class="icon-btn panel-toggle agent-topbar-btn"
+          id="btnAgent"
+          title="Окти (Ctrl+Shift+A)"
+          aria-label="ИИ-агент Окти"
+          aria-pressed="false"
+          hidden
+        >
+          <img
+            class="agent-topbar-avatar"
+            id="btnAgentAvatar"
+            src="assets/octi-normal.png"
+            alt="Окти"
+            draggable="false"
+          />
+          <span class="agent-topbar-dot" id="btnAgentDot" aria-hidden="true"></span>
+        </button>
+
+        <div
+          class="tools plugin-tools plugin-status-widgets is-group-empty"
+          id="pluginStatusWidgets"
+          aria-label="Виджеты плагинов"
+        ></div>
+
+        <div
+          class="tools plugin-tools is-group-empty"
+          id="pluginToolsGroup"
+          aria-label="Кнопки плагинов"
+        ></div>
+
+        <div
+          class="tools custom-tools is-group-empty"
+          id="customToolsGroup"
+          aria-label="Свои кнопки"
+        ></div>
+
+        <button
+          type="button"
+          class="settings-btn panel-toggle"
+          id="btnPanel"
+          title="Настройки (Ctrl+,)"
+          aria-label="Настройки"
+          aria-keyshortcuts="Control+Comma Control+Shift+B"
+          aria-pressed="false"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.9"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path
+              d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+            />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+          <span class="settings-label">Настройки</span>
+        </button>
+
+        <div class="win-controls" id="winControls">
+          <button type="button" class="win-btn" id="btnMin" title="Свернуть" aria-label="Свернуть">
+            <svg
+              viewBox="0 0 20 20"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            >
+              <path d="M5 10h10" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="win-btn"
+            id="btnMax"
+            title="Развернуть"
+            aria-label="Развернуть"
+          >
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect class="ico-max" x="5.6" y="5.6" width="8.8" height="8.8" rx="1.6" />
+              <g class="ico-restore" stroke-linecap="round">
+                <path d="M7.6 7.4V5.9h6.5v6.5h-1.5" />
+                <rect x="5.9" y="7.9" width="6.2" height="6.2" rx="1.2" />
+              </g>
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="win-btn win-btn--close"
+            id="btnClose"
+            title="Закрыть"
+            aria-label="Закрыть"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linecap="round"
+            >
+              <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="progress" id="progress"><span></span></div>
+        <div class="download" id="download" hidden><span id="downloadFill"></span></div>
+      </header>

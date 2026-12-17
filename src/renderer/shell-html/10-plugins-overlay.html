@@ -1,0 +1,427 @@
+    <div
+      class="panel panel--plugins"
+      id="pluginsPanel"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pluginsHeadTitle"
+      hidden
+    >
+      <div class="panel-dialog" id="pluginsDialog">
+        <header class="panel-head">
+          <div class="panel-brand" aria-hidden="true">
+            <img src="assets/octo-logo-mark.png" alt="" draggable="false" />
+          </div>
+          <div class="panel-head-text">
+            <span class="panel-head-title" id="pluginsHeadTitle">Плагины</span>
+            <span class="panel-head-version" id="pluginsVersion" data-i18n-skip></span>
+          </div>
+          <div class="plugins-head-actions">
+            <button
+              type="button"
+              class="plugins-btn plugins-btn--tonal"
+              id="btnTelegram"
+              title="Открыть t.me/octo_plugins"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                aria-hidden="true"
+              >
+                <path
+                  d="m21 4-3.4 15.2c-.2.9-.8 1.1-1.6.7l-4.3-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4L16.8 7c.4-.3-.1-.5-.6-.2L7.3 12.6l-4.2-1.3c-.9-.3-.9-.9.2-1.3L19.8 3c.8-.3 1.5.2 1.2 1Z"
+                />
+              </svg>
+              <span data-i18n-skip>Telegram</span>
+            </button>
+            <button
+              type="button"
+              class="plugins-btn plugins-btn--tonal"
+              id="btnInstallUrl"
+              title="Установить по ссылке или owner/repo"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2-2a3.5 3.5 0 0 0-5-5l-1.1 1.1" />
+                <path d="M11.5 8.5a3.5 3.5 0 0 0-5 0l-2 2a3.5 3.5 0 0 0 5 5l1.1-1.1" />
+              </svg>
+              <span>По ссылке / GitHub</span>
+            </button>
+            <button type="button" class="plugins-btn plugins-btn--primary" id="btnInstallFile">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M10 3.5v8" />
+                <path d="m6.8 8.4 3.2 3.2 3.2-3.2" />
+                <path d="M4 14.5v1a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5v-1" />
+              </svg>
+              <span>Установить из файла</span>
+            </button>
+            <button
+              type="button"
+              class="panel-close"
+              id="btnPluginsClose"
+              title="Закрыть (Esc)"
+              aria-label="Закрыть"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+              </svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="plugins-nav">
+          <div class="plugins-categories" role="tablist" aria-label="Категории менеджера плагинов">
+            <button
+              type="button"
+              class="plugins-cat-chip is-active"
+              role="tab"
+              id="tabPluginsInstalled"
+              data-manager-cat="installed"
+              aria-selected="true"
+            >
+              <svg
+                class="plugins-cat-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3.2" y="3.2" width="5.8" height="5.8" rx="1.5" />
+                <rect x="11" y="3.2" width="5.8" height="5.8" rx="1.5" />
+                <rect x="3.2" y="11" width="5.8" height="5.8" rx="1.5" />
+                <path d="m11.2 14.1 1.9 1.9 3.8-4.1" />
+              </svg>
+              <span>Установленные</span>
+              <span class="nav-badge" id="badgeInstalled" data-i18n-skip hidden></span>
+            </button>
+            <button
+              type="button"
+              class="plugins-cat-chip"
+              role="tab"
+              id="tabPluginsLibrary"
+              data-manager-cat="library"
+              aria-selected="false"
+            >
+              <svg
+                class="plugins-cat-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3.5 6.8 10 3.3l6.5 3.5v6.4L10 16.7l-6.5-3.5V6.8Z" />
+                <path d="m3.5 6.8 6.5 3.5 6.5-3.5M10 10.3v6.4" />
+              </svg>
+              <span>Библиотека плагинов</span>
+              <span
+                class="nav-badge nav-badge--update"
+                id="badgeLibraryUpdates"
+                data-i18n-skip
+                hidden
+              ></span>
+            </button>
+            <button
+              type="button"
+              class="plugins-cat-chip"
+              role="tab"
+              id="tabPluginsSettings"
+              data-manager-cat="settings"
+              aria-selected="false"
+            >
+              <svg
+                class="plugins-cat-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="10" cy="10" r="2.7" />
+                <path
+                  d="M10 3.2v1.6M10 15.2v1.6M3.2 10h1.6M15.2 10h1.6M5.2 5.2l1.1 1.1M13.7 13.7l1.1 1.1M14.8 5.2l-1.1 1.1M6.3 13.7l-1.1 1.1"
+                />
+              </svg>
+              <span>Настройки</span>
+            </button>
+          </div>
+
+          <div class="plugins-library-toolbar" id="pluginsLibraryToolbar" hidden>
+            <div class="plugins-search-wrap">
+              <svg
+                class="plugins-search-icon"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                aria-hidden="true"
+              >
+                <circle cx="9" cy="9" r="5.2" />
+                <path d="m13 13 4 4" />
+              </svg>
+              <input
+                type="search"
+                id="pluginsLibrarySearch"
+                class="plugins-search-input"
+                placeholder="Поиск плагинов…"
+                aria-label="Поиск по библиотеке плагинов"
+              />
+            </div>
+            <button
+              type="button"
+              class="plugins-btn plugins-btn--tonal plugins-update-all-btn"
+              id="btnUpdateAll"
+              hidden
+            >
+              Обновить всё
+            </button>
+            <button
+              type="button"
+              class="plugins-icon-btn"
+              id="btnRefreshLibrary"
+              title="Обновить библиотеку"
+              aria-label="Обновить библиотеку"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6L16.5 7.2" />
+                <path d="M16.5 3.6v3.6h-3.6" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="plugins-url-bar" id="pluginsUrlBar" hidden>
+          <input
+            type="text"
+            class="text-input plugins-url-input"
+            id="pluginsUrlInput"
+            placeholder="owner/repo или https://…/plugin.octoplugin"
+            aria-label="Ссылка на плагин или GitHub"
+          />
+          <button type="button" class="plugins-btn plugins-btn--primary" id="btnInstallUrlSubmit">
+            Установить
+          </button>
+          <button type="button" class="plugins-btn plugins-btn--outlined" id="btnInstallUrlCancel">
+            Отмена
+          </button>
+        </div>
+
+        <div class="plugins-body">
+          <aside class="plugins-sidebar" aria-label="Список плагинов">
+            <div class="plugins-sidebar-head">
+              <div class="plugins-sidebar-heading">
+                <span class="plugins-sidebar-title" id="pluginsSidebarTitle">Установленные</span>
+              </div>
+              <button
+                type="button"
+                class="plugins-icon-btn"
+                id="btnReloadDev"
+                title="Перезагрузить dev-плагины"
+                aria-label="Перезагрузить dev-плагины"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M16.5 10a6.5 6.5 0 1 1-1.9-4.6L16.5 7.2" />
+                  <path d="M16.5 3.6v3.6h-3.6" />
+                </svg>
+              </button>
+            </div>
+
+            <div class="plugins-list" id="installedList"></div>
+            <p class="plugins-sidebar-empty" id="installedEmpty" hidden>Плагинов пока нет</p>
+
+            <div class="plugins-list" id="pluginsLibraryList" hidden></div>
+            <p class="plugins-sidebar-empty" id="pluginsLibrarySidebarEmpty" hidden>
+              Ничего не найдено
+            </p>
+
+            <div class="plugins-sidebar-foot">
+              <button type="button" class="plugins-util-btn" id="btnFolder" title="Папка плагинов">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M3.2 5.5a1.5 1.5 0 0 1 1.5-1.5h3.5l1.6 1.8h5.5a1.5 1.5 0 0 1 1.5 1.5v7.2a1.5 1.5 0 0 1-1.5 1.5H4.7a1.5 1.5 0 0 1-1.5-1.5V5.5Z"
+                  />
+                </svg>
+                <span>Папка</span>
+              </button>
+              <button type="button" class="plugins-util-btn" id="btnDocs">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M4.2 4.3A1.5 1.5 0 0 1 5.7 3h8.6a1.5 1.5 0 0 1 1.5 1.5v11a1.5 1.5 0 0 1-1.5 1.5H5.7a1.5 1.5 0 0 1-1.5-1.5V4.3Z"
+                  />
+                  <path d="M7.2 7.2h5.6M7.2 10.2h5.6M7.2 13.2h3.6" />
+                </svg>
+                <span>Документация</span>
+              </button>
+              <button
+                type="button"
+                class="plugins-util-btn"
+                id="btnRules"
+                title="Правила публикации"
+              >
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.7"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M10 3.2 15.6 5.4v4.4c0 3.4-2.3 6.1-5.6 7-3.3-.9-5.6-3.6-5.6-7V5.4L10 3.2Z"
+                  />
+                  <path d="m7.7 10.1 1.7 1.7 3.1-3.3" />
+                </svg>
+                <span>Публикация</span>
+              </button>
+            </div>
+          </aside>
+
+          <main class="plugins-detail" id="pluginsContent">
+            <div class="plugin-detail" id="pluginDetail" hidden></div>
+            <div class="plugin-detail" id="pluginsLibraryDetail" hidden></div>
+            <div class="plugin-detail plugins-settings-view" id="pluginsSettingsView" hidden></div>
+            <div class="plugins-empty-stage" id="pluginsLibraryStateStage" hidden>
+              <div class="telegram-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <rect x="4" y="4" width="7" height="7" rx="1.6" />
+                  <rect x="13" y="4" width="7" height="7" rx="1.6" />
+                  <rect x="4" y="13" width="7" height="7" rx="1.6" />
+                  <rect x="13" y="13" width="7" height="7" rx="1.6" />
+                </svg>
+              </div>
+              <h3 id="pluginsLibraryStateTitle">Библиотека плагинов</h3>
+              <p id="pluginsLibraryStateDesc">Загружаем список плагинов с GitHub…</p>
+              <div class="telegram-actions">
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--primary"
+                  id="btnRetryLibrary"
+                  hidden
+                >
+                  Повторить
+                </button>
+              </div>
+            </div>
+            <div class="plugins-empty-stage" id="telegramPanel" hidden>
+              <div class="telegram-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
+                  <path
+                    d="m21 4-3.4 15.2c-.2.9-.8 1.1-1.6.7l-4.3-3.2-2.1 2c-.2.2-.4.4-.9.4l.3-4.4L16.8 7c.4-.3-.1-.5-.6-.2L7.3 12.6l-4.2-1.3c-.9-.3-.9-.9.2-1.3L19.8 3c.8-.3 1.5.2 1.2 1Z"
+                  />
+                </svg>
+              </div>
+              <h3>Плагинов пока нет</h3>
+              <p>
+                Выберите плагин в Библиотеке плагинов, скачайте из Telegram-канала t.me/octo_plugins
+                или установите файл .octoplugin.
+              </p>
+              <div class="telegram-actions">
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--primary"
+                  id="btnOpenLibraryEmpty"
+                >
+                  Открыть библиотеку плагинов
+                </button>
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--tonal"
+                  id="btnInstallFileInline"
+                >
+                  Установить из файла
+                </button>
+                <button
+                  type="button"
+                  class="plugins-btn plugins-btn--outlined"
+                  id="btnTelegramEmpty"
+                >
+                  Открыть t.me/octo_plugins
+                </button>
+              </div>
+            </div>
+          </main>
+        </div>
+        <div class="plugins-drop-overlay" id="pluginsDropOverlay" hidden>
+          <div class="plugins-drop-card">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 4v10" />
+              <path d="m8 10 4 4 4-4" />
+              <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+            </svg>
+            <span>Перетащите .octoplugin или .zip для установки</span>
+          </div>
+        </div>
+      </div>
+      <div class="plugins-toast" id="pluginsToast" hidden></div>
+    </div>

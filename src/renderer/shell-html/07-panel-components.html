@@ -1,0 +1,1152 @@
+          <section class="panel-cat" data-cat="components">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catComponentsHead"
+              data-cat-head="components"
+              aria-expanded="false"
+              aria-controls="catComponents"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <rect x="3" y="3.5" width="6" height="6" rx="1.4" />
+                  <rect x="11" y="3.5" width="6" height="6" rx="1.4" />
+                  <rect x="3" y="11" width="6" height="6" rx="1.4" />
+                  <path d="M14 11v6M11 14h6" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Компоненты</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catComponents"
+              role="group"
+              aria-labelledby="catComponentsHead"
+              hidden
+            >
+              <div
+                class="comp-subtabs"
+                id="compSubTabs"
+                role="tablist"
+                aria-label="Разделы конструктора компонентов"
+              >
+                <button
+                  type="button"
+                  class="comp-subtab is-active"
+                  data-comp-tab="topbar"
+                  role="tab"
+                  aria-selected="true"
+                  aria-controls="compTabTopbar"
+                >
+                  <span>Полоса</span>
+                  <span class="comp-subtab-badge" id="compTabBadgeTopbar" hidden></span>
+                </button>
+                <button
+                  type="button"
+                  class="comp-subtab"
+                  data-comp-tab="element"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="compTabElement"
+                  tabindex="-1"
+                >
+                  <span>Элемент</span>
+                  <span class="comp-subtab-badge" id="compTabBadgeElement" hidden></span>
+                </button>
+                <button
+                  type="button"
+                  class="comp-subtab"
+                  data-comp-tab="style"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="compTabStyle"
+                  tabindex="-1"
+                >
+                  <span>Стиль</span>
+                </button>
+                <button
+                  type="button"
+                  class="comp-subtab"
+                  data-comp-tab="presets"
+                  role="tab"
+                  aria-selected="false"
+                  aria-controls="compTabPresets"
+                  tabindex="-1"
+                >
+                  <span>Пресеты</span>
+                </button>
+              </div>
+
+              <div class="comp-quick-bar" id="compQuickBar">
+                <button
+                  type="button"
+                  class="comp-quick-btn"
+                  id="compUndoBtn"
+                  title="Отменить изменение"
+                  aria-label="Отменить изменение"
+                  disabled
+                >
+                  ↩ Отменить
+                </button>
+                <button
+                  type="button"
+                  class="comp-quick-btn"
+                  id="compRedoBtn"
+                  title="Повторить изменение"
+                  aria-label="Повторить изменение"
+                  disabled
+                >
+                  ↪ Повторить
+                </button>
+                <button
+                  type="button"
+                  class="comp-quick-btn"
+                  id="compCopyStyleBtn"
+                  title="Скопировать стиль компонента"
+                  aria-label="Скопировать стиль компонента"
+                >
+                  Копировать стиль
+                </button>
+                <button
+                  type="button"
+                  class="comp-quick-btn"
+                  id="compPasteStyleBtn"
+                  title="Вставить скопированный стиль"
+                  aria-label="Вставить скопированный стиль"
+                  disabled
+                >
+                  Вставить стиль
+                </button>
+                <button
+                  type="button"
+                  class="comp-quick-btn comp-quick-btn--accent"
+                  id="compPickElementBtn"
+                >
+                  Выбрать кликом
+                </button>
+              </div>
+
+              <div class="comp-shared-header" id="compSharedHeader" hidden>
+                <div class="comp-preview-card" id="compPreviewCard">
+                  <div class="comp-preview-top">
+                    <div class="comp-preview-meta">
+                      <span class="comp-preview-cap">Предпросмотр</span>
+                      <span
+                        class="comp-preview-target"
+                        id="compPreviewTargetName"
+                        data-i18n-skip
+                      ></span>
+                    </div>
+                    <div
+                      class="comp-preview-states"
+                      id="compPreviewStateTabs"
+                      role="tablist"
+                      aria-label="Состояние предпросмотра"
+                    >
+                      <button
+                        type="button"
+                        class="comp-preview-state is-active"
+                        data-preview-state="normal"
+                        role="tab"
+                        aria-selected="true"
+                      >
+                        Обычный
+                      </button>
+                      <button
+                        type="button"
+                        class="comp-preview-state"
+                        data-preview-state="hover"
+                        role="tab"
+                        aria-selected="false"
+                        tabindex="-1"
+                      >
+                        Наведение
+                      </button>
+                      <button
+                        type="button"
+                        class="comp-preview-state"
+                        data-preview-state="active"
+                        role="tab"
+                        aria-selected="false"
+                        tabindex="-1"
+                      >
+                        Активный
+                      </button>
+                    </div>
+                  </div>
+                  <div class="comp-preview-stage">
+                    <div class="comp-preview-sample" id="compPreviewSample">
+                      <span
+                        class="comp-preview-icon"
+                        id="compPreviewIcon"
+                        aria-hidden="true"
+                      ></span>
+                      <span class="comp-preview-label" id="compPreviewLabel" data-i18n-skip></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="comp-chips" id="compModifiedChips" hidden></div>
+              </div>
+
+              <div
+                class="comp-tab-panel"
+                id="compTabTopbar"
+                data-comp-panel="topbar"
+                role="tabpanel"
+              >
+                <div class="panel-field panel-field--card">
+                  <div class="comp-builder-head">
+                    <span class="panel-field-label">Пресеты раскладки полосы</span>
+                  </div>
+                  <div class="tb-preset-grid" id="topbarPresetsGrid"></div>
+                </div>
+
+                <div class="panel-field panel-field--card" id="topbarBuilderCard">
+                  <div class="comp-builder-head">
+                    <span class="panel-field-label">Кнопки верхней полосы</span>
+                    <div class="comp-head-actions">
+                      <button
+                        type="button"
+                        class="panel-inline-btn"
+                        id="topbarBuiltinShowAll"
+                        title="Показать все встроенные кнопки"
+                      >
+                        Показать все
+                      </button>
+                      <button
+                        type="button"
+                        class="panel-inline-btn"
+                        id="topbarBtnResetAll"
+                        title="Удалить все свои кнопки"
+                      >
+                        Очистить свои
+                      </button>
+                    </div>
+                  </div>
+
+                  <div class="tb-subsection">
+                    <span class="theme-color-sub"
+                      >Встроенные элементы полосы (показ / скрытие)</span
+                    >
+                    <div class="tb-builtin-chips" id="topbarBuiltinChips"></div>
+                  </div>
+
+                  <div class="tb-subsection" id="topbarCustomWrap">
+                    <div class="comp-builder-head">
+                      <span class="theme-color-sub">Ваши кнопки и разделители</span>
+                      <button
+                        type="button"
+                        class="panel-inline-btn"
+                        id="topbarAddSepBtn"
+                        title="Добавить разделитель в выбранный блок"
+                      >
+                        + Разделитель
+                      </button>
+                    </div>
+                    <div class="tb-custom-list" id="topbarCustomList"></div>
+                    <p class="panel-note tb-empty-note" id="topbarCustomEmpty">
+                      Своих кнопок пока нет — добавьте любую команду, разделитель или ссылку ниже.
+                    </p>
+                  </div>
+
+                  <div class="tb-add-form" id="topbarAddForm">
+                    <div class="panel-row panel-row--static comp-subrow">
+                      <label class="panel-row-label" for="topbarBtnAction">Действие</label>
+                      <select
+                        id="topbarBtnAction"
+                        class="panel-select panel-select--wide"
+                        aria-label="Действие своей кнопки"
+                      ></select>
+                    </div>
+                    <div class="panel-field-row" id="topbarBtnUrlRow" hidden>
+                      <input
+                        id="topbarBtnUrl"
+                        class="panel-input"
+                        type="text"
+                        maxlength="400"
+                        placeholder="/following или https://www.tiktok.com/..."
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-label="Адрес или раздел TikTok"
+                      />
+                    </div>
+                    <div class="tb-form-grid">
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="topbarBtnLabel"
+                          >Подпись (необязательно)</label
+                        >
+                        <input
+                          id="topbarBtnLabel"
+                          class="panel-input"
+                          type="text"
+                          maxlength="40"
+                          placeholder="Только иконка"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                      </div>
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="topbarBtnTooltip">Подсказка</label>
+                        <input
+                          id="topbarBtnTooltip"
+                          class="panel-input"
+                          type="text"
+                          maxlength="100"
+                          placeholder="Как у действия"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                      </div>
+                    </div>
+                    <div class="tb-form-grid">
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="topbarBtnBadge">Бейдж на кнопке</label>
+                        <input
+                          id="topbarBtnBadge"
+                          class="panel-input"
+                          type="text"
+                          maxlength="8"
+                          placeholder="Например, AI или 1"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                      </div>
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="topbarBtnAccentColor"
+                          >Акцентный цвет</label
+                        >
+                        <div class="color-chip-row">
+                          <input
+                            type="color"
+                            class="color-input-native"
+                            id="topbarBtnAccentColor"
+                            aria-label="Акцентный цвет кнопки"
+                          />
+                          <input
+                            type="text"
+                            class="panel-input color-input-hex"
+                            id="topbarBtnAccentHex"
+                            placeholder="Авто"
+                            maxlength="7"
+                            spellcheck="false"
+                            autocomplete="off"
+                          />
+                          <button
+                            type="button"
+                            class="color-reset-btn"
+                            id="topbarBtnAccentReset"
+                            title="Авто"
+                            aria-label="Сбросить акцентный цвет"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="panel-row panel-row--static comp-subrow">
+                      <label class="panel-row-label" for="topbarBtnSlot">Место в полосе</label>
+                      <select
+                        id="topbarBtnSlot"
+                        class="panel-select"
+                        aria-label="Место в верхней полосе"
+                      >
+                        <option value="extra">Свои кнопки (справа)</option>
+                        <option value="nav">Навигация (слева)</option>
+                        <option value="actions">Режимы (PiP / звук)</option>
+                        <option value="tools">Инструменты (стикеры / чат)</option>
+                      </select>
+                    </div>
+                    <div class="panel-row panel-row--static comp-subrow">
+                      <label class="panel-row-label" for="topbarBtnIconType">Иконка кнопки</label>
+                      <select
+                        id="topbarBtnIconType"
+                        class="panel-select"
+                        aria-label="Иконка своей кнопки"
+                      >
+                        <option value="preset">Из набора</option>
+                        <option value="emoji">Эмодзи / символ</option>
+                        <option value="file">Своя картинка</option>
+                        <option value="none">Без иконки (только текст)</option>
+                      </select>
+                    </div>
+                    <div id="topbarBtnIconPresetWrap">
+                      <input
+                        id="topbarBtnIconSearch"
+                        class="panel-input comp-icon-search"
+                        type="search"
+                        placeholder="Поиск иконки…"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-label="Поиск иконки кнопки"
+                      />
+                      <div class="comp-icon-grid" id="topbarBtnIconGrid"></div>
+                    </div>
+                    <div class="comp-emoji-wrap" id="topbarBtnIconEmojiWrap" hidden>
+                      <input
+                        id="topbarBtnIconEmoji"
+                        class="panel-input"
+                        type="text"
+                        maxlength="12"
+                        placeholder="Например, 🎬 или ★"
+                        spellcheck="false"
+                        autocomplete="off"
+                      />
+                      <div class="comp-emoji-chips" id="topbarBtnEmojiChips"></div>
+                    </div>
+                    <div
+                      class="panel-row panel-row--static comp-subrow"
+                      id="topbarBtnIconFileWrap"
+                      hidden
+                    >
+                      <span class="panel-row-label" id="topbarBtnIconFileName">Файл не выбран</span>
+                      <button type="button" class="panel-inline-btn" id="topbarBtnIconPickBtn">
+                        Выбрать файл…
+                      </button>
+                    </div>
+                    <div class="comp-actions">
+                      <button
+                        type="button"
+                        class="panel-inline-btn"
+                        id="topbarBtnCancelEdit"
+                        hidden
+                      >
+                        Отмена
+                      </button>
+                      <button
+                        type="button"
+                        class="panel-inline-btn panel-inline-btn--primary"
+                        id="topbarBtnSubmit"
+                      >
+                        Добавить кнопку
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="comp-tab-panel"
+                id="compTabElement"
+                data-comp-panel="element"
+                role="tabpanel"
+                hidden
+              >
+                <div class="panel-field panel-field--card">
+                  <div class="comp-builder-head">
+                    <span class="panel-field-label">Выбор элемента на любой странице</span>
+                    <button
+                      type="button"
+                      class="comp-chip"
+                      id="compFilterModifiedOnly"
+                      aria-pressed="false"
+                    >
+                      Только изменённые
+                    </button>
+                  </div>
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compPageSelect">Страница</label>
+                    <select
+                      id="compPageSelect"
+                      class="panel-select panel-select--wide"
+                      aria-label="Выбор страницы интерфейса"
+                    ></select>
+                  </div>
+                  <input
+                    id="compSearchInput"
+                    class="panel-input"
+                    type="search"
+                    placeholder="Найти элемент по названию…"
+                    spellcheck="false"
+                    autocomplete="off"
+                    aria-label="Фильтр элементов"
+                  />
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compSelect">Элемент</label>
+                    <select
+                      id="compSelect"
+                      class="panel-select panel-select--wide"
+                      aria-label="Выбор компонента интерфейса"
+                    ></select>
+                  </div>
+                </div>
+
+                <div class="panel-field panel-field--card" id="compLabelRow">
+                  <label class="panel-field-label" for="compLabelInput">Название / текст</label>
+                  <input
+                    id="compLabelInput"
+                    class="panel-input"
+                    type="text"
+                    maxlength="60"
+                    placeholder="По умолчанию"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <div class="panel-field panel-field--card">
+                  <label class="panel-field-label" for="compTooltipInput"
+                    >Подсказка при наведении</label
+                  >
+                  <input
+                    id="compTooltipInput"
+                    class="panel-input"
+                    type="text"
+                    maxlength="100"
+                    placeholder="По умолчанию"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  class="panel-row"
+                  id="compHiddenRow"
+                  role="switch"
+                  aria-checked="false"
+                >
+                  <span class="panel-row-label">Скрыть компонент</span>
+                  <span class="switch" aria-hidden="true"></span>
+                </button>
+
+                <div class="panel-field panel-field--card" id="compIconSection">
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compIconType">Иконка</label>
+                    <select id="compIconType" class="panel-select" aria-label="Тип иконки">
+                      <option value="default">По умолчанию</option>
+                      <option value="preset">Из набора</option>
+                      <option value="emoji">Эмодзи / символ</option>
+                      <option value="file">Своя картинка</option>
+                      <option value="none">Без иконки</option>
+                    </select>
+                  </div>
+                  <div id="compIconPresetWrap" hidden>
+                    <input
+                      id="compIconSearch"
+                      class="panel-input comp-icon-search"
+                      type="search"
+                      placeholder="Поиск иконки…"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-label="Поиск иконки компонента"
+                    />
+                    <div class="comp-icon-cats" id="compIconCatChips">
+                      <button type="button" class="comp-chip is-active" data-icon-cat="all">
+                        Все
+                      </button>
+                      <button type="button" class="comp-chip" data-icon-cat="nav">Навигация</button>
+                      <button type="button" class="comp-chip" data-icon-cat="media">Медиа</button>
+                      <button type="button" class="comp-chip" data-icon-cat="tools">
+                        Инструменты
+                      </button>
+                      <button type="button" class="comp-chip" data-icon-cat="style">Стиль</button>
+                    </div>
+                    <div class="comp-icon-grid" id="compIconPresetGrid"></div>
+                  </div>
+                  <div class="comp-emoji-wrap" id="compIconEmojiWrap" hidden>
+                    <input
+                      id="compIconEmojiInput"
+                      class="panel-input"
+                      type="text"
+                      maxlength="12"
+                      placeholder="Например, 🐙 или ★"
+                      spellcheck="false"
+                      autocomplete="off"
+                    />
+                    <div class="comp-emoji-chips" id="compIconEmojiChips"></div>
+                  </div>
+                  <div class="panel-row panel-row--static comp-subrow" id="compIconFileWrap" hidden>
+                    <span class="panel-row-label" id="compIconFileName">Файл не выбран</span>
+                    <button type="button" class="panel-inline-btn" id="compIconPickBtn">
+                      Выбрать файл…
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="comp-tab-panel"
+                id="compTabStyle"
+                data-comp-panel="style"
+                role="tabpanel"
+                hidden
+              >
+                <div class="panel-field panel-field--card">
+                  <div class="theme-palette-head">
+                    <span class="panel-field-label">Цвета и градиент</span>
+                    <div
+                      class="color-role-tabs color-role-tabs--compact"
+                      id="compColorRoleTabs"
+                      role="tablist"
+                    >
+                      <button
+                        type="button"
+                        class="color-role-tab is-active"
+                        data-comp-color-role="fgColor"
+                        role="tab"
+                        aria-selected="true"
+                      >
+                        Текст
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-comp-color-role="bgColor"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Фон
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-comp-color-role="bgGradientColor"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Градиент
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-comp-color-role="borderColor"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Рамка
+                      </button>
+                    </div>
+                  </div>
+                  <div class="md3-paint-box" id="compPaintBox">
+                    <div class="panel-range-row">
+                      <div class="panel-range-head">
+                        <label class="panel-row-label" for="compColorHue">Оттенок</label>
+                        <span class="panel-range-val" id="compColorHueVal">254°</span>
+                      </div>
+                      <input
+                        id="compColorHue"
+                        class="md3-slider md3-hue-slider"
+                        type="range"
+                        min="0"
+                        max="360"
+                        step="1"
+                        value="254"
+                      />
+                    </div>
+                    <div class="panel-range-row">
+                      <div class="panel-range-head">
+                        <label class="panel-row-label" for="compColorSat">Насыщенность</label>
+                        <span class="panel-range-val" id="compColorSatVal">19 %</span>
+                      </div>
+                      <input
+                        id="compColorSat"
+                        class="md3-slider md3-sat-slider"
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value="19"
+                      />
+                    </div>
+                    <div class="panel-range-row">
+                      <div class="panel-range-head">
+                        <label class="panel-row-label" for="compColorLight">Яркость</label>
+                        <span class="panel-range-val" id="compColorLightVal">59 %</span>
+                      </div>
+                      <input
+                        id="compColorLight"
+                        class="md3-slider md3-light-slider"
+                        type="range"
+                        min="0"
+                        max="100"
+                        step="1"
+                        value="59"
+                      />
+                    </div>
+                    <div class="color-swatch-row" id="compColorSwatches"></div>
+                  </div>
+                  <div class="theme-color-grid theme-color-grid--2x2">
+                    <div class="theme-color-cell">
+                      <label class="theme-color-sub" for="compFgColor">Текст и иконка</label>
+                      <div class="color-chip-row">
+                        <input
+                          type="color"
+                          class="color-input-native"
+                          id="compFgColor"
+                          aria-label="Цвет текста и иконки"
+                        />
+                        <input
+                          type="text"
+                          class="panel-input color-input-hex"
+                          id="compFgHex"
+                          placeholder="Авто"
+                          maxlength="7"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                        <button
+                          type="button"
+                          class="color-reset-btn"
+                          id="compFgReset"
+                          title="Авто"
+                          aria-label="Сбросить цвет текста"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div class="theme-color-cell">
+                      <label class="theme-color-sub" for="compBgColor">Фон</label>
+                      <div class="color-chip-row">
+                        <input
+                          type="color"
+                          class="color-input-native"
+                          id="compBgColor"
+                          aria-label="Цвет фона компонента"
+                        />
+                        <input
+                          type="text"
+                          class="panel-input color-input-hex"
+                          id="compBgHex"
+                          placeholder="Авто"
+                          maxlength="7"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                        <button
+                          type="button"
+                          class="color-reset-btn"
+                          id="compBgReset"
+                          title="Авто"
+                          aria-label="Сбросить цвет фона"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div class="theme-color-cell">
+                      <label class="theme-color-sub" for="compBgGradColor"
+                        >Второй цвет градиента</label
+                      >
+                      <div class="color-chip-row">
+                        <input
+                          type="color"
+                          class="color-input-native"
+                          id="compBgGradColor"
+                          aria-label="Второй цвет градиента"
+                        />
+                        <input
+                          type="text"
+                          class="panel-input color-input-hex"
+                          id="compBgGradHex"
+                          placeholder="Нет"
+                          maxlength="7"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                        <button
+                          type="button"
+                          class="color-reset-btn"
+                          id="compBgGradReset"
+                          title="Выключить градиент"
+                          aria-label="Сбросить градиент"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                    <div class="theme-color-cell">
+                      <label class="theme-color-sub" for="compBorderColor">Рамка</label>
+                      <div class="color-chip-row">
+                        <input
+                          type="color"
+                          class="color-input-native"
+                          id="compBorderColor"
+                          aria-label="Цвет рамки компонента"
+                        />
+                        <input
+                          type="text"
+                          class="panel-input color-input-hex"
+                          id="compBorderHex"
+                          placeholder="Авто"
+                          maxlength="7"
+                          spellcheck="false"
+                          autocomplete="off"
+                        />
+                        <button
+                          type="button"
+                          class="color-reset-btn"
+                          id="compBorderReset"
+                          title="Авто"
+                          aria-label="Сбросить цвет рамки"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="panel-range-row" id="compGradientAngleRow">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compGradientAngle">Угол градиента</label>
+                      <span class="panel-range-val" id="compGradientAngleVal">135°</span>
+                    </div>
+                    <input
+                      id="compGradientAngle"
+                      class="md3-slider"
+                      type="range"
+                      min="0"
+                      max="360"
+                      step="15"
+                      value="135"
+                    />
+                  </div>
+                </div>
+
+                <div class="panel-field panel-field--card">
+                  <span class="panel-field-label">Рамка и эффекты</span>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compBorderWidth">Толщина рамки</label>
+                      <span class="panel-range-val" id="compBorderWidthValue">Авто</span>
+                    </div>
+                    <input
+                      id="compBorderWidth"
+                      class="md3-slider"
+                      type="range"
+                      min="0"
+                      max="6"
+                      step="1"
+                      value="0"
+                    />
+                  </div>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compBorderStyle">Стиль рамки</label>
+                    <select id="compBorderStyle" class="panel-select" aria-label="Стиль рамки">
+                      <option value="">По умолчанию</option>
+                      <option value="solid">Сплошная</option>
+                      <option value="dashed">Пунктирная</option>
+                      <option value="dotted">Точечная</option>
+                      <option value="double">Двойная</option>
+                    </select>
+                  </div>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compShadow">Тень и свечение</label>
+                    <select id="compShadow" class="panel-select" aria-label="Тень и свечение">
+                      <option value="">Без тени</option>
+                      <option value="soft">Мягкая тень</option>
+                      <option value="elevated">Объёмная тень</option>
+                      <option value="glow">Неоновое свечение</option>
+                      <option value="inset">Внутренняя тень</option>
+                    </select>
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compBackdropBlur">Размытие стекла</label>
+                      <span class="panel-range-val" id="compBackdropBlurValue">Выкл</span>
+                    </div>
+                    <input
+                      id="compBackdropBlur"
+                      class="md3-slider"
+                      type="range"
+                      min="0"
+                      max="24"
+                      step="1"
+                      value="0"
+                    />
+                  </div>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compHoverEffect">Эффект наведения</label>
+                    <select id="compHoverEffect" class="panel-select" aria-label="Эффект наведения">
+                      <option value="">По умолчанию</option>
+                      <option value="lift">Подъём</option>
+                      <option value="scale">Увеличение</option>
+                      <option value="glow">Свечение</option>
+                      <option value="pulse">Пульсация</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="panel-field panel-field--card">
+                  <span class="panel-field-label">Типографика и геометрия</span>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compFontPreset">Шрифт</label>
+                    <select id="compFontPreset" class="panel-select" aria-label="Шрифт компонента">
+                      <option value="inherit">Как у интерфейса</option>
+                      <option value="onest">Onest</option>
+                      <option value="google-sans-medium">Google Sans</option>
+                      <option value="inter">Inter</option>
+                      <option value="system">Системный</option>
+                      <option value="mono">Моноширинный</option>
+                      <option value="custom-name">Свой шрифт (название)</option>
+                      <option value="custom-file">Свой файл шрифта</option>
+                    </select>
+                  </div>
+                  <div class="panel-field-row" id="compFontNameRow" hidden>
+                    <input
+                      id="compFontNameInput"
+                      class="panel-input"
+                      type="text"
+                      placeholder="Например, JetBrains Mono"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-label="Название шрифта компонента"
+                    />
+                    <button type="button" class="panel-inline-btn" id="compFontNameApply">
+                      Применить
+                    </button>
+                  </div>
+                  <div class="panel-row panel-row--static comp-subrow" id="compFontFileRow" hidden>
+                    <span class="panel-row-label" id="compFontFileName">Файл не выбран</span>
+                    <button type="button" class="panel-inline-btn" id="compFontPickBtn">
+                      Выбрать файл…
+                    </button>
+                  </div>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compFontWeight">Начертание</label>
+                    <select id="compFontWeight" class="panel-select" aria-label="Начертание шрифта">
+                      <option value="">По умолчанию</option>
+                      <option value="400">Обычное (400)</option>
+                      <option value="500">Среднее (500)</option>
+                      <option value="600">Полужирное (600)</option>
+                      <option value="700">Жирное (700)</option>
+                    </select>
+                  </div>
+
+                  <div class="panel-row panel-row--static comp-subrow">
+                    <label class="panel-row-label" for="compTextTransform">Регистр текста</label>
+                    <select id="compTextTransform" class="panel-select" aria-label="Регистр текста">
+                      <option value="">Обычный</option>
+                      <option value="uppercase">ЗАГЛАВНЫЕ</option>
+                      <option value="lowercase">строчные</option>
+                      <option value="capitalize">С Заглавной</option>
+                    </select>
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compLetterSpacing"
+                        >Межбуквенный интервал</label
+                      >
+                      <span class="panel-range-val" id="compLetterSpacingValue">Авто</span>
+                    </div>
+                    <input
+                      id="compLetterSpacing"
+                      class="md3-slider"
+                      type="range"
+                      min="-1"
+                      max="6"
+                      step="0.5"
+                      value="0"
+                    />
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compFontSize">Размер шрифта</label>
+                      <span class="panel-range-val" id="compFontSizeValue">Авто</span>
+                    </div>
+                    <input
+                      id="compFontSize"
+                      class="md3-slider"
+                      type="range"
+                      min="8"
+                      max="24"
+                      step="1"
+                      value="8"
+                    />
+                  </div>
+
+                  <div class="panel-range-row" id="compIconSizeRow">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compIconSize">Размер иконки</label>
+                      <span class="panel-range-val" id="compIconSizeValue">Авто</span>
+                    </div>
+                    <input
+                      id="compIconSize"
+                      class="md3-slider"
+                      type="range"
+                      min="9"
+                      max="28"
+                      step="1"
+                      value="9"
+                    />
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compRadius">Скругление</label>
+                      <span class="panel-range-val" id="compRadiusValue">Авто</span>
+                    </div>
+                    <input
+                      id="compRadius"
+                      class="md3-slider"
+                      type="range"
+                      min="-1"
+                      max="32"
+                      step="1"
+                      value="-1"
+                    />
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compPaddingX"
+                        >Отступ по горизонтали</label
+                      >
+                      <span class="panel-range-val" id="compPaddingXValue">Авто</span>
+                    </div>
+                    <input
+                      id="compPaddingX"
+                      class="md3-slider"
+                      type="range"
+                      min="-1"
+                      max="32"
+                      step="1"
+                      value="-1"
+                    />
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compPaddingY">Отступ по вертикали</label>
+                      <span class="panel-range-val" id="compPaddingYValue">Авто</span>
+                    </div>
+                    <input
+                      id="compPaddingY"
+                      class="md3-slider"
+                      type="range"
+                      min="-1"
+                      max="20"
+                      step="1"
+                      value="-1"
+                    />
+                  </div>
+
+                  <div class="panel-range-row" id="compHeightRow" hidden>
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compHeight">Высота полосы</label>
+                      <span class="panel-range-val" id="compHeightValue">Авто</span>
+                    </div>
+                    <input
+                      id="compHeight"
+                      class="md3-slider"
+                      type="range"
+                      min="37"
+                      max="72"
+                      step="1"
+                      value="37"
+                    />
+                  </div>
+
+                  <div class="panel-range-row">
+                    <div class="panel-range-head">
+                      <label class="panel-row-label" for="compOpacity">Прозрачность</label>
+                      <span class="panel-range-val" id="compOpacityValue">100 %</span>
+                    </div>
+                    <input
+                      id="compOpacity"
+                      class="md3-slider"
+                      type="range"
+                      min="20"
+                      max="100"
+                      step="5"
+                      value="100"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div
+                class="comp-tab-panel"
+                id="compTabPresets"
+                data-comp-panel="presets"
+                role="tabpanel"
+                hidden
+              >
+                <div class="panel-field panel-field--card">
+                  <span class="panel-field-label">Стили-пресеты для выбранного компонента</span>
+                  <div class="comp-preset-grid" id="compStylePresetsGrid"></div>
+                </div>
+
+                <div class="panel-field panel-field--card">
+                  <span class="panel-field-label">Пакетное применение стиля</span>
+                  <div class="comp-batch-actions">
+                    <button type="button" class="panel-inline-btn" id="compApplyToTopbarBtn">
+                      Ко всем кнопкам полосы
+                    </button>
+                    <button type="button" class="panel-inline-btn" id="compApplyToPageBtn">
+                      Ко всем элементам страницы
+                    </button>
+                  </div>
+                  <p class="panel-note">
+                    Копирует только визуальный стиль (цвета, рамку, тень, шрифт, отступы), не
+                    затрагивая названия и иконки.
+                  </p>
+                </div>
+
+                <div class="panel-field panel-field--card">
+                  <span class="panel-field-label">Пак компонентов (экспорт и импорт)</span>
+                  <div class="comp-batch-actions">
+                    <button
+                      type="button"
+                      class="panel-inline-btn panel-inline-btn--primary"
+                      id="compExportPackBtn"
+                    >
+                      Экспорт пака JSON
+                    </button>
+                    <button type="button" class="panel-inline-btn" id="compImportPackReplaceBtn">
+                      Импорт (заменить)
+                    </button>
+                    <button type="button" class="panel-inline-btn" id="compImportPackMergeBtn">
+                      Импорт (добавить)
+                    </button>
+                  </div>
+                  <p class="panel-note">
+                    Сохраняйте и делитесь настроенными компонентами и раскладкой верхней полосы в
+                    одном JSON-файле.
+                  </p>
+                </div>
+              </div>
+
+              <div class="comp-shared-footer" id="compSharedFooter" hidden>
+                <div class="comp-actions">
+                  <button type="button" class="panel-inline-btn" id="compResetBtn">
+                    Сбросить компонент
+                  </button>
+                  <button type="button" class="panel-inline-btn" id="compResetAllBtn">
+                    Сбросить все
+                  </button>
+                </div>
+                <p class="panel-note">
+                  Изменения применяются сразу. Скрытые кнопки остаются доступны через сочетания
+                  клавиш и палитру команд (Ctrl+K).
+                </p>
+              </div>
+            </div>
+          </section>

@@ -364,6 +364,7 @@ function createView(urlOverride) {
       // Свёрнутое или перекрытое окно не должно замедлять таймеры и видео:
       // иначе ролик замирает и сайт об этом не узнаёт.
       backgroundThrottling: false,
+      v8CacheOptions: 'bypassHeatCheck',
       // Свои preload в контент TikTok не подключаем: страница недоверенная.
       // Единственное исключение — подмена региона: preload ничего не отдаёт
       // странице, contextIsolation и sandbox остаются включёнными.
@@ -482,6 +483,7 @@ function createView(urlOverride) {
       if (
         !isTikTokAuthUrl(url) &&
         !chat.isChatPanelUrl(url) &&
+        !tabs.isFeedUrl(url) &&
         (disposition === 'background-tab' ||
           disposition === 'foreground-tab' ||
           disposition === 'new-window') &&
@@ -493,6 +495,17 @@ function createView(urlOverride) {
         });
         tabs.open(url, { background: disposition === 'background-tab' });
         return { action: 'deny' };
+      }
+      if (tabs.isFeedUrl(url) && tabs.isFeedUrl(wc.getURL())) {
+        const curKind = tabs.feedRouteKind?.(wc.getURL());
+        const nextKind = tabs.feedRouteKind?.(url);
+        if (curKind && curKind === nextKind) {
+          logger.info('view', 'windowOpen feed-to-same-feed ignored', {
+            url: logger.sanitizeUrl(url),
+            disposition,
+          });
+          return { action: 'deny' };
+        }
       }
       logger.info('view', 'windowOpen same-view TikTok', {
         url: logger.sanitizeUrl(url),
@@ -538,21 +551,33 @@ function createView(urlOverride) {
   });
 
   // --- Состояние -----------------------------------------------------------
-  const refresh = () => pushState();
-  for (const event of [
-    'did-start-loading',
-    'did-stop-loading',
-    'did-navigate',
-    'did-navigate-in-page',
-    'page-title-updated',
-  ]) {
+  let navPushTimer = null;
+  const refresh = () => {
+    if (navPushTimer) {
+      clearTimeout(navPushTimer);
+      navPushTimer = null;
+    }
+    pushState();
+  };
+  const scheduleRefresh = () => {
+    if (navPushTimer) return;
+    navPushTimer = setTimeout(() => {
+      navPushTimer = null;
+      pushState();
+    }, 80);
+  };
+  for (const event of ['did-start-loading', 'did-stop-loading', 'did-navigate']) {
     wc.on(event, refresh);
+  }
+  for (const event of ['did-navigate-in-page', 'page-title-updated']) {
+    wc.on(event, scheduleRefresh);
   }
 
   // Предыдущий адрес нужен, чтобы отличить переход на сообщения из ленты от
   // внутреннего перехода уже открытой страницы сообщений, а также свайп ролика
   // в ленте от смены раздела сайта.
   let lastUrl = wc.getURL();
+  let lastNavInPageUrl = '';
   let lastAttemptedUrl = '';
   let lastSpaFeedSwipe = false;
 
@@ -576,6 +601,7 @@ function createView(urlOverride) {
   wc.on('did-navigate', (_event, navUrl, httpResponseCode, httpStatusText) => {
     const previousUrl = lastUrl;
     lastUrl = wc.getURL();
+    lastNavInPageUrl = '';
     navCommittedAt = Date.now();
     const committedUrl = lastUrl || navUrl || '';
     // Сервер ответил реальным HTTP-кодом: сбрасываем флаг предыдущего сбоя,
@@ -619,6 +645,8 @@ function createView(urlOverride) {
     if (chat.interceptNavigation(wc.getURL(), previousUrl)) {
       logger.info('view', 'restored /messages redirected to HOME_URL');
       wc.loadURL(HOME_URL).catch(() => {});
+    } else {
+      chat.noteMainNavigation(wc.getURL(), previousUrl);
     }
   });
 
@@ -633,6 +661,7 @@ function createView(urlOverride) {
     const currentUrl = wc.getURL();
     lastUrl = currentUrl;
     lastSpaFeedSwipe = isFeedVideoRoute(previousUrl) && isFeedVideoRoute(currentUrl);
+    if (currentUrl && currentUrl === previousUrl) return;
     logger.info('view', 'did-navigate-in-page', { url: logger.sanitizeUrl(currentUrl) });
     // SPA сменила ролик: старый QR показывал бы чужую ссылку.
     if (qr.clear()) pushState();
@@ -640,10 +669,11 @@ function createView(urlOverride) {
     rememberUrl(currentUrl);
     stats.noteVideo(currentUrl, { push: false });
     history.noteVideo(currentUrl, wc.getTitle(), { push: false });
-    mpris.scheduleMetadata(900);
+    mpris.scheduleMetadata(1400);
     // SPA-роутер мог успеть уйти на страницу сообщений. Возвращаем ленту:
     // переписка уже открыта панелью слева.
     if (!chat.interceptNavigation(currentUrl, previousUrl)) {
+      chat.noteMainNavigation(currentUrl, previousUrl);
       if (chat.isChatPanelUrl(currentUrl)) chat.scheduleDomDiagnostic(wc, 'view');
       return;
     }
@@ -673,7 +703,7 @@ function createView(urlOverride) {
     windowsMedia.setPlaying(true);
     mpris.setPlaying(true, { skipPositionSync: true });
     if (!briefBlip) {
-      mpris.scheduleMetadata(700);
+      mpris.scheduleMetadata(1400);
     }
     if (playerAppliedToken !== navToken) {
       playerAppliedToken = navToken;
@@ -681,7 +711,7 @@ function createView(urlOverride) {
     }
     if (!briefBlip && now - lastLightRescanAt >= 2500) {
       lastLightRescanAt = now;
-      cosmetics.schedule(900, wc, { force: true, light: true });
+      cosmetics.schedule(1400, wc, { force: true, light: true });
     }
     // Новое видео может быть другим по пропорциям — адаптивный PiP подстроится.
     pip.scheduleFit(600);
@@ -1003,12 +1033,23 @@ function createView(urlOverride) {
     chatEnhancements.scheduleApply(wc, 1500);
     player.apply();
     pushState();
+    if (!chat.isChatPanelUrl(wc.getURL()) && !ctx.chatView && !ctx.chatOpen) {
+      clearTimeout(chatPrewarmTimer);
+      chatPrewarmTimer = setTimeout(() => {
+        chatPrewarmTimer = null;
+        if (!wc.isDestroyed()) {
+          chat.prewarm().catch(() => {});
+        }
+      }, 1800);
+      if (typeof chatPrewarmTimer.unref === 'function') chatPrewarmTimer.unref();
+    }
   });
 
   // Зависший рендерер: звук из медиа-пайплайна может ещё играть, но страница
   // уже не отвечает и не перерисовывается. Если сама не очнётся — перезапускаем
   // её, иначе приложение остаётся с «застывшим» кадром навсегда.
   let hangTimer = null;
+  let chatPrewarmTimer = null;
   let lastHangReload = 0;
 
   wc.on('unresponsive', () => {
@@ -1034,6 +1075,10 @@ function createView(urlOverride) {
     clearTimeout(retryTimer);
     clearTimeout(crashTimer);
     clearTimeout(hangTimer);
+    clearTimeout(chatPrewarmTimer);
+    chatPrewarmTimer = null;
+    clearTimeout(navPushTimer);
+    navPushTimer = null;
     clearLoadTimers();
   });
 
@@ -1045,7 +1090,7 @@ function createView(urlOverride) {
   });
 
   const NOISY_SITE_CONSOLE_RE =
-    /data:,octo|deprecatedStyle|sibyl_sdk_collector_init_result|check _loadingTrack fail|\[i18n\] missing key|powerPreference option is currently ignored|\[TikTok desktop app SDK Monitor\]|\[audio-equalizer\]|upgrade-insecure-requests.*report-only/i;
+    /data:,octo|deprecatedStyle|sibyl_sdk_collector_init_result|check _loadingTrack fail|invalid first data segment pos|\[i18n\] missing key|powerPreference option is currently ignored|\[TikTok desktop app SDK Monitor\]|\[audio-equalizer\]|upgrade-insecure-requests.*report-only/i;
   wc.on('console-message', (event) => {
     if (event.level === 'error' || event.level === 'warning') {
       const msg = String(event.message || '');
@@ -1176,10 +1221,12 @@ function createView(urlOverride) {
   wc.on('devtools-closed', () => autoTheme.sync(wc).catch(() => {}));
   wc.on('did-navigate-in-page', () => {
     const currentUrl = wc.getURL();
+    if (currentUrl && currentUrl === lastNavInPageUrl) return;
+    lastNavInPageUrl = currentUrl;
     if (lastSpaFeedSwipe) {
       // Перелистывание роликов внутри ленты: не запускаем полный перескан
       // промо/сайдбара/фреймов и не переинжектим плеер на каждый свайп.
-      cosmetics.schedule(900, wc, { light: true });
+      cosmetics.schedule(1400, wc, { light: true });
     } else {
       cosmetics.schedule(500);
     }

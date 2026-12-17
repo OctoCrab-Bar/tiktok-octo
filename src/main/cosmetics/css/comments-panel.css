@@ -1,0 +1,8 @@
+[class*='DivVideoDetailContainer'] [class*='DivVideoListTabBarWrapper'] {
+  display: none !important;
+}
+html[data-octo-comments-panel='open']
+  [class*='DivVideoDetailContainer']
+  [class*='DivVideoListTabBarWrapper'] {
+  display: flex !important;
+}

@@ -1,0 +1,335 @@
+/* --- Сообщения / Чат (панель, /messages и Business Suite) ---------------- */
+[data-octo-md3-chat-layout='hidden'] {
+  display: none !important;
+}
+
+iframe[data-octo-md3-chat-layout='frame'] {
+  display: block !important;
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  margin: 0 !important;
+  border: 0 !important;
+}
+
+:is([data-octo-md3-chat-layout='host'], [data-octo-md3-chat-layout='host-flush']) {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  margin-inline: 0 !important;
+}
+
+:is([data-octo-md3-chat-layout='flush'], [data-octo-md3-chat-layout='host-flush']) {
+  margin-inline: 0 !important;
+  padding-inline: 0 !important;
+}
+
+[data-octo-md3-chat-layout='sidebar'] {
+  min-width: 348px !important;
+  width: 348px !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  background-color: var(--octo-md-surface-container-low) !important;
+  color: var(--octo-md-on-surface) !important;
+  border-inline-end: 1px solid color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+}
+
+[data-octo-md3-chat-layout='main'] {
+  flex: 1 1 0% !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  background-color: var(--octo-md-surface) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+html[data-octo-md3] [data-octo-md3-chat-clear='1'],
+[data-octo-md3-chat-clear='1'] {
+  margin-inline-start: var(--octo-md-chat-clear, 0px) !important;
+  width: auto !important;
+  max-width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+html[data-octo-md3] [data-octo-md3-chat-clear='pos'],
+[data-octo-md3-chat-clear='pos'] {
+  inset-inline-start: var(--octo-md-chat-clear, 0px) !important;
+  width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+  max-width: calc(100% - var(--octo-md-chat-clear, 0px)) !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+
+[data-octo-s-clst] {
+  background-color: var(--octo-md-surface-container-low) !important;
+  color: var(--octo-md-on-surface) !important;
+  border-inline-end: 1px solid color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+}
+
+[data-octo-s-clst] [data-octo-s-clst],
+[data-octo-md3-chat-layout='sidebar'] [data-octo-s-clst] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-inline-end: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-cmn] {
+  background-color: var(--octo-md-surface) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+:is([data-octo-md3-chat-layout='host'], [data-octo-md3-chat-layout='host-flush'])
+  [data-octo-s-cmnf] {
+  flex: 1 1 0% !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+}
+
+[data-octo-md3-surface='card'][data-octo-md3-surface='card'][data-octo-md3-surface='card'] {
+  background-color: var(--octo-md-surface-container-low) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 40%, transparent) !important;
+}
+
+[data-octo-s-crow]:not([data-octo-md3-probe]) {
+  background-color: transparent !important;
+  color: var(--octo-md-on-surface) !important;
+  border-radius: 6px !important;
+  margin-bottom: 2px !important;
+  transition:
+    background-color calc(0.15s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.2s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-crow]:first-child {
+  border-top-left-radius: 12px !important;
+  border-top-right-radius: 12px !important;
+}
+
+[data-octo-s-crow]:last-child {
+  border-bottom-left-radius: 12px !important;
+  border-bottom-right-radius: 12px !important;
+}
+
+[data-octo-s-citm]
+  :where(span, p, div, strong, label, h1, h2, h3, h4):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-octo-streak]):not([data-octo-streak] *):not(
+    [data-e2e='inbox-badge']
+  ):not([class*='Avatar' i]):not([data-octo-s-pri]):not([data-octo-s-pri] *):not(
+    [data-octo-s-ton]
+  ):not([data-octo-s-ton] *) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-crow]:hover {
+  background-color: var(--octo-md-state-hover) !important;
+}
+
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact],
+[data-octo-s-crow][data-octo-s-crow]:is(
+    [aria-selected='true'],
+    [aria-current='true'],
+    [data-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='Selected'],
+    [class*='selected']
+  ),
+[data-octo-md3-surface='chat-active'][data-octo-md3-surface='chat-active'][data-octo-md3-surface='chat-active'] {
+  border: 0 !important;
+  border-radius: 14px !important;
+  background-color: var(--octo-md-secondary-container) !important;
+  background-image: none !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+}
+
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact]::before,
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact]:not([data-octo-md3-ripple])::after,
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup])::before,
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup]):not([data-octo-md3-ripple])::after {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-s-cact][data-octo-s-cact][data-octo-s-cact]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup]) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-s-cact][data-octo-s-cact]
+  :where(span, p, div, strong, a, h1, h2, h3, h4):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-streak]):not([data-octo-streak] *):not([data-e2e='inbox-badge']):not(
+    [class*='Avatar' i]
+  ) {
+  color: var(--octo-md-on-secondary-container) !important;
+}
+
+/* Строка списка, которую сайт подсвечивает светлым :hover (классы не известны
+     заранее — строку находит скрипт по цвету): тональная подсветка MD3. */
+html[data-octo-md3]
+  [data-octo-md3-surface='chat-hover'][data-octo-md3-surface='chat-hover'][data-octo-md3-surface='chat-hover'],
+[data-octo-md3-surface='chat-hover'][data-octo-md3-surface='chat-hover'][data-octo-md3-surface='chat-hover'] {
+  border-radius: 14px !important;
+  background-color: var(--octo-md-surface-container-high) !important;
+  background-image: none !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]::before,
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]:not([data-octo-md3-ripple])::after,
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup])::before,
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup]):not([data-octo-md3-ripple])::after {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]
+  :where(div, section, li, a, button):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-e2e='inbox-badge']):not([class*='Avatar' i]):not(
+    [data-e2e*='more' i]
+  ):not([aria-haspopup]) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+[data-octo-s-chov][data-octo-s-chov][data-octo-s-chov]
+  :where(span, p, div, strong, h1, h2, h3, h4):not([class*='Badge' i]):not(
+    [data-octo-md3-accent='badge']
+  ):not([data-octo-s-bdg] *):not([data-octo-streak]):not([data-octo-streak] *):not(
+    [data-e2e='inbox-badge']
+  ):not([class*='Avatar' i]) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+/* Замер собственного цвета сайта: на время замера снятой подложки переходы
+     выключены, иначе getComputedStyle вернёт промежуточный цвет, а возврат
+     подложки покажет белую вспышку. */
+[data-octo-md3-probe],
+[data-octo-md3-probe] * {
+  transition: none !important;
+}
+
+[data-octo-md3-fg='on-surface'] {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-md3-fg='inverse'] {
+  color: var(--octo-md-inverse-on-surface) !important;
+}
+
+[data-octo-md3-fg='const-white'] {
+  color: #ffffff !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.72) !important;
+}
+
+[data-octo-md3-icon='on-surface'] {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-md3-icon='inverse'] {
+  color: var(--octo-md-inverse-on-surface) !important;
+}
+
+[data-octo-md3-icon='const-white'] {
+  color: #ffffff !important;
+}
+
+[data-octo-md3-icon='fill'],
+[data-octo-md3-icon='fill-stroke'] {
+  fill: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-md3-icon='stroke'],
+[data-octo-md3-icon='fill-stroke'] {
+  stroke: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-md3-icon='inverse-fill'],
+[data-octo-md3-icon='inverse-fill-stroke'] {
+  fill: var(--octo-md-inverse-on-surface) !important;
+}
+
+[data-octo-md3-icon='inverse-stroke'],
+[data-octo-md3-icon='inverse-fill-stroke'] {
+  stroke: var(--octo-md-inverse-on-surface) !important;
+}
+
+[data-octo-md3-icon='const-fill'],
+[data-octo-md3-icon='const-fill-stroke'] {
+  fill: #ffffff !important;
+}
+
+[data-octo-md3-icon='const-stroke'],
+[data-octo-md3-icon='const-fill-stroke'] {
+  stroke: #ffffff !important;
+}
+
+[data-octo-s-cbub] {
+  border-radius: 12px !important;
+}
+
+[data-octo-s-chin] {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 50%, transparent) !important;
+}
+
+[data-octo-s-chin]
+  :where(
+    [contenteditable='true'],
+    [contenteditable='plaintext-only'],
+    [role='textbox'],
+    input,
+    textarea
+  ) {
+  background-color: transparent !important;
+  color: var(--octo-md-on-surface) !important;
+  caret-color: var(--octo-md-primary) !important;
+}
+
+input::placeholder,
+textarea::placeholder,
+[contenteditable][data-placeholder]:empty::before,
+[data-octo-s-ph] {
+  color: var(--octo-md-on-surface-variant) !important;
+}

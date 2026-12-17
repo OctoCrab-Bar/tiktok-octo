@@ -1,0 +1,370 @@
+          <section class="panel-cat" data-cat="cosmetics">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catCosmeticsHead"
+              data-cat-head="cosmetics"
+              aria-expanded="false"
+              aria-controls="catCosmetics"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M9.2 3.4 10.4 7l3.6 1.2-3.6 1.2-1.2 3.6-1.2-3.6L4.4 8.2 8 7z" />
+                  <path d="m14.8 12.6.6 1.8 1.8.6-1.8.6-.6 1.8-.6-1.8-1.8-.6 1.8-.6z" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Косметика</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catCosmetics"
+              role="group"
+              aria-labelledby="catCosmeticsHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Тема и цвета</h3>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="themeModeSelect">Тема</label>
+                <select id="themeModeSelect" class="panel-select" aria-label="Тема оформления">
+                  <option value="system">Как в системе</option>
+                  <option value="dark">Тёмная</option>
+                </select>
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowThemeAmoled"
+                role="switch"
+                aria-checked="false"
+                data-cmd="themeAmoled"
+              >
+                <span class="panel-row-label">AMOLED-режим</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowThemeRandomOnStart"
+                role="switch"
+                aria-checked="false"
+                data-cmd="themeRandomOnStart"
+              >
+                <span class="panel-row-label">Новая тема при каждом запуске</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-field" id="themePaletteField">
+                <div class="theme-palette-head">
+                  <span class="panel-field-label" id="themePaletteLabel">Цветовая палитра</span>
+                  <span class="theme-palette-active" id="themePaletteActiveName"></span>
+                </div>
+                <div
+                  class="theme-palettes"
+                  id="themePaletteGrid"
+                  role="radiogroup"
+                  aria-labelledby="themePaletteLabel"
+                ></div>
+                <div class="theme-custom-box" id="themeCustomBox">
+                  <button
+                    type="button"
+                    class="theme-custom-trigger"
+                    id="themeCustomTrigger"
+                    aria-pressed="false"
+                  >
+                    <span class="theme-swatch-wheel theme-swatch-wheel--custom" aria-hidden="true">
+                      <span class="theme-swatch-c1" id="themeCustomWheel1"></span>
+                      <span class="theme-swatch-c2" id="themeCustomWheel2"></span>
+                      <span class="theme-swatch-c3" id="themeCustomWheel3"></span>
+                      <span class="theme-swatch-check">
+                        <svg
+                          viewBox="0 0 20 20"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="2.4"
+                          stroke-linecap="round"
+                          stroke-linejoin="round"
+                        >
+                          <path d="m4.5 10.5 3.6 3.6 7.4-7.8" />
+                        </svg>
+                      </span>
+                    </span>
+                    <span class="theme-custom-text">
+                      <span class="theme-custom-title">Свой цвет</span>
+                      <span class="theme-custom-sub" id="themeCustomSummary">#8c84a9</span>
+                    </span>
+                    <span class="theme-custom-pill">Любой цвет</span>
+                  </button>
+                  <div class="theme-custom-controls" id="themeCustomControls">
+                    <div class="color-role-tabs" id="themeCustomRoleTabs" role="tablist">
+                      <button
+                        type="button"
+                        class="color-role-tab is-active"
+                        data-color-role="primary"
+                        role="tab"
+                        aria-selected="true"
+                      >
+                        Основной
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-color-role="secondary"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Доп.
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-color-role="tertiary"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Третичный
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-color-role="surface"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Фон
+                      </button>
+                      <button
+                        type="button"
+                        class="color-role-tab"
+                        data-color-role="text"
+                        role="tab"
+                        aria-selected="false"
+                      >
+                        Текст
+                      </button>
+                    </div>
+                    <div class="md3-paint-box" id="themeCustomPaintBox">
+                      <div class="panel-range-row">
+                        <div class="panel-range-head">
+                          <label class="panel-row-label" for="themeCustomHue">Оттенок</label>
+                          <span class="panel-range-val" id="themeCustomHueVal">254°</span>
+                        </div>
+                        <input
+                          id="themeCustomHue"
+                          class="md3-slider md3-hue-slider"
+                          type="range"
+                          min="0"
+                          max="360"
+                          step="1"
+                          value="254"
+                        />
+                      </div>
+                      <div class="panel-range-row">
+                        <div class="panel-range-head">
+                          <label class="panel-row-label" for="themeCustomSat">Насыщенность</label>
+                          <span class="panel-range-val" id="themeCustomSatVal">19 %</span>
+                        </div>
+                        <input
+                          id="themeCustomSat"
+                          class="md3-slider md3-sat-slider"
+                          type="range"
+                          min="0"
+                          max="100"
+                          step="1"
+                          value="19"
+                        />
+                      </div>
+                      <div class="panel-range-row">
+                        <div class="panel-range-head">
+                          <label class="panel-row-label" for="themeCustomLight">Яркость</label>
+                          <span class="panel-range-val" id="themeCustomLightVal">59 %</span>
+                        </div>
+                        <input
+                          id="themeCustomLight"
+                          class="md3-slider md3-light-slider"
+                          type="range"
+                          min="5"
+                          max="95"
+                          step="1"
+                          value="59"
+                        />
+                      </div>
+                      <div class="color-swatch-row" id="themeCustomSwatches"></div>
+                    </div>
+                    <div class="theme-color-row">
+                      <label class="theme-color-label" for="themeCustomPrimary">Основной</label>
+                      <input
+                        type="color"
+                        class="color-input-native"
+                        id="themeCustomPrimary"
+                        value="#8c84a9"
+                        aria-label="Основной цвет палитры"
+                      />
+                      <input
+                        type="text"
+                        class="panel-input color-input-hex"
+                        id="themeCustomPrimaryHex"
+                        value="#8c84a9"
+                        maxlength="7"
+                        spellcheck="false"
+                        autocomplete="off"
+                        aria-label="HEX основного цвета"
+                      />
+                    </div>
+                    <div class="theme-color-grid">
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="themeCustomSecondary"
+                          >Дополнительный</label
+                        >
+                        <div class="color-chip-row">
+                          <input
+                            type="color"
+                            class="color-input-native"
+                            id="themeCustomSecondary"
+                            aria-label="Дополнительный цвет"
+                          />
+                          <input
+                            type="text"
+                            class="panel-input color-input-hex"
+                            id="themeCustomSecondaryHex"
+                            placeholder="Авто"
+                            maxlength="7"
+                            spellcheck="false"
+                            autocomplete="off"
+                            aria-label="HEX дополнительного цвета"
+                          />
+                          <button
+                            type="button"
+                            class="color-reset-btn"
+                            id="themeCustomSecondaryReset"
+                            title="Авто"
+                            aria-label="Сбросить дополнительный цвет"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="themeCustomTertiary">Третичный</label>
+                        <div class="color-chip-row">
+                          <input
+                            type="color"
+                            class="color-input-native"
+                            id="themeCustomTertiary"
+                            aria-label="Третичный цвет"
+                          />
+                          <input
+                            type="text"
+                            class="panel-input color-input-hex"
+                            id="themeCustomTertiaryHex"
+                            placeholder="Авто"
+                            maxlength="7"
+                            spellcheck="false"
+                            autocomplete="off"
+                            aria-label="HEX третичного цвета"
+                          />
+                          <button
+                            type="button"
+                            class="color-reset-btn"
+                            id="themeCustomTertiaryReset"
+                            title="Авто"
+                            aria-label="Сбросить третичный цвет"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="themeCustomSurface">Фон</label>
+                        <div class="color-chip-row">
+                          <input
+                            type="color"
+                            class="color-input-native"
+                            id="themeCustomSurface"
+                            aria-label="Цвет фона"
+                          />
+                          <input
+                            type="text"
+                            class="panel-input color-input-hex"
+                            id="themeCustomSurfaceHex"
+                            placeholder="Авто"
+                            maxlength="7"
+                            spellcheck="false"
+                            autocomplete="off"
+                            aria-label="HEX цвета фона"
+                          />
+                          <button
+                            type="button"
+                            class="color-reset-btn"
+                            id="themeCustomSurfaceReset"
+                            title="Авто"
+                            aria-label="Сбросить цвет фона"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <div class="theme-color-cell">
+                        <label class="theme-color-sub" for="themeCustomText">Текст</label>
+                        <div class="color-chip-row">
+                          <input
+                            type="color"
+                            class="color-input-native"
+                            id="themeCustomText"
+                            aria-label="Цвет текста"
+                          />
+                          <input
+                            type="text"
+                            class="panel-input color-input-hex"
+                            id="themeCustomTextHex"
+                            placeholder="Авто"
+                            maxlength="7"
+                            spellcheck="false"
+                            autocomplete="off"
+                            aria-label="HEX цвета текста"
+                          />
+                          <button
+                            type="button"
+                            class="color-reset-btn"
+                            id="themeCustomTextReset"
+                            title="Авто"
+                            aria-label="Сбросить цвет текста"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="theme-custom-actions">
+                      <button type="button" class="panel-inline-btn" id="btnThemeCustomAuto">
+                        Автогармония по основному
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <h3 class="panel-subhead">Элементы сайта</h3>
+              <button type="button" class="panel-row panel-row--hinted" id="btnOpenComponentsCat">
+                <span class="panel-row-label">Редактор компонентов интерфейса</span>
+                <span class="panel-row-sub">Названия, иконки, цвета, шрифты</span>
+              </button>
+              <div class="panel-list" id="panelCosmetics"></div>
+            </div>
+          </section>

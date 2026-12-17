@@ -1,0 +1,332 @@
+/* --- Плеер, прогресс-бар и нижняя панель управления ---------------------- */
+:is([data-octo-md3-surface='player-controls-wrap'], [data-octo-s-psek]):not(:fullscreen *):not(
+    :-webkit-full-screen *
+  ) {
+  opacity: 1 !important;
+}
+
+[data-octo-md3-surface='player-seekbar'][data-octo-md3-seek-wave='1'] {
+  overflow: visible !important;
+  isolation: isolate !important;
+  z-index: 1 !important;
+  touch-action: none !important;
+  -webkit-user-drag: none !important;
+  cursor: pointer;
+}
+
+[data-octo-md3-surface='player-seekbar'][data-octo-md3-seek-rel='1'] {
+  position: relative !important;
+}
+
+[data-octo-s-psek][data-octo-md3-seek-wave='1']
+  *:not(.octo-md3-seek-canvas):not(.octo-md3-seek-markers):not(.octo-md3-seek-marker):not(
+    .octo-md3-seek-segment
+  ) {
+  opacity: 0 !important;
+}
+
+[data-octo-s-psek][data-octo-md3-seek-wave='1'] * {
+  -webkit-user-drag: none !important;
+}
+
+[data-octo-md3-surface='player-seekbar'][data-octo-md3-seek-wave='1']::before {
+  content: '' !important;
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  height: 20px !important;
+  transform: translateY(-50%) !important;
+  background: transparent !important;
+  pointer-events: auto !important;
+}
+
+[data-octo-md3-surface='player-seekbar'][data-octo-md3-seek-drag='1'],
+[data-octo-md3-surface='player-seekbar'][data-octo-md3-seek-drag='1']::before {
+  cursor: grabbing !important;
+}
+
+.octo-md3-seek-canvas {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  width: 100% !important;
+  height: 20px !important;
+  transform: translateY(-50%) !important;
+  pointer-events: none !important;
+  z-index: 3 !important;
+  display: block !important;
+  contain: layout style paint !important;
+}
+
+.octo-md3-seek-markers {
+  position: absolute !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: 50% !important;
+  width: 100% !important;
+  height: 20px !important;
+  transform: translateY(-50%) !important;
+  pointer-events: none !important;
+  z-index: 4 !important;
+  opacity: 1 !important;
+}
+
+.octo-md3-seek-marker {
+  position: absolute !important;
+  top: 50% !important;
+  width: 8px !important;
+  height: 8px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 9999px !important;
+  border: 1.5px solid var(--octo-md-surface, #16121d) !important;
+  background: var(
+    --octo-marker-color,
+    var(--octo-md-tertiary, var(--octo-md-primary, #d0bcff))
+  ) !important;
+  transform: translate(-50%, -50%) scale(1) !important;
+  transition:
+    transform 120ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 120ms ease !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  opacity: 1 !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45) !important;
+  outline: none !important;
+  z-index: 2 !important;
+}
+
+.octo-md3-seek-segment {
+  position: absolute !important;
+  top: 50% !important;
+  height: 5px !important;
+  border-radius: 9999px !important;
+  background: var(--octo-marker-color, var(--octo-md-tertiary, #f2b8b5)) !important;
+  opacity: 0.72 !important;
+  transform: translateY(-50%) !important;
+  pointer-events: auto !important;
+  cursor: pointer !important;
+  z-index: 1 !important;
+}
+
+.octo-md3-seek-segment:hover {
+  opacity: 0.96 !important;
+}
+
+.octo-md3-seek-marker::after {
+  content: '' !important;
+  position: absolute !important;
+  inset: -5px !important;
+}
+
+.octo-md3-seek-marker:hover,
+.octo-md3-seek-marker:focus-visible {
+  transform: translate(-50%, -50%) scale(1.4) !important;
+  background: var(--octo-md-primary, #d0bcff) !important;
+}
+
+[data-octo-s-psek][data-octo-md3-surface='player-seekbar'] [class*='Track'],
+[data-octo-s-psek][data-octo-md3-surface='player-seekbar']
+  > div:first-child:not([data-octo-md3-accent='progress']):not(
+    [data-octo-md3-surface='player-seekbar-thumb']
+  ) {
+  background-color: color-mix(in srgb, var(--octo-md-on-surface) 24%, transparent) !important;
+  border-radius: 9999px !important;
+}
+
+[data-octo-s-psek] [class*='Progress'],
+[data-octo-s-psek] [class*='Played'],
+[data-octo-s-psek] [class*='Fill'],
+[data-octo-md3-accent='progress'] {
+  background-color: var(--octo-md-primary) !important;
+  border-radius: 9999px !important;
+  opacity: 1 !important;
+}
+
+[data-octo-s-psek] [class*='Circle'],
+[data-octo-s-psek] [class*='Dot'],
+[data-octo-s-psek] [class*='Thumb'],
+[data-octo-md3-surface='player-seekbar-thumb'] {
+  background-color: var(--octo-md-primary) !important;
+  box-shadow: 0 0 0 2px var(--octo-md-surface-container) !important;
+  opacity: 1 !important;
+}
+
+[data-octo-s-pvol],
+[data-e2e='cinema-playback-panel-volume'],
+[data-cinema-playback-panel='volume'],
+[data-e2e='cinema-playback-control-volume'] [role='group'],
+[data-cinema-playback-control='volume'] [role='group'],
+[data-e2e='cinema-playback-control-volume'],
+[data-cinema-playback-control='volume'],
+[role='slider'][aria-orientation='vertical'],
+[role='slider'][aria-label*='volume' i],
+[role='slider'][aria-label*='sound' i],
+[role='slider'][aria-label*='громкост' i],
+[role='slider'][aria-label*='звук' i] {
+  --ui-shape-text-1-on-primary: var(--octo-md-primary) !important;
+  --tux-v2-color-ui-shape-text-1-on-primary: var(--octo-md-primary) !important;
+  --ui-shape-text-1-on-neutral: var(--octo-md-primary) !important;
+  --tux-v2-color-ui-shape-text-1-on-neutral: var(--octo-md-primary) !important;
+}
+
+[data-octo-md3-surface='player-volume-slider'],
+[data-e2e='cinema-playback-panel-volume'],
+[data-cinema-playback-panel='volume'],
+[data-e2e='cinema-playback-control-volume'] [role='group'],
+[data-cinema-playback-control='volume'] [role='group'],
+[data-e2e='cinema-playback-panel-speed'],
+[data-cinema-playback-panel='speed'] {
+  z-index: 20 !important;
+}
+
+:is(
+    [data-octo-md3-surface='player-volume-slider'],
+    [data-e2e='cinema-playback-panel-volume'],
+    [data-cinema-playback-panel='volume'],
+    [data-e2e='cinema-playback-control-volume'] [role='group'],
+    [data-cinema-playback-control='volume'] [role='group']
+  )
+  input[type='range'] {
+  accent-color: var(--octo-md-primary) !important;
+  background-color: transparent !important;
+}
+
+:is(
+    [data-octo-md3-surface='player-volume-slider'],
+    [data-e2e='cinema-playback-panel-volume'],
+    [data-cinema-playback-panel='volume'],
+    [data-e2e='cinema-playback-control-volume'] [role='group'],
+    [data-cinema-playback-control='volume'] [role='group']
+  )
+  input[type='range']::-webkit-slider-thumb {
+  background-color: var(--octo-md-primary) !important;
+  border: 1.5px solid var(--octo-md-surface-container-high) !important;
+  border-radius: 9999px !important;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.45),
+    0 0 0 1.5px var(--octo-md-surface-container-high) !important;
+  opacity: 1 !important;
+}
+
+:is(
+    [data-octo-md3-surface='player-volume-slider'],
+    [data-e2e='cinema-playback-panel-volume'],
+    [data-cinema-playback-panel='volume'],
+    [data-e2e='cinema-playback-control-volume'] [role='group'],
+    [data-cinema-playback-control='volume'] [role='group']
+  )
+  input[type='range']::-moz-range-thumb {
+  background-color: var(--octo-md-primary) !important;
+  border: 1.5px solid var(--octo-md-surface-container-high) !important;
+  border-radius: 9999px !important;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.45),
+    0 0 0 1.5px var(--octo-md-surface-container-high) !important;
+  opacity: 1 !important;
+}
+
+[data-octo-md3-surface='player-volume-thumb'],
+[data-octo-s-pvol]
+  :is(
+    [class*='Circle' i],
+    [class*='Dot' i],
+    [class*='Thumb' i],
+    [class*='Handle' i],
+    [class*='Knob' i]
+  ) {
+  background-color: var(--octo-md-primary) !important;
+  border-radius: 9999px !important;
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.42),
+    0 0 0 2px var(--octo-md-surface-container-high) !important;
+  opacity: 1 !important;
+}
+
+[data-octo-md3-surface='player-controls'] {
+  opacity: 1 !important;
+  background-color: transparent !important;
+  background-image: none !important;
+  border-top: none !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-pctl]
+  :where(div, span, p, label, time, button, [role='button'], svg):not([data-octo-s-pop]):not(
+    [data-octo-s-pop] *
+  ):not([data-octo-s-tip]):not([data-octo-s-tip] *):not(
+    [data-e2e='cinema-playback-panel-volume'] *
+  ):not([data-cinema-playback-panel='volume'] *):not([data-octo-s-sw] *):not([data-octo-s-swof] *) {
+  opacity: 1 !important;
+}
+
+[data-octo-s-pctl]
+  :where(
+    div,
+    span,
+    p,
+    label,
+    time,
+    a,
+    strong,
+    button,
+    [role='button'],
+    svg,
+    g,
+    path,
+    circle,
+    rect,
+    line,
+    polyline,
+    polygon,
+    ellipse,
+    use
+  ):not([data-octo-md3-accent='switch']):not([data-octo-s-sw] *):not(
+    [data-octo-md3-accent='switch-off']
+  ):not([data-octo-s-swof] *):not([data-octo-md3-accent='switch-thumb']):not(
+    [data-octo-md3-accent='switch-track']
+  ):not([data-octo-md3-accent='progress']):not([data-octo-md3-surface='player-seekbar']):not(
+    [data-octo-s-psek] *
+  ):not([data-octo-md3-surface='player-seekbar-thumb']):not(
+    [data-octo-md3-surface='player-volume-slider']
+  ):not([data-octo-s-pvol] *):not([data-octo-md3-surface='player-volume-thumb']):not(
+    [data-e2e='cinema-playback-panel-volume']
+  ):not([data-e2e='cinema-playback-panel-volume'] *):not([data-cinema-playback-panel='volume']):not(
+    [data-cinema-playback-panel='volume'] *
+  ):not([class*='Badge' i]):not([data-octo-md3-accent='badge']):not(
+    [data-octo-md3-icon='active']
+  ):not([data-octo-md3-icon='active'] *):not([data-octo-md3-action='active']):not(
+    [data-octo-md3-action='active'] *
+  ):not([data-octo-md3-probe]):not([data-octo-md3-probe] *) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-pctl]
+  :is(button, [role='button']):not([class*='PlayOverlay']):not([class*='VideoMask']):not(
+    [class*='ClickArea']
+  ):not([role='switch']):not([role='slider']):not([role='option']):not(
+    [data-octo-s-pop] button
+  ):not([data-e2e='cinema-playback-panel-speed'] button):not([data-octo-md3-accent='switch']):not(
+    [data-octo-md3-accent='switch-off']
+  ):not([data-octo-md3-accent='switch-thumb']):not([data-octo-md3-surface='player-volume-thumb']) {
+  background-color: transparent !important;
+  border-radius: 9999px !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-pctl]
+  :is(button, [role='button']):not([class*='PlayOverlay']):not([class*='VideoMask']):not(
+    [class*='ClickArea']
+  ):not([role='switch']):not([role='slider']):not([role='option']):not(
+    [data-octo-s-pop] button
+  ):not([data-e2e='cinema-playback-panel-speed'] button):not([data-octo-md3-accent='switch']):not(
+    [data-octo-md3-accent='switch-off']
+  ):not([data-octo-md3-accent='switch-thumb']):not(
+    [data-octo-md3-surface='player-volume-thumb']
+  ):hover {
+  background-color: var(--octo-md-state-hover) !important;
+}

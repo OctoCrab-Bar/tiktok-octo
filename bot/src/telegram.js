@@ -227,3 +227,94 @@ export function setMyCommands(token, commands, scope = null) {
   const payload = scope ? { commands, scope } : { commands };
   return callTelegram(token, 'setMyCommands', payload);
 }
+
+export function deleteMyCommands(token, scope = null) {
+  const payload = scope ? { scope } : {};
+  return callTelegram(token, 'deleteMyCommands', payload);
+}
+
+export function getMe(token) {
+  return callTelegram(token, 'getMe', {});
+}
+
+export function getChat(token, chatId) {
+  return callTelegram(token, 'getChat', {
+    chat_id: chatId,
+  });
+}
+
+export function leaveChat(token, chatId) {
+  return callTelegram(token, 'leaveChat', {
+    chat_id: chatId,
+  });
+}
+
+export function getChatMember(token, chatId, userId) {
+  return callTelegram(token, 'getChatMember', {
+    chat_id: chatId,
+    user_id: Number(userId) || userId,
+  });
+}
+
+export function getChatAdministrators(token, chatId) {
+  return callTelegram(token, 'getChatAdministrators', {
+    chat_id: chatId,
+  });
+}
+
+export function banChatMember(token, chatId, userId, extra = {}) {
+  return callTelegram(token, 'banChatMember', {
+    chat_id: chatId,
+    user_id: Number(userId) || userId,
+    ...extra,
+  });
+}
+
+export function unbanChatMember(token, chatId, userId, extra = {}) {
+  return callTelegram(token, 'unbanChatMember', {
+    chat_id: chatId,
+    user_id: Number(userId) || userId,
+    ...extra,
+  });
+}
+
+export function restrictChatMember(token, chatId, userId, permissions, extra = {}) {
+  return callTelegram(token, 'restrictChatMember', {
+    chat_id: chatId,
+    user_id: Number(userId) || userId,
+    permissions,
+    ...extra,
+  });
+}
+
+export function pinChatMessage(token, chatId, messageId, extra = {}) {
+  return callTelegram(token, 'pinChatMessage', {
+    chat_id: chatId,
+    message_id: messageId,
+    ...extra,
+  });
+}
+
+export function unpinChatMessage(token, chatId, messageId = null) {
+  const payload = { chat_id: chatId };
+  if (messageId) payload.message_id = messageId;
+  return callTelegram(token, 'unpinChatMessage', payload);
+}
+
+export function sendChatAction(token, chatId, action = 'typing') {
+  return callTelegram(token, 'sendChatAction', {
+    chat_id: chatId,
+    action,
+  });
+}
+
+export function getWebhookInfo(token) {
+  return callTelegram(token, 'getWebhookInfo', {});
+}
+
+export function setWebhook(token, url, extra = {}) {
+  return callTelegram(token, 'setWebhook', {
+    url,
+    ...extra,
+  });
+}

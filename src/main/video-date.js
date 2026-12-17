@@ -1018,17 +1018,43 @@ function feedDateScript(locale = 'ru') {
         if (!video.isConnected) continue;
         const rect = video.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) continue;
-        if (typeof video.checkVisibility === 'function') {
-          try {
-            if (!video.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-          } catch {
-            const st = getComputedStyle(video);
-            if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+        const isVisNode = (el) => {
+          if (typeof el.checkVisibility === 'function') {
+            try {
+              if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+                return false;
+              }
+            } catch {
+              /* fallback */
+            }
           }
-        } else {
+          const st = getComputedStyle(el);
+          if (st.display === 'none' || st.visibility === 'hidden') return false;
+          const op = parseFloat(st.opacity);
+          return Number.isNaN(op) || op > 0.01;
+        };
+        let shown = isVisNode(video);
+        if (!shown) {
           const st = getComputedStyle(video);
-          if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') continue;
+          const p = video.parentElement;
+          if (st.display !== 'none' && st.visibility !== 'hidden' && p && p.children) {
+            for (let j = 0; j < p.children.length; j += 1) {
+              const ch = p.children[j];
+              if (
+                ch !== video &&
+                String(ch.tagName || '').toUpperCase() === 'TT-VOD-SR-WRAP' &&
+                isVisNode(ch)
+              ) {
+                const srR = ch.getBoundingClientRect();
+                if (srR.width > 40 && srR.height > 40) {
+                  shown = true;
+                  break;
+                }
+              }
+            }
+          }
         }
+        if (!shown) continue;
         const area = rect.width * rect.height;
         const playingBoost = !video.paused && !video.ended ? 1e9 : 0;
         const score = playingBoost + area;
@@ -1311,26 +1337,54 @@ function feedDateScript(locale = 'ru') {
 
     let timer = null;
     let dirtyWhileHidden = false;
+    let scrolling = false;
+    let scrollTimer = null;
+    let dirtyWhileScrolling = false;
     const isScanPaused = () =>
       document.visibilityState === 'hidden' ||
       Boolean(document.fullscreenElement) ||
       Boolean(document.documentElement?.hasAttribute('data-octo-pip'));
+    const isSwiping = () => scrolling || Date.now() < (Number(window.__octoSwipeUntil) || 0);
     const schedule = () => {
-      if (timer) return;
       if (isScanPaused()) {
         dirtyWhileHidden = true;
         return;
       }
+      if (isSwiping()) {
+        dirtyWhileScrolling = true;
+        if (Date.now() < (Number(window.__octoSwipeUntil) || 0) && !scrollTimer) onScroll();
+        return;
+      }
+      if (timer) return;
       timer = setTimeout(() => {
         timer = null;
         if (isScanPaused()) {
           dirtyWhileHidden = true;
           return;
         }
+        if (isSwiping()) {
+          dirtyWhileScrolling = true;
+          if (Date.now() < (Number(window.__octoSwipeUntil) || 0) && !scrollTimer) onScroll();
+          return;
+        }
         dirtyWhileHidden = false;
         scan();
       }, 400);
     };
+    const onScroll = () => {
+      scrolling = true;
+      if (scrollTimer) clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        scrolling = false;
+        scrollTimer = null;
+        if (dirtyWhileScrolling) {
+          dirtyWhileScrolling = false;
+          schedule();
+        }
+      }, 380);
+    };
+    window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+    window.addEventListener('wheel', onScroll, { passive: true, capture: true });
 
     const onVisibility = () => {
       if (!isScanPaused() && dirtyWhileHidden) schedule();
@@ -1367,6 +1421,11 @@ function feedDateScript(locale = 'ru') {
       return null;
     };
     const onMediaEvent = (event) => {
+      if (isSwiping()) {
+        dirtyWhileScrolling = true;
+        if (!scrollTimer) onScroll();
+        return;
+      }
       const pathname = location.pathname;
       const target = event?.target;
       const evType = event?.type || '';
@@ -1410,8 +1469,13 @@ function feedDateScript(locale = 'ru') {
     document.addEventListener('durationchange', onMediaEvent, true);
 
     const IGNORE_MUTATION_SCOPE =
-      '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], xg-loading, xg-poster, xg-start, xg-replay, xg-error, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
+      '[data-octo-md3-surface="player-controls"], [data-octo-md3-surface="player-seekbar"], [class*="SeekBar"], [class*="ProgressBar"], [class*="DivCommentList"], [class*="DivCommentItemContainer"], [class*="DivReplyItem"], [data-e2e="comment-list"], [data-e2e="comment-item"], xg-loading, xg-poster, xg-start, xg-replay, xg-error, xg-buffering, [class*="Loading" i], [class*="Spinner" i], [class*="Buffering" i], xg-text-track, [class*="TextTrack" i], [class*="CaptionContainer" i], [class*="CaptionText" i], [class*="DivCaption" i], [class*="SpanCaption" i], [class*="DivSubtitle" i], [class*="SpanSubtitle" i], [class*="SubtitleContainer" i], [class*="SubtitleText" i], [class*="captions" i], [data-e2e*="caption" i], [data-e2e*="subtitle" i]:not([data-e2e="user-subtitle"])';
     const observer = new MutationObserver((mutations) => {
+      if (isSwiping()) {
+        dirtyWhileScrolling = true;
+        if (!scrollTimer) onScroll();
+        return;
+      }
       for (const m of mutations) {
         if (
           m.target instanceof Element &&
@@ -1466,6 +1530,9 @@ function feedDateScript(locale = 'ru') {
       },
       stop() {
         observer.disconnect();
+        window.removeEventListener('scroll', onScroll, { capture: true });
+        window.removeEventListener('wheel', onScroll, { capture: true });
+        if (scrollTimer) clearTimeout(scrollTimer);
         document.removeEventListener('visibilitychange', onVisibility);
         document.removeEventListener('fullscreenchange', onVisibility, true);
         document.removeEventListener('octo-pip-change', onVisibility);

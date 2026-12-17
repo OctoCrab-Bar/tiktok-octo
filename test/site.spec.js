@@ -394,7 +394,7 @@ app.on('window-all-closed', () => app.quit());
     // 5. Переключение языка RU ↔ EN.
     await page.click('#langBtn');
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.locator('.hero__title')).toContainText('not in a tab');
+    await expect(page.locator('.hero__title')).toContainText('desktop');
     await expect(page.locator('#keyAction')).toContainText('Picture in picture');
     await expect(page.locator('#docsPanel')).toContainText('Plugin development');
     await page.click('#langBtn');

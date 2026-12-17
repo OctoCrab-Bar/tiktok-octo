@@ -125,6 +125,10 @@ jobs:
       - name: Сборка встроенной документации
         run: npm run docs:build
 
+      - name: Инструменты для сборки RPM (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
       - name: Сборка и публикация pre-release
         run: npx electron-builder ${{ matrix.target }} --publish always
         env:

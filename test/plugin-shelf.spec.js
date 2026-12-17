@@ -7,6 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { createOctoMock } = require('../plugins/sdk/octo-mock.js');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Плагин «Полка» в живом Electron:
@@ -82,11 +83,7 @@ test('плагин «Полка»: сохранение, метка, коман�
     );
     await expect.poll(() => site.evaluate(() => document.readyState === 'complete')).toBe(true);
 
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.shelf/'),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.shelf', { label: 'хост плагина' });
 
     // Панель функций: плагин насчитал ноль закладок и предлагает сохранить.
     await page.waitForLoadState('load');

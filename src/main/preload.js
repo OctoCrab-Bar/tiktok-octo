@@ -1,6 +1,14 @@
 'use strict';
 
-const { contextBridge, ipcRenderer, webUtils } = require('electron');
+const { contextBridge, ipcRenderer, webFrame, webUtils } = require('electron');
+
+ipcRenderer.on('octo:trim-memory', () => {
+  try {
+    webFrame.clearCache();
+  } catch {
+    /* ignore */
+  }
+});
 
 /**
  * Мост в renderer-процесс (полоса заголовка).

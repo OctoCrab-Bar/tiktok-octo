@@ -20,7 +20,9 @@ const logger = require('./logger');
  */
 
 const FILE = 'resilience.json';
-const DEFAULT_MEMORY_LIMIT_MB = 2500;
+const DEFAULT_MEMORY_LIMIT_MB = 1500;
+const SOFT_TRIM_RATIO = 0.65;
+const TRIM_COOLDOWN_MS = 30_000;
 const MAX_RELOADS = 3;
 const RELOAD_COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -30,6 +32,7 @@ let safeMode = false;
 let memoryTimer = null;
 let memoryCheckBusy = false;
 let lastMemoryReload = 0;
+let lastTrimAt = 0;
 let memoryReloads = 0;
 
 function guardPath() {
@@ -246,11 +249,27 @@ function setMemoryGuard(value) {
   toast(ctx.memoryGuard ? 'Проверка памяти включена' : 'Проверка памяти выключена');
 }
 
+function readLinuxPssKb(pid) {
+  if (process.platform !== 'linux' || !Number.isInteger(pid) || pid <= 0) return 0;
+  try {
+    const text = fs.readFileSync(`/proc/${pid}/smaps_rollup`, 'utf8');
+    const match = /^Pss:\s+(\d+)\s+kB$/m.exec(text);
+    return match ? Number(match[1]) || 0 : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function memoryUsed() {
   try {
     return app.getAppMetrics().reduce((sum, metric) => {
-      const kb = Number(metric?.memory?.workingSetSize) || 0;
-      return sum + kb;
+      // На Linux workingSetSize (RSS) многократно суммирует общие библиотеки Chromium
+      // по всем процессам; Pss из smaps_rollup даёт реальное потребление памяти.
+      const pss = readLinuxPssKb(metric?.pid);
+      if (pss > 0) return sum + pss;
+      const priv = Number(metric?.memory?.privateBytes) || 0;
+      const ws = Number(metric?.memory?.workingSetSize) || 0;
+      return sum + (priv > 0 ? priv : ws);
     }, 0);
   } catch {
     return 0;
@@ -286,13 +305,97 @@ function isPlayingVideo(wc) {
   return Promise.race([check, timeout]);
 }
 
+function trimMemory({ aggressive = false, reason = 'guard' } = {}) {
+  const now = Date.now();
+  if (!aggressive && now - lastTrimAt < TRIM_COOLDOWN_MS) {
+    return { skipped: true, hibernatedTabs: 0, disposedChat: false };
+  }
+  lastTrimAt = now;
+
+  let hibernatedTabs = 0;
+  let disposedChat = false;
+  try {
+    const tabs = require('./tabs');
+    if (typeof tabs.unloadInactive === 'function') {
+      hibernatedTabs = Number(tabs.unloadInactive({ maxAgeMs: aggressive ? 0 : 60_000 })) || 0;
+    }
+  } catch {
+    /* tabs ещё не готов */
+  }
+  try {
+    const chat = require('./chat');
+    if (typeof chat.disposeIfClosed === 'function') {
+      disposedChat = Boolean(chat.disposeIfClosed());
+    }
+  } catch {
+    /* chat ещё не готов */
+  }
+  if (!ctx.chatOpen) {
+    try {
+      require('./chat-bridge').clearMediaCache?.();
+    } catch {
+      /* chat-bridge ещё не готов */
+    }
+  }
+
+  const winHidden = Boolean(
+    ctx.win && !ctx.win.isDestroyed() && (!ctx.win.isVisible() || ctx.win.isMinimized()),
+  );
+  const skipActive = !aggressive && reason !== 'window-hidden' && !winHidden;
+  let activeWc = null;
+  if (skipActive) {
+    try {
+      activeWc = require('./app-context').activeContents?.() || ctx.view?.webContents || null;
+    } catch {
+      activeWc = ctx.view?.webContents || null;
+    }
+  }
+
+  const targets = [
+    skipActive ? null : ctx.win?.webContents,
+    ctx.view?.webContents,
+    skipActive && ctx.chatOpen ? null : ctx.chatView?.webContents,
+    skipActive && ctx.chatOpen ? null : ctx.customChatView?.webContents,
+  ];
+  try {
+    const tabs = require('./tabs');
+    if (typeof tabs.allWebContents === 'function') {
+      targets.push(...tabs.allWebContents());
+    }
+  } catch {
+    /* ignore */
+  }
+  const seenTargets = new Set();
+  for (const wc of targets) {
+    if (!wc || wc.isDestroyed() || seenTargets.has(wc)) continue;
+    seenTargets.add(wc);
+    if (skipActive && wc === activeWc) continue;
+    try {
+      wc.send('octo:trim-memory');
+    } catch {
+      /* ignore */
+    }
+  }
+  logger.debug('resilience', 'trimMemory', { reason, aggressive, hibernatedTabs, disposedChat });
+  return { hibernatedTabs, disposedChat };
+}
+
 async function checkMemory() {
   if (memoryCheckBusy || ctx.memoryGuard === false || ctx.offline) return;
   const wc = ctx.view?.webContents;
   if (!wc || wc.isDestroyed()) return;
 
-  const kb = memoryUsed();
+  let kb = memoryUsed();
   const limitMb = memoryLimitMb();
+  const softLimitKb = Math.round(limitMb * 1024 * SOFT_TRIM_RATIO);
+  if (kb < softLimitKb) return;
+  if (kb < limitMb * 1024) {
+    trimMemory({ aggressive: false, reason: 'soft-limit' });
+    return;
+  }
+
+  trimMemory({ aggressive: true, reason: 'hard-limit' });
+  kb = memoryUsed();
   if (kb < limitMb * 1024) return;
   if (memoryReloads >= MAX_RELOADS) return;
 
@@ -309,6 +412,7 @@ async function checkMemory() {
     noteMemoryReload(kb);
     logger.warn('resilience', 'memory guard reload', {
       mb: Math.round(kb / 1024),
+      limitMb,
       reload: memoryReloads,
     });
     toast('Высокий расход памяти — перезапускаю страницу');
@@ -343,6 +447,7 @@ module.exports = {
   applyEco,
   updatePower,
   checkMemory,
+  trimMemory,
   memoryUsed,
   guardPath,
 };

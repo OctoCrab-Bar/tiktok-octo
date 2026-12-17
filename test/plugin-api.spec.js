@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Новые API плагинов: playback, feed, downloads, overlay, i18n, clipboard.
@@ -151,11 +152,7 @@ test('новые API плагинов работают через разреше
       (candidate) => candidate.url() === 'about:blank',
       'страница сайта',
     );
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.api/'),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.api', { label: 'хост плагина' });
 
     // Поддельное видео и кнопка «следующее видео».
     await site.evaluate(() => {
@@ -470,11 +467,7 @@ octo.onActivate(async () => {
       (candidate) => candidate.url() === 'about:blank',
       'страница сайта',
     );
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.ext/'),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.ext', { label: 'хост плагина' });
 
     await site.evaluate(() => {
       const author = document.createElement('span');
@@ -666,11 +659,7 @@ octo.onDeactivate(async () => {
     await expect(page.locator('#appDialog')).toBeHidden();
     expect(await installPromise).toMatchObject({ ok: true });
 
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.deactivate/'),
-      'хост установленного плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.deactivate', { label: 'хост установленного плагина' });
 
     const toggled = await page.evaluate(() =>
       window.octoPlugins.action('toggle', { id: 'app.octo.deactivate', enabled: false }),

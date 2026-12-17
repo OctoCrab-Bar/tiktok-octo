@@ -9,6 +9,7 @@ const { test, expect, _electron: electron } = require('@playwright/test');
 const { createOctoMock } = require('../plugins/sdk/octo-mock.js');
 const { validateManifest } = require('../src/main/plugins/manifest');
 const discordRpc = require('../src/main/plugins/discord-rpc');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Тесты Discord Rich Presence:
@@ -374,11 +375,7 @@ test('Electron E2E: подключение к mock Discord IPC, приватно
       (w) => w.url().startsWith('file://') && w.url().endsWith('/index.html'),
       'main',
     );
-    await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.discord-rpc/'),
-      'plugin host',
-    );
+    await waitForPluginHost(app, 'app.octo.discord-rpc', { label: 'plugin host' });
 
     await page.evaluate(() => window.octo.cmd('plugins'));
     const manager = page.locator('#pluginsPanel');

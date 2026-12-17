@@ -7,6 +7,8 @@ playwright-report/
 .octo-keys/
 src/renderer/plugins-docs/
 AGENTS.md
+docs/agent-rules/
+.rgignore
 opencode.json
 docs/promo/
 brand-svg/

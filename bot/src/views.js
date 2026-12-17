@@ -114,7 +114,7 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
   const { latest } = snapshot;
   const badge = user.badge || 'Пользователь';
   const badgeIconNode = resolveBadgeEmojiNode(badgeMeta?.icon || user.badgeIcon);
-  const versionLine = `${latest.version} · ${latest.dateRu}`;
+  const versionLine = latest.version ? `${latest.version} · ${latest.dateRu}` : latest.dateRu;
   const isStaffMember = Boolean(staffOrIsAdmin);
   const panelBtnLabel =
     typeof staffOrIsAdmin === 'object' && staffOrIsAdmin && staffOrIsAdmin.rank < 60
@@ -134,7 +134,7 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
     ]),
     richButtonsRow([
       {
-        text: `Установить ${latest.version}`,
+        text: latest.version ? `Установить ${latest.version}` : 'Установить клиент',
         icon: 'download',
         fallback: '📦',
         callback_data: 'menu:download',
@@ -176,12 +176,6 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
       },
     ]),
     richButtonsRow([
-      {
-        text: 'Сообщество 🏆',
-        icon: 'sparkle',
-        fallback: '🏆',
-        callback_data: 'menu:community',
-      },
       {
         text: 'Поддержать',
         icon: 'heart',
@@ -315,10 +309,12 @@ export function renderDownload(user, snapshot) {
   const notes = trimReleaseNotes(latest.body);
 
   const blocks = [
-    richTitle('download', '📦', 'Установщики TikTok Octo', {
-      type: 'code',
-      text: ` ${latest.version}`,
-    }),
+    richTitle(
+      'download',
+      '📦',
+      'Установщики TikTok Octo',
+      latest.version ? { type: 'code', text: ` ${latest.version}` } : null,
+    ),
     richTable([
       ['Выпуск', latest.dateRu],
       ['Windows', latest.status.windows],

@@ -364,8 +364,14 @@ function pageScript(config) {
       return parts.join(' ');
     };
 
+    let scrollingUntil = 0;
+    const onSwipe = () => {
+      scrollingUntil = Date.now() + 420;
+    };
+
     const tick = () => {
       if (!running || !current.enabled || document.visibilityState === 'hidden') return;
+      if (Date.now() < Math.max(scrollingUntil, Number(window.__octoSwipeUntil) || 0)) return;
       const now = Date.now();
       if (now - lastAt < 2500) return;
 
@@ -388,6 +394,8 @@ function pageScript(config) {
 
     function start() {
       running = true;
+      window.addEventListener('scroll', onSwipe, { passive: true, capture: true });
+      window.addEventListener('wheel', onSwipe, { passive: true, capture: true });
       if (timer) clearInterval(timer);
       timer = setInterval(tick, 1500);
       tick();
@@ -395,6 +403,8 @@ function pageScript(config) {
 
     function stop() {
       running = false;
+      window.removeEventListener('scroll', onSwipe, { capture: true });
+      window.removeEventListener('wheel', onSwipe, { capture: true });
       if (timer) clearInterval(timer);
       timer = null;
       const node = document.getElementById(NOTICE_ID);

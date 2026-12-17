@@ -43,6 +43,10 @@ function toggleWindow() {
     ctx.trayActions?.show?.();
     return;
   }
+  if (ctx.pipActive) {
+    require('./pip').exit();
+    return;
+  }
   if (ctx.win.isVisible() && !ctx.win.isMinimized()) {
     ctx.win.hide();
     return;
@@ -54,6 +58,10 @@ function toggleWindow() {
 
 function showWindow() {
   if (!ctx.win || ctx.win.isDestroyed()) return;
+  if (ctx.pipActive) {
+    require('./pip').exit();
+    return;
+  }
   if (ctx.win.isMinimized()) ctx.win.restore();
   ctx.win.show();
   ctx.win.focus();
@@ -115,6 +123,18 @@ function refreshTrayMenu() {
         type: 'checkbox',
         checked: ctx.pipAdaptive,
         click: () => actions.pipAdaptive?.(),
+      },
+      {
+        label: 'Поверх окон в PiP',
+        type: 'checkbox',
+        checked: ctx.pipOnTop !== false,
+        click: () => actions.pipOnTop?.(),
+      },
+      {
+        label: 'Скрывать полосу в PiP',
+        type: 'checkbox',
+        checked: Boolean(ctx.pipBarHidden),
+        click: () => actions.pipBarToggle?.(),
       },
       {
         label: 'Настройки',

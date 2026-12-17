@@ -21,7 +21,7 @@
             title: 'Платформы и форматы',
             items: [
               'Windows: NSIS-установщик (.exe) с автообновлением и ярлыком в «Пуске», либо Portable .exe без установки.',
-              'Linux: AppImage (универсальный файл с автообновлением) или пакет .deb для Debian / Ubuntu / Mint; в репозитории также есть манифесты AUR и Flatpak.',
+              'Linux: AppImage (универсальный файл с автообновлением), пакет .deb для Debian / Ubuntu / Mint или .rpm для Fedora / openSUSE; в репозитории также есть манифесты AUR и Flatpak.',
               'macOS: Universal DMG (Intel + Apple Silicon) или ZIP. Перед первым запуском снимите карантин Gatekeeper командой ниже.',
             ],
             code: 'xattr -dr com.apple.quarantine "/Applications/TikTok Octo.app"',
@@ -53,7 +53,7 @@
             title: 'Platforms and packages',
             items: [
               'Windows: NSIS installer (.exe) with auto-updates and Start Menu shortcut, or a single Portable .exe.',
-              'Linux: universal AppImage with auto-updates, or .deb for Debian / Ubuntu / Mint. AUR and Flatpak manifests are also included in the repo.',
+              'Linux: universal AppImage with auto-updates, .deb for Debian / Ubuntu / Mint, or .rpm for Fedora / openSUSE. AUR and Flatpak manifests are also included in the repo.',
               'macOS: Universal DMG (Intel + Apple Silicon) or ZIP. Unsigned builds require clearing the Gatekeeper quarantine flag:',
             ],
             code: 'xattr -dr com.apple.quarantine "/Applications/TikTok Octo.app"',

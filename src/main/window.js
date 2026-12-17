@@ -1,12 +1,13 @@
 'use strict';
 
-const { BrowserWindow, nativeTheme } = require('electron');
+const { BrowserWindow, nativeTheme, screen } = require('electron');
 const path = require('node:path');
 const { TITLEBAR_H } = require('./shared');
 const {
   ctx,
   layout,
   scheduleLayout,
+  layoutSoon,
   pushState,
   markWindowShown,
   flushPendingState,
@@ -161,24 +162,25 @@ function createWindow() {
   });
 
   win.on('resize', () => scheduleLayout(16));
+  win.on('moved', () => scheduleLayout(60));
   win.on('maximize', () => {
     logger.debug('window', 'maximize');
-    layout();
+    layoutSoon();
     pushState();
   });
   win.on('unmaximize', () => {
     logger.debug('window', 'unmaximize');
-    layout();
+    layoutSoon();
     pushState();
   });
   win.on('enter-full-screen', () => {
     logger.info('window', 'enter-full-screen');
-    layout();
+    layoutSoon();
     pushState();
   });
   win.on('leave-full-screen', () => {
     logger.info('window', 'leave-full-screen');
-    layout();
+    layoutSoon();
     pushState();
   });
   win.on('show', () => {
@@ -200,6 +202,7 @@ function createWindow() {
     rememberPlayback('hide');
     player.pauseForBackground();
     syncBackgroundThrottling();
+    require('./resilience').trimMemory?.({ aggressive: false, reason: 'window-hidden' });
     refreshTrayMenu();
   });
   win.on('minimize', () => {
@@ -207,6 +210,7 @@ function createWindow() {
     rememberPlayback('minimize');
     player.pauseForBackground();
     syncBackgroundThrottling();
+    require('./resilience').trimMemory?.({ aggressive: false, reason: 'window-hidden' });
     refreshTrayMenu();
   });
   win.on('blur', () => {
@@ -230,11 +234,19 @@ function createWindow() {
   win.on('restore', () => {
     logger.debug('window', 'restore');
     markWindowShown();
+    layoutSoon();
     flushPendingState();
     syncBackgroundThrottling();
     resumePlayback('restore');
     refreshTrayMenu();
   });
+
+  const onDisplayMetrics = () => scheduleLayout(40);
+  try {
+    screen?.on?.('display-metrics-changed', onDisplayMetrics);
+  } catch {
+    /* в тесте screen может быть замокан частично */
+  }
 
   win.on('close', (event) => {
     const state = readState();
@@ -251,6 +263,11 @@ function createWindow() {
 
   win.on('closed', () => {
     logger.info('window', 'closed');
+    try {
+      screen?.removeListener?.('display-metrics-changed', onDisplayMetrics);
+    } catch {
+      /* ignore */
+    }
     contextMenu.dispose();
     chat.dispose();
     pip.reset();

@@ -14,6 +14,8 @@ const PNG = Buffer.from(
 
 test('chat-bridge-core: isAllowedMediaUrl проверяет хосты и приватные IP', () => {
   expect(isAllowedMediaUrl('https://p16-sign.tiktokcdn.com/img.png')).toBe(true);
+  expect(isAllowedMediaUrl('https://p16-sign-va.tiktokcdn-maliva.com/img.png')).toBe(true);
+  expect(isAllowedMediaUrl('https://p19.tiktokcdn-useast2a.com/a.webp')).toBe(true);
   expect(isAllowedMediaUrl('https://sf16-ies-music.ttwstatic.com/a.webp')).toBe(true);
   expect(isAllowedMediaUrl('http://p16-sign.tiktokcdn.com/img.png')).toBe(false);
   expect(isAllowedMediaUrl('https://evil.example.com/img.png')).toBe(false);
@@ -213,6 +215,30 @@ test('chat-bridge-core: mergeConversations объединяет BytedIM, userLoo
   // Региональные CDN-хосты разрешены
   expect(core.isValidUrl('https://p16-sign-sg.tiktokeu-cdn.com/obj/a.jpg')).toBe(true);
   expect(core.isValidUrl('https://p16.tiktokcdn-in.com/obj/a.jpg')).toBe(true);
+  expect(core.isValidUrl('https://p16-sign-va.tiktokcdn-maliva.com/obj/a.jpg')).toBe(true);
+  // Без selfUid двусторонний convId не должен возвращать случайного участника
+  expect(core.extractPeerUidFromConvId('0:1:100:200', '')).toBe('');
+  // restorableBefore в секундах переводится в миллисекунды, а level берётся из status.tier
+  const restoreSec = Math.floor(Date.now() / 1000) + 3600;
+  const restoredMerged = core.mergeConversations(
+    [{ id: '0:1:100:200', coreInfo: { name: 'Алиса', lastMsgTime: 1700000100 } }],
+    [],
+    [
+      {
+        conversationId: '0:1:100:200',
+        peerUid: '200',
+        counter: 35,
+        level: 30,
+        active: false,
+        restorableBefore: restoreSec,
+        remainRestore: 1,
+        status: { active: false, tier: 3, restorable: true, hoursLeft: 0 },
+      },
+    ],
+    '100',
+  );
+  expect(restoredMerged[0].streak.restorableBefore).toBe(restoreSec * 1000);
+  expect(restoredMerged[0].streak.level).toBe(3);
 
   // Превью для стикера (включая заглушку "isn't supported"), видео и фото + замена числового UID на DOM-имя
   const mediaAndUidMerged = core.mergeConversations(
@@ -621,36 +647,23 @@ test('кастомный чат E2E: диалоги, огоньки, отпра�
       .poll(() => webChatPage.evaluate(() => Boolean(window.__events.attached)))
       .toBe(true);
 
-    // Переключатель в настройках (#rowChatCustomUi) корректно меняет визуальное состояние
+    // Устаревшие переключатели веб-чата (#rowChatCustomUi и #btnThreadWeb) удалены,
+    // а закрытие через #btnChat аккуратно скрывает кастомный вид.
     await shellPage.click('#btnPanel');
     await expect(shellPage.locator('#panel')).toBeVisible();
-    if (!(await shellPage.locator('#rowChatCustomUi').isVisible())) {
-      await shellPage.click('[data-cat-head="page"]');
-    }
-    await expect(shellPage.locator('#rowChatCustomUi')).toHaveAttribute('aria-checked', 'true');
-    await shellPage.click('#rowChatCustomUi');
-    await expect(shellPage.locator('#rowChatCustomUi')).toHaveAttribute('aria-checked', 'false');
-    await shellPage.click('#rowChatCustomUi');
-    await expect(shellPage.locator('#rowChatCustomUi')).toHaveAttribute('aria-checked', 'true');
+    await expect(shellPage.locator('#rowChatCustomUi')).toHaveCount(0);
     await shellPage.click('#btnPanelClose');
+    await expect(customChatPage.locator('#btnThreadWeb')).toHaveCount(0);
 
-    // Переключение обратно на стандартный веб-чат кнопкой в шапке треда
-    await customChatPage.click('#btnThreadWeb');
+    await shellPage.click('#btnChat');
+    await expect(shellPage.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
     await expect
       .poll(async () => {
         const views = await viewLayout(app);
         const customView = views.find((v) => v.url.endsWith('/chat.html'));
-        const webView = views.find((v) => v.url.startsWith('http://127.0.0.1'));
-        return Boolean(
-          webView?.visible && !webView.audioMuted && (!customView || !customView.visible),
-        );
+        return !customView || !customView.visible;
       })
       .toBe(true);
-
-    await expect.poll(() => webChatPage.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(420);
-
-    const saved = JSON.parse(fs.readFileSync(path.join(userData, 'octo-state.json'), 'utf8'));
-    expect(saved.chatCustomUi).toBe(false);
   } finally {
     if (app) await app.close();
     server.close();
@@ -1070,30 +1083,801 @@ test('кастомный чат E2E: автовосстановление пус
     await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1, { timeout: 10000 });
     await expect(customChatPage.locator('.chat-conv-name').first()).toHaveText('Катя');
 
-    // 2. В основном окне (классический веб-чат через openFull) пустой iframe также восстанавливается
-    iframeHits = 0;
+    // 2. Полноэкранный Octo-чат (sideNav 'messages'): открывается на всю область без ухода основной ленты с about:blank
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
     await shellPage.evaluate(() => window.octo.cmd('sideNav', 'messages'));
     await expect
-      .poll(() => mainViewPage.url().includes('/business-suite/messages'), { timeout: 10000 })
+      .poll(async () => {
+        const views = await viewLayout(app);
+        const customView = views.find((v) => v.url.endsWith('/chat.html'));
+        return Boolean(customView && customView.visible && customView.bounds.width > 600);
+      })
       .toBe(true);
+    expect(mainViewPage.url()).toBe('about:blank');
+    await expect(customChatPage.locator('.chat-conv-name').first()).toHaveText('Катя');
+  } finally {
+    if (app) await app.close();
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
 
-    await expect.poll(() => iframeHits, { timeout: 10000 }).toBeGreaterThanOrEqual(2);
+test('custom-chat: диалоги внутри DivSideNavContainer открываются, профили и огонёк шапки не пропадают', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chat-sidenav-'));
+  let baseUrl = '';
+  const server = http.createServer((req, res) => {
+    if (req.url === '/avatar.png') {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      res.end(PNG);
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html><html><body style="margin:0;background:#111;color:#fff">
+      <div class="DivSideNavContainer">
+        <div data-e2e="dm-new-conversation-list">
+          <div id="row0" data-e2e="chat-list-item" style="height:64px;width:280px;cursor:pointer">
+            <img src="${baseUrl}/avatar.png" />
+            <div data-e2e="chat-nickname">Дима</div>
+            <div class="Snippet">Привет</div>
+          </div>
+        </div>
+      </div>
+      <div id="thread"></div>
+      <script>
+        const row = document.getElementById('row0');
+        const storeState = {
+          userId: '100',
+          activeConversationId: '',
+          conversationMap: new Map([
+            ['0:1:100:200', { id: '0:1:100:200', coreInfo: { lastMsgTime: 1700000100 }, lastMessage: { type: 7, content: '{"text":"Привет"}' } }]
+          ]),
+          userCache: {
+            '200': { userInfo: { user: { id: '200', nickname: 'Дима', uniqueId: 'dima_ok', avatarThumb: '${baseUrl}/avatar.png' } } }
+          },
+          messageMap: new Map([
+            ['0:1:100:200', [{ serverId: 'm1', sender: '200', type: 7, content: '{"text":"Привет"}', createdAt: 1700000100 }]]
+          ]),
+        };
+        window.__octoMockBytedIM = {
+          option: { userId: '100' },
+          event: { subscribe() {} },
+          resolve(name) {
+            if (name === 'storeProxy') return { getState: () => storeState };
+            return null;
+          },
+        };
+        row.addEventListener('click', () => {
+          storeState.activeConversationId = '0:1:100:200';
+          row.setAttribute('aria-selected', 'true');
+          document.getElementById('thread').innerHTML =
+            '<div data-e2e="dm-new-conversation-header"><span data-e2e="dm-new-chat-nickname">Дима</span><a href="/@dima_ok">@dima_ok</a></div>';
+        });
+      </script>
+    </body></html>`);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  baseUrl = `http://127.0.0.1:${server.address().port}`;
+  fs.writeFileSync(
+    path.join(userData, 'streaks.json'),
+    JSON.stringify({
+      version: 1,
+      items: [
+        {
+          conversationId: '0:1:100:200',
+          peerUid: '200',
+          counter: 12,
+          level: 10,
+          active: true,
+          cmdType: 3,
+          tzOffset: 0,
+          users: [{ uid: '200', timestamp: Math.floor(Date.now() / 1000) - 60 }],
+          updatedAt: Date.now(),
+        },
+      ],
+    }),
+  );
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_CUSTOM_CHAT: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+
+    await app.firstWindow();
+    const shellPage = await waitForWindow(
+      app,
+      (c) => c.url().startsWith('file://') && c.url().endsWith('/index.html'),
+    );
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
+    const customChatPage = await waitForWindow(
+      app,
+      (c) => c.url().startsWith('file://') && c.url().endsWith('/chat.html'),
+    );
+
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1, { timeout: 10000 });
+    await expect(customChatPage.locator('.chat-conv-name').first()).toHaveText('Дима');
+
+    // Клик по диалогу внутри DivSideNavContainer открывает переписку, подгружает handle и держит огонёк в шапке.
+    await customChatPage.locator('.chat-conv-item').first().click();
+    await expect(customChatPage.locator('#threadPeerName')).toHaveText('Дима', { timeout: 8000 });
+    await expect(customChatPage.locator('#threadPeerHandle')).toHaveText('@dima_ok');
+    await expect(customChatPage.locator('#threadStreakPill')).toBeVisible();
+
+    // После следующего опроса снапшота (1.5с) огонёк шапки не исчезает.
+    await customChatPage.waitForTimeout(1900);
+    await expect(customChatPage.locator('#threadStreakPill')).toBeVisible();
+  } finally {
+    if (app) await app.close();
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('custom-chat: отправка текста в Draft.js-композер TikTok не ломает DOM и доставляет сообщения подряд', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chat-draftjs-'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html>
+<html>
+  <body style="margin:0;background:#111;color:#fff">
+    <div data-e2e="dm-new-conversation-list">
+      <div id="row0" data-e2e="chat-list-item" data-conversation-id="0:1:100:200" aria-selected="true">
+        <span data-e2e="chat-nickname">Алиса</span>
+        <span data-e2e="chat-preview">Привет</span>
+      </div>
+    </div>
+    <button type="button" data-e2e="video-send-share" id="unrelatedSend">Share</button>
+    <div data-e2e="dm-new-message-list" id="msgList"></div>
+    <div data-e2e="message-input-area" id="inputArea" style="display:flex;align-items:center;gap:8px">
+      <div class="DraftEditor-root">
+        <div class="DraftEditor-editorContainer">
+          <div
+            id="draftComposer"
+            class="notranslate public-DraftEditor-content"
+            contenteditable="true"
+            role="textbox"
+            aria-label="Send a message..."
+            spellcheck="false"
+            style="min-height:24px;width:280px"
+          ></div>
+        </div>
+      </div>
+      <div id="sendSlot"></div>
+    </div>
+    <script>
+      window.__draftDiag = {
+        sent: [],
+        errors: [],
+        events: [],
+        unrelatedClicks: 0,
+        domDestroyed: false,
+      };
+      document.getElementById('unrelatedSend').addEventListener('click', () => {
+        window.__draftDiag.unrelatedClicks += 1;
+      });
+      const composer = document.getElementById('draftComposer');
+      const sendSlot = document.getElementById('sendSlot');
+      let draftText = 'старый черновик';
+      let strictTrustedOnly = false;
+      let msgSeq = 1;
+      window.__setStrictTrusted = (v) => {
+        strictTrustedOnly = Boolean(v);
+        renderDraft();
+      };
+      window.__removeComposer = () => {
+        document.getElementById('inputArea')?.remove();
+      };
+
+      const storeState = {
+        userId: '100',
+        activeConversationId: '0:1:100:200',
+        conversationMap: new Map([
+          ['0:1:100:200', {
+            id: '0:1:100:200',
+            coreInfo: { name: 'Алиса', lastMsgTime: ${nowSec} },
+            lastMessage: { type: 7, content: JSON.stringify({ text: 'Привет' }) },
+          }],
+        ]),
+        messageMap: new Map([
+          ['0:1:100:200', {
+            list: [
+              { serverId: 'm0', sender: '200', type: 7, createdAt: ${nowSec - 10}, content: JSON.stringify({ text: 'Привет' }) },
+            ],
+          }],
+        ]),
+      };
+      window.__octoMockBytedIM = {
+        option: { userId: '100' },
+        resolve(name) {
+          if (name === 'storeProxy') return { store: { getState: () => storeState } };
+          return null;
+        },
+      };
+
+      const nullthrows = (val) => {
+        if (val === null || val === undefined) {
+          window.__draftDiag.errors.push('Got unexpected null or undefined');
+          throw new Error('Got unexpected null or undefined');
+        }
+        return val;
+      };
+
+      const findAncestorOffsetKey = (node) => {
+        let cur = node;
+        while (cur && cur !== composer) {
+          if (cur.nodeType === 1 && cur.getAttribute('data-offset-key')) {
+            return cur.getAttribute('data-offset-key');
+          }
+          cur = cur.parentNode;
+        }
+        return null;
+      };
+
+      const assertDraftSelection = (eventName) => {
+        const contents = composer.querySelector('[data-contents="true"]');
+        if (!contents) {
+          window.__draftDiag.domDestroyed = true;
+          nullthrows(null);
+        }
+        const sel = window.getSelection();
+        if (!sel || !sel.rangeCount) return null;
+        const anchor = sel.anchorNode;
+        if (!anchor || (anchor !== composer && !composer.contains(anchor))) return null;
+        if (anchor === composer) {
+          const leaf = contents.querySelector('span[data-offset-key]');
+          return nullthrows(leaf ? leaf.getAttribute('data-offset-key') : null);
+        }
+        return nullthrows(findAncestorOffsetKey(anchor));
+      };
+
+      const commitSend = (via) => {
+        if (!draftText.trim()) return;
+        const text = draftText.trim();
+        window.__draftDiag.sent.push({ text, via });
+        storeState.messageMap.get('0:1:100:200').list.push({
+          serverId: 'sent-' + (++msgSeq),
+          sender: '100',
+          type: 7,
+          createdAt: Math.floor(Date.now() / 1000),
+          content: JSON.stringify({ text }),
+        });
+        draftText = '';
+        renderDraft();
+        window.__octoChatBridge?.emitNow(true);
+      };
+
+      const renderDraft = () => {
+        composer.innerHTML =
+          '<div data-contents="true">' +
+            '<div data-block="true" data-editor="ttdm1" data-offset-key="blk0-0-0">' +
+              '<div data-offset-key="blk0-0-0" class="public-DraftStyleDefault-block public-DraftStyleDefault-ltr">' +
+                '<span data-offset-key="blk0-0-0">' +
+                  (draftText
+                    ? '<span data-text="true"></span>'
+                    : '<br data-text="true">') +
+                '</span>' +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        if (draftText) {
+          composer.querySelector('[data-text="true"]').textContent = draftText;
+        }
+        sendSlot.innerHTML = '';
+        if (draftText.trim() && !strictTrustedOnly) {
+          // Имитация SVG-иконки отправки TikTok (у SVGElement нет .click())
+          const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+          svg.setAttribute('data-e2e', 'message-send-button');
+          svg.setAttribute('width', '20');
+          svg.setAttribute('height', '20');
+          svg.style.display = 'block';
+          svg.addEventListener('click', () => commitSend('svg-button'));
+          sendSlot.appendChild(svg);
+        }
+      };
+
+      const applyReplaceSelection = (incoming) => {
+        const sel = window.getSelection();
+        const selectedStr = sel && sel.rangeCount ? sel.toString() : '';
+        if (selectedStr && selectedStr === draftText) {
+          draftText = incoming;
+        } else {
+          draftText = draftText + incoming;
+        }
+        // Имитация асинхронного React-коммита (1 кадр)
+        Promise.resolve().then(renderDraft);
+      };
+
+      document.addEventListener('selectionchange', () => {
+        if (document.activeElement === composer) {
+          window.__draftDiag.events.push('selectionchange');
+          assertDraftSelection('selectionchange');
+        }
+      });
+      composer.addEventListener('beforeinput', (e) => {
+        window.__draftDiag.events.push('beforeinput:' + (e.inputType || '') + ':' + Boolean(e.isTrusted));
+        assertDraftSelection('beforeinput');
+        if (strictTrustedOnly && !e.isTrusted) return;
+        if (e.inputType === 'insertText' && typeof e.data === 'string' && e.data) {
+          e.preventDefault();
+          applyReplaceSelection(e.data);
+        }
+      });
+      composer.addEventListener('paste', (e) => {
+        window.__draftDiag.events.push('paste:' + Boolean(e.isTrusted));
+        assertDraftSelection('paste');
+        if (strictTrustedOnly && !e.isTrusted) return;
+        const pasted = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+        if (pasted) {
+          e.preventDefault();
+          applyReplaceSelection(pasted);
+        }
+      });
+      composer.addEventListener('input', (e) => {
+        window.__draftDiag.events.push('input:' + (e.inputType || ''));
+        assertDraftSelection('input');
+      });
+      composer.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          window.__draftDiag.events.push('keydown:Enter:' + Boolean(e.isTrusted));
+          assertDraftSelection('keydown');
+          if (strictTrustedOnly && !e.isTrusted) return;
+          if (draftText.trim()) {
+            e.preventDefault();
+            commitSend('enter');
+          }
+        }
+      });
+
+      renderDraft();
+    </script>
+  </body>
+</html>`);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_CUSTOM_CHAT: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+
+    await app.firstWindow();
+    const shellPage = await waitForWindow(
+      app,
+      (c) => c.url().startsWith('file://') && c.url().endsWith('/index.html'),
+    );
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
+    const customChatPage = await waitForWindow(
+      app,
+      (c) => c.url().startsWith('file://') && c.url().endsWith('/chat.html'),
+    );
+    const webChatPage = await waitForWindow(app, (c) => c.url().startsWith('http://127.0.0.1'));
+
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1, { timeout: 8000 });
+    await customChatPage.locator('.chat-conv-item').first().click();
+    await expect(customChatPage.locator('#threadPeerName')).toHaveText('Алиса', { timeout: 8000 });
+
+    // Отправка первого сообщения (заменяет «старый черновик»)
+    await customChatPage.fill('#chatInput', 'Привет :)');
+    await customChatPage.click('#btnSendMsg');
+
+    await expect
+      .poll(
+        () =>
+          webChatPage.evaluate(() => ({
+            sent: window.__draftDiag.sent.map((x) => x.text),
+            errors: window.__draftDiag.errors,
+            events: window.__draftDiag.events,
+            domDestroyed: window.__draftDiag.domDestroyed,
+            unrelatedClicks: window.__draftDiag.unrelatedClicks,
+          })),
+        { timeout: 3000 },
+      )
+      .toMatchObject({ sent: ['Привет :)'], errors: [], domDestroyed: false, unrelatedClicks: 0 });
+
+    // Отправка второго сообщения подряд (композер остался целым)
+    await customChatPage.fill('#chatInput', 'аа');
+    await customChatPage.press('#chatInput', 'Enter');
+
+    await expect
+      .poll(() => webChatPage.evaluate(() => window.__draftDiag.sent.map((x) => x.text)), {
+        timeout: 4000,
+      })
+      .toEqual(['Привет :)', 'аа']);
+
+    // Отправка третьего сообщения в строгом isTrusted-режиме (без кнопки Send, только доверенный ввод + Enter)
+    await webChatPage.evaluate(() => window.__setStrictTrusted(true));
+    await customChatPage.fill('#chatInput', 'Доверенный ввод');
+    await customChatPage.click('#btnSendMsg');
+
+    await expect
+      .poll(
+        () =>
+          webChatPage.evaluate(() => ({
+            sent: window.__draftDiag.sent.map((x) => x.text),
+            errors: window.__draftDiag.errors,
+            text: document.getElementById('draftComposer')?.textContent || '',
+            events: window.__draftDiag.events.slice(-20),
+          })),
+        { timeout: 5000 },
+      )
+      .toMatchObject({
+        sent: ['Привет :)', 'аа', 'Доверенный ввод'],
+        errors: [],
+        text: '',
+      });
+
+    const diag = await webChatPage.evaluate(() => window.__draftDiag);
+    expect(diag.errors).toEqual([]);
+    expect(diag.domDestroyed).toBe(false);
+    expect(diag.unrelatedClicks).toBe(0);
+    await expect(customChatPage.locator('.chat-messages-stream')).toContainText('Привет :)');
+    await expect(customChatPage.locator('.chat-messages-stream')).toContainText('аа');
+    await expect(customChatPage.locator('.chat-messages-stream')).toContainText('Доверенный ввод');
+
+    // Если композер недоступен — оптимистичный пузырь снимается, текст возвращается в поле ввода
+    await webChatPage.evaluate(() => window.__removeComposer());
+    await customChatPage.fill('#chatInput', 'Неотправленный текст');
+    await customChatPage.click('#btnSendMsg');
+    await expect(customChatPage.locator('#chatInput')).toHaveValue('Неотправленный текст', {
+      timeout: 4000,
+    });
+    await expect(customChatPage.locator('.chat-messages-stream')).not.toContainText(
+      'Неотправленный текст',
+    );
+  } finally {
+    if (app) await app.close();
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('chat-bridge: склейка runtime-частей проходит парсинг и строгий lint', () => {
+  const acorn = require('acorn');
+  const { Linter } = require('eslint');
+  const eslintConfig = require('../eslint.config');
+
+  const runtimeDir = path.join(__dirname, '..', 'src', 'main', 'chat-bridge', 'runtime');
+  const parts = [
+    '01-dom-profiles.js',
+    '02-im-discovery.js',
+    '03-snapshot.js',
+    '04-composer.js',
+  ].map((file) => fs.readFileSync(path.join(runtimeDir, file), 'utf8'));
+
+  const assembled = `(() => {
+  const TOKEN = 't';
+  const ALLOW_LOCAL = false;
+  const DIRTY_PREFIX = 'p';
+  if (window.__octoChatBridge && window.__octoChatBridge.__token === TOKEN) {
+    return true;
+  }
+  const core = ((flag) => ({ flag }))(ALLOW_LOCAL);
+  const collectConversations = () => [];
+  const indexChatModels = () => ({});
+${parts.join('\n')}
+})();\n`;
+
+  expect(() => acorn.parse(assembled, { ecmaVersion: 2023 })).not.toThrow();
+
+  const runtimeCfg = eslintConfig.find(
+    (entry) =>
+      Array.isArray(entry.files) && entry.files.includes('src/main/chat-bridge/runtime/*.js'),
+  );
+  const strictRules = eslintConfig.find((entry) => entry.rules && entry.rules['no-undef'])?.rules;
+  const linter = new Linter({ configType: 'flat' });
+  const messages = linter.verify(assembled, [
+    {
+      languageOptions: {
+        ecmaVersion: 2023,
+        sourceType: 'script',
+        globals: runtimeCfg.languageOptions.globals,
+      },
+      rules: strictRules,
+    },
+  ]);
+  expect(messages).toEqual([]);
+});
+
+test('кастомный чат E2E: дисковый кэш показывает диалоги сразу, ставит клик в очередь и скрывает sync-bar', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-customchat-cache-'));
+  const nowMs = Date.now();
+  const nowSec = Math.floor(nowMs / 1000);
+
+  fs.writeFileSync(
+    path.join(userData, 'chat-cache-default.json'),
+    JSON.stringify({
+      version: 1,
+      savedAt: nowMs,
+      selfUid: '100',
+      unreadTotal: 1,
+      conversations: [
+        {
+          id: '0:1:100:200',
+          conversationId: '0:1:100:200',
+          peerUid: '200',
+          title: 'Алиса Кэш',
+          handle: 'alice_cache',
+          avatarUrl: '',
+          lastText: 'Последнее из кэша',
+          lastTime: nowMs - 60_000,
+          timeLabel: '12:00',
+          unreadCount: 1,
+          isPinned: false,
+          isMuted: false,
+          isActive: false,
+          domIndex: -1,
+        },
+        {
+          id: '0:1:100:300',
+          conversationId: '0:1:100:300',
+          peerUid: '300',
+          title: 'Боб Кэш',
+          handle: 'bob_cache',
+          avatarUrl: '',
+          lastText: 'Привет',
+          lastTime: nowMs - 120_000,
+          timeLabel: '11:50',
+          unreadCount: 0,
+          isPinned: false,
+          isMuted: false,
+          isActive: false,
+          domIndex: -1,
+        },
+      ],
+    }),
+    'utf8',
+  );
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(`<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>Delayed IM</title></head>
+  <body>
+    <div id="mount"></div>
+    <script>
+      window.__mountLiveIm = () => {
+        document.getElementById('mount').innerHTML =
+          '<div data-e2e="chat-list-item" data-conversation-id="0:1:100:200">Алиса</div>' +
+          '<div data-e2e="chat-list-item" data-conversation-id="0:1:100:300">Боб</div>';
+        const state = {
+          activeConversationId: '',
+          conversationMap: new Map([
+            ['0:1:100:200', { id: '0:1:100:200', toUserId: '200', unreadCount: 0, lastMessage: { type: 7, createdAt: ${nowSec}, content: JSON.stringify({ text: 'Живое сообщение после кэша' }) } }],
+            ['0:1:100:300', { id: '0:1:100:300', toUserId: '300', unreadCount: 0, lastMessage: { type: 7, createdAt: ${nowSec - 10}, content: JSON.stringify({ text: 'Привет' }) } }],
+          ]),
+          messageMap: new Map([
+            ['0:1:100:200', { list: [{ serverId: 'live-1', sender: '200', type: 7, createdAt: ${nowSec}, content: JSON.stringify({ text: 'Живое сообщение после кэша' }) }] }],
+          ]),
+          userMap: new Map([
+            ['200', { id: '200', nickname: 'Алиса', uniqueId: 'alice_live' }],
+            ['300', { id: '300', nickname: 'Боб', uniqueId: 'bob_live' }],
+          ]),
+        };
+        window.__octoMockBytedIM = {
+          option: { userId: '100' },
+          getConversationList: () => Array.from(state.conversationMap.values()),
+          resolve(name) {
+            if (name === 'storePlugin') return { store: { getState: () => state } };
+            return null;
+          },
+        };
+        document.querySelectorAll('[data-e2e="chat-list-item"]').forEach((item) => {
+          item.addEventListener('click', () => {
+            document.querySelectorAll('[data-e2e="chat-list-item"]').forEach((el) => el.setAttribute('aria-selected', 'false'));
+            item.setAttribute('aria-selected', 'true');
+            state.activeConversationId = item.getAttribute('data-conversation-id');
+            window.__octoChatBridge?.emitNow(true);
+          });
+        });
+        window.__octoChatBridge?.emitNow(true);
+      };
+    </script>
+  </body>
+</html>`);
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_CHAT_DISK_CACHE: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+
+    await app.firstWindow();
+    const shellPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/index.html'),
+    );
+    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
+
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
+
+    const customChatPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/chat.html'),
+    );
+    const webChatPage = await waitForWindow(app, (candidate) =>
+      candidate.url().startsWith('http://127.0.0.1'),
+    );
+
+    // Кэшированные диалоги и индикатор синхронизации видны сразу, пока BytedIM ещё не готов
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(2);
+    await expect(customChatPage.locator('.chat-conv-item').first()).toContainText('Алиса Кэш');
+    await expect(customChatPage.locator('#chatSyncBar')).toBeVisible();
+
+    // Клик по кэшированному диалогу сразу показывает имя в шапке и ставит выбор в очередь
+    await customChatPage.locator('.chat-conv-item').first().click();
+    await expect(customChatPage.locator('#threadPeerName')).toHaveText('Алиса Кэш');
+
+    // Как только BytedIM подключается, отложенный выбор срабатывает сам, а sync-bar исчезает
+    await webChatPage.evaluate(() => window.__mountLiveIm());
+    await expect(customChatPage.locator('.chat-messages-stream')).toContainText(
+      'Живое сообщение после кэша',
+      { timeout: 6000 },
+    );
+    await expect(customChatPage.locator('#chatSyncBar')).toBeHidden();
+  } finally {
+    if (app) await app.close();
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('кастомный чат E2E: фоновый прогрев и повторное открытие /business-suite/messages без перезагрузки', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-customchat-prewarm-'));
+  const nowSec = Math.floor(Date.now() / 1000);
+  let messagesHits = 0;
+  let bsHits = 0;
+
+  const server = http.createServer((req, res) => {
+    const reqPath = String(req.url || '').split('?')[0];
+    if (reqPath === '/home') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body>Feed Ready</body></html>');
+      return;
+    }
+    if (reqPath === '/messages') {
+      messagesHits += 1;
+      res.writeHead(302, { location: '/business-suite/messages' });
+      res.end();
+      return;
+    }
+    if (reqPath === '/business-suite/messages') {
+      bsHits += 1;
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(`<!doctype html>
+<html>
+  <head><meta charset="utf-8"><title>BS Messages</title></head>
+  <body>
+    <div data-e2e="chat-list-item" data-conversation-id="0:1:100:777">Прогретый чат</div>
+    <script>
+      const state = {
+        activeConversationId: '0:1:100:777',
+        conversationMap: new Map([
+          ['0:1:100:777', { id: '0:1:100:777', toUserId: '777', unreadCount: 0, lastMessage: { type: 7, createdAt: ${nowSec}, content: JSON.stringify({ text: 'Уже прогрето' }) } }],
+        ]),
+        messageMap: new Map([
+          ['0:1:100:777', { list: [{ serverId: 'pw-1', sender: '777', type: 7, createdAt: ${nowSec}, content: JSON.stringify({ text: 'Уже прогрето' }) }] }],
+        ]),
+        userMap: new Map([
+          ['777', { id: '777', nickname: 'Прогретый чат', uniqueId: 'warm_user' }],
+        ]),
+      };
+      window.__octoMockBytedIM = {
+        option: { userId: '100' },
+        getConversationList: () => Array.from(state.conversationMap.values()),
+        resolve(name) {
+          if (name === 'storePlugin') return { store: { getState: () => state } };
+          return null;
+        },
+      };
+    </script>
+  </body>
+</html>`);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_CHAT_PREWARM: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+
+    await app.firstWindow();
+    const shellPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/index.html'),
+    );
+
+    // Фоновый прогрев поднимает оба view скрытыми без открытия панели
     await expect
       .poll(
         async () => {
-          const inner = mainViewPage
-            .frames()
-            .find((f) => f.url().includes('/messages?allow_label=1'));
-          if (!inner) return '';
-          return inner
-            .locator('[data-e2e="chat-list-item"]')
-            .first()
-            .textContent()
-            .catch(() => '');
+          const views = await viewLayout(app);
+          const customView = views.find((v) => v.url.endsWith('/chat.html'));
+          const engineView = views.find((v) => v.url.includes('/business-suite/messages'));
+          return Boolean(
+            customView &&
+            engineView &&
+            customView.bounds.width === 0 &&
+            messagesHits === 1 &&
+            bsHits === 1,
+          );
         },
         { timeout: 10000 },
       )
-      .toContain('Катя');
+      .toBe(true);
+    await expect(shellPage.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
+
+    // Открытие чата мгновенно показывает уже прогретый диалог без перезагрузки /messages
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
+    const customChatPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/chat.html'),
+    );
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1);
+    await expect(customChatPage.locator('.chat-conv-item').first()).toContainText('Прогретый чат');
+    expect(messagesHits).toBe(1);
+    expect(bsHits).toBe(1);
+
+    // Закрытие и повторное открытие на /business-suite/messages тоже обходится без перезагрузки
+    await shellPage.click('#btnChat');
+    await expect(shellPage.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
+    await shellPage.click('#btnChat');
+    await expect(shellPage.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1);
+    expect(messagesHits).toBe(1);
+    expect(bsHits).toBe(1);
   } finally {
     if (app) await app.close();
     server.close();

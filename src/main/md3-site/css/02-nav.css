@@ -1,0 +1,879 @@
+/* --- Левый рельс / Drawer навигации в MD3 -------------------------------
+     Сбрасываем фон у внутренних обёрток и неактивных пунктов; активным делаем
+     только реальный текущий раздел, не задевая классы с подстрокой active
+     (Interactive / Inactive). */
+[data-octo-s-nav],
+[data-octo-md3-surface='sidenav'] {
+  background-color: var(--octo-md-surface-container-low) !important;
+  border-inline-end: 1px solid color-mix(in srgb, var(--octo-md-outline-variant) 42%, transparent) !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+}
+
+:is([data-octo-s-nav], [data-octo-md3-surface='sidenav'])
+  :is([data-octo-s-nav], [data-octo-md3-surface='sidenav']) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border-inline-end: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-pg='main'],
+main:not([id^='octo-']),
+[role='main']:not([id^='octo-']),
+[id^='main-content-'] {
+  min-width: 0 !important;
+}
+
+[data-octo-s-nav] > div:not([data-octo-md3-surface='drawer']),
+[data-octo-s-nav] nav,
+[data-octo-s-nav] section:not([data-octo-md3-surface='drawer']),
+[data-octo-s-nav] [class*='Scroll']:not([data-octo-s-drw] *),
+[data-octo-s-nav] [class*='Wrapper']:not([data-octo-md3-surface='drawer']):not([data-octo-s-drw] *),
+[data-octo-s-nav]
+  [class*='Container']:not([class*='Login']):not([data-e2e='search-box']):not(
+    [data-octo-md3-surface='drawer']
+  ):not([data-octo-s-drw] *),
+[data-octo-s-nav]
+  :is(div, nav, section, aside, ul, li):not([data-octo-md3-surface='drawer']):not(
+    [data-octo-s-drw] *
+  ):not([data-octo-md3-surface='sidenav-search']):not([data-octo-s-sbox] *):not(
+    [data-octo-md3-surface='sidenav-creator']
+  ):not([data-octo-s-scr] *):not([data-octo-md3-surface='sidenav-footer']):not(
+    [data-octo-md3-surface='sidenav-footer'] *
+  ):not([data-octo-md3-pos]):not([class*='DivUserContainer']):not([class*='DivAccountItem']):not(
+    [class*='DivLoginContainer']
+  ):not([data-e2e='search-box']):not([data-e2e='inbox-badge']):not([class*='Badge']):not(
+    [data-octo-md3-accent='badge']
+  ):not([class*='Avatar']):not([role='button']):not([role='switch']):not([id^='octo-']) {
+  background-color: transparent !important;
+  background-image: none !important;
+}
+
+/* Выдвижные панели и подменю сайдбара («Ещё», «Язык», «Инструменты») */
+[data-octo-md3-surface='drawer'] {
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow:
+    var(--octo-md-elevation-3),
+    inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 48%, transparent) !important;
+}
+
+[data-octo-s-drw]
+  :is(div, section, header, ul, li, a, button, [role='button'], [role='menuitem']):not(
+    [role='switch']
+  ):not([data-octo-md3-accent='badge']):not([class*='Badge']):not([aria-pressed='true']):not(
+    [aria-selected='true']
+  ):not([data-active='true']):not([class*='Active']):not([data-octo-md3-surface='chip-bar']):not(
+    [data-octo-md3-surface='chip']
+  ):not([data-octo-md3-surface='chip-active']):not([data-octo-s-pri]):not([data-octo-s-ton]):not(
+    [data-octo-md3-accent='primary']
+  ):not([data-octo-md3-accent='tonal']):not([id^='octo-']) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='drawer-segmented'] {
+  display: inline-flex !important;
+  flex: none !important;
+  gap: 3px !important;
+  padding: 3px !important;
+  border-radius: 9999px !important;
+  background-color: var(--octo-md-surface-container-high) !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='drawer-segmented'] > button {
+  border-radius: 6px !important;
+  margin: 0 !important;
+  min-width: 28px !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='drawer-segmented'] > button:first-child {
+  border-radius: 24px 6px 6px 24px !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='drawer-segmented'] > button:last-child {
+  border-radius: 6px 24px 24px 6px !important;
+}
+
+[data-octo-s-drw]
+  [data-octo-md3-surface='drawer-segmented']
+  > button:is(
+    [aria-pressed='true'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='Active']
+  ) {
+  background-color: var(--octo-md-secondary-container) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  border-radius: 24px !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='chip-bar'] {
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  overflow: visible !important;
+}
+
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-md3-surface='chip']):not([data-octo-md3-surface='chip-active']):not(
+    [data-octo-s-pri]
+  ):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  ):not([role='tab']):not([id^='octo-']) {
+  border-radius: 6px !important;
+  margin-bottom: 4px !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.2s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-md3-surface='chip']):not([data-octo-md3-surface='chip-active']):not(
+    [data-octo-s-pri]
+  ):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  ):not([role='tab']):not([id^='octo-']):first-child {
+  border-top-left-radius: 14px !important;
+  border-top-right-radius: 14px !important;
+}
+
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-md3-surface='chip']):not([data-octo-md3-surface='chip-active']):not(
+    [data-octo-s-pri]
+  ):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  ):not([role='tab']):not([id^='octo-']):last-child {
+  border-bottom-left-radius: 14px !important;
+  border-bottom-right-radius: 14px !important;
+}
+
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-md3-surface='chip']):not([data-octo-md3-surface='chip-active']):not(
+    [data-octo-s-pri]
+  ):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  ):not([role='tab']):not([id^='octo-']):hover {
+  background-color: var(--octo-md-state-hover) !important;
+}
+
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-s-pri]):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  )
+  :is(div, span, p, a, button):not([data-octo-md3-accent='badge']):not([class*='Badge']),
+[data-octo-s-drw]
+  :is(a, button, [role='button'], [role='menuitem']):not(
+    [data-octo-md3-surface='drawer-segmented'] *
+  ):not([data-octo-s-pri]):not([data-octo-s-ton]):not([data-octo-md3-accent='primary']):not(
+    [data-octo-md3-accent='tonal']
+  ):hover
+  :is(div, span, p, a, button):not([data-octo-md3-accent='badge']):not([class*='Badge']) {
+  background-color: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-drw]
+  :where(
+    a,
+    span,
+    p,
+    div,
+    h1,
+    h2,
+    h3,
+    h4,
+    label,
+    strong,
+    button,
+    [role='button'],
+    [role='menuitem'],
+    svg
+  ):not([class*='Badge' i]):not([data-octo-md3-accent='badge']):not([data-e2e='inbox-badge']):not(
+    [data-octo-s-pri]
+  ):not([data-octo-s-pri] *):not([data-octo-s-ton]):not([data-octo-s-ton] *):not(
+    [data-octo-md3-surface='chip-active']
+  ):not([data-octo-md3-surface='chip-active'] *):not([data-octo-md3-surface='chip']):not(
+    [role='switch']
+  ):not([data-octo-md3-accent='switch']):not([data-octo-md3-accent='switch-off']):not(
+    [data-octo-md3-icon='active']
+  ):not([data-octo-md3-icon='active'] *):not([data-octo-md3-action='active']):not(
+    [data-octo-md3-action='active'] *
+  ):not([data-octo-md3-probe]):not(:disabled):not([aria-disabled='true']) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-drw]
+  :is([data-octo-md3-surface='chip'], [data-octo-md3-surface='chip-active']):not([id^='octo-']) {
+  display: inline-flex !important;
+  align-items: center !important;
+  border-radius: 24px !important;
+  margin: 0 !important;
+  padding: 6px 12px !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='chip']:not([id^='octo-']) {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='chip']:not([id^='octo-']):hover {
+  background-color: var(--octo-md-surface-container-highest) !important;
+  color: var(--octo-md-on-surface) !important;
+  border-radius: 24px !important;
+}
+
+[data-octo-s-drw] [data-octo-md3-surface='chip-active']:not([id^='octo-']),
+[data-octo-s-drw] [data-octo-md3-surface='chip-active']:not([id^='octo-']):hover {
+  background-color: var(--octo-md-secondary-container) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  box-shadow: none !important;
+  border-radius: 24px !important;
+  font-weight: 600 !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button']):where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([class*='Account']:not([data-octo-md3-pos])):not(
+        [class*='User']:not([data-octo-md3-pos])
+      ):not([class*='Coin']):not([class*='Recharge']):not([class*='Promote']):not(
+        [data-octo-s-drw] *
+      ):not([data-octo-md3-surface='sidenav-search']):not(
+        [data-octo-md3-surface='sidenav-toggle']
+      ):not([data-octo-md3-surface='sidenav-creator']):not(
+        [data-octo-md3-surface='sidenav-footer']
+      ):not([id^='octo-'])
+  ):not(:is(a, button, [role='button']) *) {
+  display: flex !important;
+  align-items: center !important;
+  min-height: 36px !important;
+  padding-top: 5px !important;
+  padding-bottom: 5px !important;
+  margin-top: 0 !important;
+  margin-bottom: 3px !important;
+}
+
+[data-octo-s-nav],
+[data-octo-md3-surface='sidenav'] {
+  color: var(--octo-md-on-surface-variant) !important;
+}
+
+[data-octo-s-nav] li,
+[data-octo-s-nav] ul {
+  border: 0 !important;
+  box-shadow: none !important;
+  background-color: transparent !important;
+}
+
+[data-octo-md3-nav-slot-parent='1'] {
+  gap: 0 !important;
+  row-gap: 0 !important;
+}
+
+[data-octo-s-nav] [data-octo-md3-nav-slot='wrapper'] {
+  display: block !important;
+  width: 100% !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 3px !important;
+}
+
+[data-octo-s-nav]
+  [data-octo-md3-nav-slot='wrapper']
+  :where(div, span):not([data-octo-md3-pos]):not([data-octo-md3-pos] *) {
+  height: auto !important;
+  min-height: 0 !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+
+[data-octo-s-nav] [data-octo-md3-nav-slot='self'] {
+  margin-top: 0 !important;
+  margin-bottom: 3px !important;
+}
+
+[data-octo-s-nav]:not([data-octo-md3-rail='collapsed'])
+  [data-octo-md3-nav-slot='wrapper']
+  [data-octo-md3-pos] {
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+[data-octo-s-nav]
+  a:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not([class*='Search']):not(
+        [data-octo-s-drw] *
+      ):not([data-octo-md3-surface='sidenav-search']):not(
+        [data-octo-md3-surface='sidenav-toggle']
+      ):not([data-octo-md3-surface='sidenav-creator']):not([id^='octo-'])
+  ),
+[data-octo-s-nav]
+  button:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ),
+[data-octo-s-nav]
+  [role='button']:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ) {
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  background-color: var(--octo-md-surface-container) !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+  border-radius: 6px !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    box-shadow calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.22s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-nav] :is(a, button, [role='button'])[data-octo-md3-pos='first'] {
+  border-radius: 16px 16px 6px 6px !important;
+}
+
+[data-octo-s-nav] :is(a, button, [role='button'])[data-octo-md3-pos='mid'] {
+  border-radius: 6px !important;
+}
+
+[data-octo-s-nav] :is(a, button, [role='button'])[data-octo-md3-pos='last'] {
+  border-radius: 6px 6px 16px 16px !important;
+}
+
+[data-octo-s-nav] :is(a, button, [role='button'])[data-octo-md3-pos='single'] {
+  border-radius: 16px !important;
+}
+
+[data-octo-s-nav]
+  a:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not([class*='Search']):not(
+        [data-octo-s-drw] *
+      ):not([data-octo-md3-surface='sidenav-search']):not(
+        [data-octo-md3-surface='sidenav-toggle']
+      ):not([data-octo-md3-surface='sidenav-creator']):not([id^='octo-'])
+  ):hover,
+[data-octo-s-nav]
+  button:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ):hover,
+[data-octo-s-nav]
+  [role='button']:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ):hover {
+  background-color: var(--octo-md-surface-container-high) !important;
+  box-shadow: none !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  a:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not([class*='Search']):not(
+        [data-octo-s-drw] *
+      ):not([data-octo-md3-surface='sidenav-search']):not(
+        [data-octo-md3-surface='sidenav-toggle']
+      ):not([data-octo-md3-surface='sidenav-creator']):not([id^='octo-'])
+  ),
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  button:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ),
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  [role='button']:where(
+    :not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not(
+        [data-e2e='search-button']
+      ):not([class*='Search']):not([data-octo-s-drw] *):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-toggle']):not(
+        [data-octo-md3-surface='sidenav-creator']
+      ):not([id^='octo-'])
+  ) {
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  margin: 0 auto 3px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+  border-radius: 14px !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  [data-octo-md3-nav-slot='wrapper']
+  [data-octo-md3-pos] {
+  margin: 0 auto !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed'] [data-octo-md3-nav-slot='self'] {
+  margin: 0 auto 3px !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  :is(button[class*='Search'], [data-octo-md3-surface='sidenav-search']):not([data-octo-s-drw] *) {
+  width: 44px !important;
+  height: 44px !important;
+  margin: 0 auto 8px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+  border-radius: 24px !important;
+}
+
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-toggle'] {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  border-radius: 9999px !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-toggle']:hover {
+  background-color: color-mix(in srgb, var(--octo-md-on-surface) 8%, transparent) !important;
+  box-shadow: none !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed'] [data-octo-md3-surface='sidenav-header'] {
+  width: 100% !important;
+  box-sizing: border-box !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  [data-octo-md3-surface='sidenav-header']
+  :where(div, span):not([data-octo-md3-surface='sidenav-toggle']):not(
+    [data-octo-md3-surface='sidenav-toggle'] *
+  ):not([data-e2e='tiktok-logo']):not([data-e2e='tiktok-logo'] *) {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed'] [data-e2e='tiktok-logo'],
+[data-octo-s-nav][data-octo-md3-rail='collapsed'] [data-octo-md3-logo='1'] {
+  margin-left: auto !important;
+  margin-right: auto !important;
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+  justify-content: center !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed'] [data-octo-md3-surface='sidenav-toggle'] {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  width: 44px !important;
+  min-width: 44px !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  margin: 0 auto !important;
+  padding: 0 !important;
+  box-sizing: border-box !important;
+  border-radius: 9999px !important;
+}
+
+[data-octo-s-nav][data-octo-md3-rail='collapsed']
+  [data-octo-md3-surface='sidenav-toggle'][data-octo-md3-toggle-abs='1'] {
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button'])[data-octo-md3-nav='active']:not([data-e2e='tiktok-logo']):not(
+    [class*='Account']
+  ):not([id^='octo-']),
+[data-octo-s-nav] [data-e2e^='nav-'][data-octo-md3-nav='active'] {
+  border-radius: 24px !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button']):is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  ):not([data-e2e='tiktok-logo']):not([class*='Account']):not([id^='octo-']),
+[data-octo-s-nav]
+  [data-e2e^='nav-']:is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  ) {
+  background-color: var(--octo-md-secondary-container) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button']):is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  ):not([data-e2e='tiktok-logo']):not([class*='Account']):not([id^='octo-']):hover,
+[data-octo-s-nav]
+  [data-e2e^='nav-']:is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  ):hover {
+  background-color: color-mix(
+    in srgb,
+    var(--octo-md-secondary-container) 88%,
+    var(--octo-md-on-surface)
+  ) !important;
+  color: var(--octo-md-on-secondary-container) !important;
+}
+
+/* Внутренние обёртки и вложенные ссылки/кнопки пунктов сайдбара не должны рисовать второй овал */
+[data-octo-s-nav]
+  :is(a, button, [role='button'], [data-e2e^='nav-']):not([data-e2e='tiktok-logo']):not(
+    [class*='Search']
+  ):not([data-octo-md3-surface='sidenav-search'])
+  :is(div, span, p, a, button, [role='button'], [role='menuitem'], [data-e2e^='nav-']):not(
+    [class*='Badge']
+  ):not([class*='Sup']):not([data-octo-md3-accent='badge']):not([class*='Avatar']):not(
+    [role='img']
+  ),
+[data-octo-s-nav]
+  :is(a, button, [role='button'], [data-e2e^='nav-']):not([data-e2e='tiktok-logo']):not(
+    [class*='Search']
+  ):not([data-octo-md3-surface='sidenav-search'])
+  :is(div, span, p, a, button, [role='button'], [role='menuitem'], [data-e2e^='nav-']):not(
+    [class*='Badge']
+  ):not([class*='Sup']):not([data-octo-md3-accent='badge']):not([class*='Avatar']):not(
+    [role='img']
+  ):hover,
+[data-octo-s-nav]
+  :is(a, button, [role='button'], [data-e2e^='nav-']):not([data-e2e='tiktok-logo']):not(
+    [class*='Search']
+  ):not([data-octo-md3-surface='sidenav-search'])::before,
+[data-octo-s-nav]
+  :is(a, button, [role='button'], [data-e2e^='nav-']):not([data-e2e='tiktok-logo']):not(
+    [class*='Search']
+  ):not([data-octo-md3-surface='sidenav-search']):not([data-octo-md3-ripple])::after {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+/* Нижние служебные кнопки сайдбара («Приобрести монеты») не обрезаются */
+[data-octo-s-nav]
+  :is(
+    [class*='Coin' i],
+    [class*='Recharge' i],
+    [class*='Promote' i],
+    [data-octo-md3-surface='sidenav-footer']
+  ),
+[data-octo-s-nav] [class*='Footer'] :is(a, button, [role='button']) {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-height: 40px !important;
+  box-sizing: border-box !important;
+  padding: 8px 12px !important;
+  border-radius: 14px !important;
+  justify-content: flex-start !important;
+}
+
+[data-octo-md3-surface='sidenav-footer'] {
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface-variant) !important;
+  box-shadow: none !important;
+}
+
+[data-octo-md3-surface='sidenav-footer']:hover {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-nav]
+  :is(
+    [class*='Coin' i],
+    [class*='Recharge' i],
+    [class*='Promote' i],
+    [data-octo-md3-surface='sidenav-footer']
+  )
+  :where(span, p, div),
+[data-octo-s-nav] [class*='Footer'] :is(a, button, [role='button']) :where(span, p, div) {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  width: auto !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button']):is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  )
+  :where(span, p, div, a, label, strong):not([class*='Badge']):not([data-octo-s-bdg] *):not(
+    [class*='Sup']
+  ):not([data-octo-md3-accent='badge']):not([data-e2e='inbox-badge']) {
+  color: var(--octo-md-on-secondary-container) !important;
+}
+
+[data-octo-s-nav]
+  :is(a, button, [role='button']):where(
+    :not([data-octo-md3-nav='active']):not([aria-current='page']):not([aria-selected='true']):not(
+        [data-active='true']
+      ):not([class*='-Active']):not([class*='--active']):not([class*='IsActive']):not(
+        [class*='is-active']
+      ):not([data-e2e='tiktok-logo']):not([data-octo-md3-logo='1']):not([class*='Search']):not(
+        [data-octo-md3-surface='sidenav-search']
+      ):not([data-octo-md3-surface='sidenav-creator']):not([data-octo-s-drw] *):not(
+        [data-e2e*='login' i]
+      ):not([class*='LoginButton' i]):not([id^='octo-'])
+  )
+  :where(span, p, div, label, strong):not([class*='Badge' i]):not([data-octo-s-bdg] *):not(
+    [class*='Sup']
+  ):not([data-octo-md3-accent='badge']):not([data-e2e='inbox-badge']):not(
+    [data-octo-md3-icon='active']
+  ) {
+  color: inherit !important;
+}
+
+/* Красный домик/иконки внутри сайдбара переводим в палитру MD3 */
+[data-octo-s-nav] [data-octo-md3-icon='active'],
+[data-octo-s-nav] :where(a, button):not([data-e2e='tiktok-logo']) svg[data-octo-md3-icon='active'],
+[data-octo-s-nav]
+  :where(a, button):not([data-e2e='tiktok-logo'])
+  svg
+  path:is([fill='#FE2C55' i], [fill='#FF3B5C' i], [fill='#EA284E' i]),
+[data-e2e^='nav-'] svg path:is([fill='#FE2C55' i], [fill='#FF3B5C' i], [fill='#EA284E' i]) {
+  color: var(--octo-md-primary) !important;
+  fill: var(--octo-md-primary) !important;
+}
+
+[data-octo-s-nav]
+  :is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  )
+  :is(svg, svg path, [data-octo-md3-icon='active']) {
+  color: var(--octo-md-on-secondary-container) !important;
+}
+
+[data-octo-s-nav]
+  :is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  )
+  svg
+  path:not([fill='none']) {
+  fill: var(--octo-md-on-secondary-container) !important;
+}
+
+[data-octo-s-nav]
+  :is(
+    [data-octo-md3-nav='active'],
+    [aria-current='page'],
+    [aria-selected='true'],
+    [data-active='true'],
+    [class*='-Active'],
+    [class*='--active'],
+    [class*='IsActive'],
+    [class*='is-active']
+  )
+  svg
+  path[stroke]:not([stroke='none']) {
+  stroke: var(--octo-md-on-secondary-container) !important;
+}
+
+[data-octo-s-nav] [class*='DivUserContainer'],
+[data-octo-s-nav] [class*='DivAccountItem'],
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-creator'] {
+  border-radius: 6px !important;
+  margin-bottom: 2px !important;
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface) !important;
+  box-shadow: none !important;
+  transition:
+    background-color calc(0.16s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.2s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[data-octo-s-scr]
+  :where(span, p, div, label, strong):not([class*='Badge' i]):not([data-octo-md3-accent='badge']) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-nav] :is([class*='DivUserContainer'], [class*='DivAccountItem']):first-of-type,
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-creator'][data-octo-md3-creator-pos='first'] {
+  border-top-left-radius: 12px !important;
+  border-top-right-radius: 12px !important;
+}
+
+[data-octo-s-nav] :is([class*='DivUserContainer'], [class*='DivAccountItem']):last-of-type,
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-creator'][data-octo-md3-creator-pos='last'] {
+  border-bottom-left-radius: 12px !important;
+  border-bottom-right-radius: 12px !important;
+}
+
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-creator'][data-octo-md3-creator-pos='single'] {
+  border-radius: 12px !important;
+}
+
+[data-octo-s-nav] [class*='DivUserContainer']:hover,
+[data-octo-s-nav] [class*='DivAccountItem']:hover,
+[data-octo-s-nav] [data-octo-md3-surface='sidenav-creator']:hover {
+  background-color: var(--octo-md-surface-container-high) !important;
+  border-radius: 9px !important;
+}
+
+[data-octo-s-nav] [class*='DivLoginContainer'] {
+  border: 0 !important;
+  border-radius: 16px !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-nav]
+  :is([data-e2e*='login' i], [class*='DivLoginContainer'] button, [class*='LoginButton' i]):not(
+    [id^='octo-']
+  ) {
+  border-radius: 24px !important;
+  background-color: var(--octo-md-primary) !important;
+  color: var(--octo-md-on-primary) !important;
+  box-shadow: none !important;
+  font-weight: 600 !important;
+  justify-content: center !important;
+}
+
+[data-octo-s-nav]
+  :is([data-e2e*='login' i], [class*='DivLoginContainer'] button, [class*='LoginButton' i]):not(
+    [id^='octo-']
+  )
+  :where(span, div, p, strong, svg) {
+  color: var(--octo-md-on-primary) !important;
+}
+
+[data-octo-s-nav]
+  :is([data-e2e*='login' i], [class*='DivLoginContainer'] button, [class*='LoginButton' i]):not(
+    [id^='octo-']
+  ):hover {
+  filter: brightness(1.06) !important;
+  background-color: var(--octo-md-primary) !important;
+  color: var(--octo-md-on-primary) !important;
+  box-shadow: var(--octo-md-elevation-1) !important;
+}
+
+[data-octo-s-div],
+hr:not([id^='octo-']) {
+  border-color: color-mix(in srgb, var(--octo-md-outline-variant) 48%, transparent) !important;
+}

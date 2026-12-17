@@ -6,6 +6,7 @@ const { evalInPage } = require('./page-eval');
 const { isTikTokUrl } = require('./shared');
 const logger = require('./logger');
 const videoDate = require('./video-date');
+const upscale = require('./upscale');
 const i18n = require('./i18n');
 
 /**
@@ -35,6 +36,7 @@ const DEFAULTS = {
   warmth: 0,
   sharpness: 0,
   fit: 'auto',
+  upscale: false,
 };
 
 const FIT_MODES = ['auto', 'contain', 'cover'];
@@ -43,7 +45,15 @@ const MIN_SPEED = 0.5;
 const MAX_SPEED = 3;
 const MAX_VOLUME = 2;
 const EQUALIZERS = ['off', 'speech', 'music'];
-const BOOLEAN_KEYS = ['startMuted', 'loop', 'pauseOnBlur', 'mono', 'normalize', 'stickySpeed'];
+const BOOLEAN_KEYS = [
+  'startMuted',
+  'loop',
+  'pauseOnBlur',
+  'mono',
+  'normalize',
+  'stickySpeed',
+  'upscale',
+];
 
 let abLoop = { a: null, b: null, enabled: false };
 
@@ -96,6 +106,8 @@ function pageConfig() {
     captionBackground: captions.background !== false,
     captionOutline: captions.outline !== false,
     abLoop: { ...abLoop },
+    // В Xvfb нет видеокарты: тестам разрешаем программный WebGL.
+    upscaleSoftware: process.env.OCTO_E2E === '1',
     // В PiP кадр всегда вписан: там важна целиком картинка, а не «заполнить».
     fit: ctx.pipActive ? 'contain' : FIT_MODES.includes(ctx.player.fit) ? ctx.player.fit : 'auto',
   };
@@ -278,6 +290,22 @@ function pageScript(config) {
 
     const pickActiveVideo = (${require('./media').ACTIVE_VIDEO_FN_SRC});
     const activeVideo = () => pickActiveVideo(videos(), true);
+    const onScreenVideo = () => pickActiveVideo(videos(), false);
+
+    // Повышение чёткости: WebGL-апскейл и RCAS поверх видимого на экране видео
+    // (см. upscale.js). Если кадры ролика закрыты, возвращаем SVG-резкость.
+    const upscaler = ${upscale.pageSource()}(
+      onScreenVideo,
+      ${upscale.fitRect.toString()},
+      ${upscale.rcasSharpness.toString()},
+      (video) => applyPicture(video),
+    );
+    const syncUpscale = () =>
+      upscaler.set({
+        enabled: current.upscale === true,
+        sharpness: current.sharpness,
+        allowSoftware: current.upscaleSoftware === true,
+      });
 
     /**
      * MediaElementSource для чужого домена без CORS даёт тишину. Поэтому
@@ -505,7 +533,26 @@ function pageScript(config) {
       window.__octoSleepHaltedUntil = 0;
     };
 
+    let applyRevision = 0;
+    const lastAppliedMeta = new WeakMap();
+    let lastCaptionMeta = '';
+
+    const getAppliedKey = (media) =>
+      [
+        applyRevision,
+        media.currentSrc || media.src || '',
+        media.paused ? 1 : 0,
+        media.muted ? 1 : 0,
+        Math.round(Number(media.volume) * 100),
+        Math.round(Number(media.playbackRate) * 100),
+        media.loop ? 1 : 0,
+        state.haltedUntil > Date.now() ? 1 : 0,
+        media.style?.filter || '',
+        media.style?.transform || '',
+      ].join('|');
+
     const apply = (media, forceSpeed = false) => {
+      if (!forceSpeed && lastAppliedMeta.get(media) === getAppliedKey(media)) return;
       if (!media) return;
 
       const targetSpeed = Number(current.speed) || 1;
@@ -575,6 +622,7 @@ function pageScript(config) {
       if (media.loop !== Boolean(current.loop)) media.loop = Boolean(current.loop);
       if (state.haltedUntil > Date.now() && !media.paused) media.pause();
       if (isVideo(media)) applyPicture(media);
+      lastAppliedMeta.set(media, getAppliedKey(media));
     };
 
     // --- Картинка: фильтр и кадрирование -----------------------------------
@@ -654,12 +702,31 @@ function pageScript(config) {
         parts.push('sepia(' + (warmth / 100) * 0.35 + ')');
         parts.push('saturate(' + (1 + (warmth / 100) * 0.25) + ')');
       }
-      if (sharpness > 0 && sharpenFilter(sharpness / 100)) {
+      if (sharpness > 0 && !upscaler.handles(video) && sharpenFilter(sharpness / 100)) {
         parts.push('url("#octo-sharpen")');
       }
+      let srWrap = null;
+      const parent = video.parentElement;
+      if (parent && parent.children) {
+        for (let i = 0; i < parent.children.length; i += 1) {
+          const child = parent.children[i];
+          if (child !== video && String(child.tagName || '').toUpperCase() === 'TT-VOD-SR-WRAP') {
+            srWrap = child;
+            break;
+          }
+        }
+      }
       try {
-        if (parts.length) video.style.setProperty('filter', parts.join(' '), 'important');
-        else if (video.style.getPropertyValue('filter')) video.style.removeProperty('filter');
+        const value = parts.join(' ');
+        if (parts.length) {
+          video.style.setProperty('filter', value, 'important');
+          if (srWrap) srWrap.style.setProperty('filter', value, 'important');
+        } else {
+          if (video.style.getPropertyValue('filter')) video.style.removeProperty('filter');
+          if (srWrap && srWrap.style.getPropertyValue('filter')) {
+            srWrap.style.removeProperty('filter');
+          }
+        }
       } catch (err) {
         /* инлайн-стиль недоступен */
       }
@@ -971,11 +1038,20 @@ function pageScript(config) {
 
       apply(media);
       if (isVideo(media)) {
-        if (current.captionEnabled) {
-          ensureCaptions();
-          captionStyles();
-        } else if (document.getElementById('octo-caption-style')) {
-          captionStyles();
+        const capKey = [
+          current.captionEnabled ? 1 : 0,
+          current.captionSize || 100,
+          current.captionBackground ? 1 : 0,
+          current.captionOutline ? 1 : 0,
+        ].join('|');
+        if (capKey !== lastCaptionMeta || (current.captionEnabled && !document.getElementById('octo-caption-style'))) {
+          lastCaptionMeta = capKey;
+          if (current.captionEnabled) {
+            ensureCaptions();
+            captionStyles();
+          } else if (document.getElementById('octo-caption-style')) {
+            captionStyles();
+          }
         }
       }
       // Сайт иногда выставляет свою скорость и громкость уже после play.
@@ -983,8 +1059,8 @@ function pageScript(config) {
       if (prevTimer) clearTimeout(prevTimer);
       const timer = setTimeout(() => {
         if (reapplyTimers.get(media) === timer) reapplyTimers.delete(media);
-        if (media.isConnected) apply(media);
-      }, 600);
+      if (media.isConnected) apply(media);
+    }, 600);
       reapplyTimers.set(media, timer);
     };
 
@@ -1382,24 +1458,24 @@ function pageScript(config) {
     document.addEventListener('canplay', reapplyMedia, true);
     document.addEventListener('volumechange', handleVolume, true);
     document.addEventListener('ratechange', handleRate, true);
-    document.addEventListener('pointerdown', handlePick, true);
-    document.addEventListener('click', handlePick, true);
-    document.addEventListener('pointerdown', onVolumePointerDown, true);
-    document.addEventListener('mousedown', onVolumePointerDown, true);
-    document.addEventListener('click', onVolumeInteract, true);
-    document.addEventListener('input', onVolumeInteract, true);
-    document.addEventListener('change', onVolumeInteract, true);
-    document.addEventListener('wheel', onVolumeInteract, true);
+    document.addEventListener('pointerdown', handlePick, { capture: true, passive: true });
+    document.addEventListener('click', handlePick, { capture: true, passive: true });
+    document.addEventListener('pointerdown', onVolumePointerDown, { capture: true, passive: true });
+    document.addEventListener('mousedown', onVolumePointerDown, { capture: true, passive: true });
+    document.addEventListener('click', onVolumeInteract, { capture: true, passive: true });
+    document.addEventListener('input', onVolumeInteract, { capture: true, passive: true });
+    document.addEventListener('change', onVolumeInteract, { capture: true, passive: true });
+    document.addEventListener('wheel', onVolumeInteract, { capture: true, passive: true });
     document.addEventListener('keydown', onVolumeKeyDown, true);
-    window.addEventListener('pointermove', onVolumePointerMove, true);
-    window.addEventListener('mousemove', onVolumePointerMove, true);
-    window.addEventListener('pointerup', onVolumePointerEnd, true);
-    window.addEventListener('mouseup', onVolumePointerEnd, true);
-    window.addEventListener('pointercancel', onVolumePointerEnd, true);
+    window.addEventListener('pointermove', onVolumePointerMove, { capture: true, passive: true });
+    window.addEventListener('mousemove', onVolumePointerMove, { capture: true, passive: true });
+    window.addEventListener('pointerup', onVolumePointerEnd, { capture: true, passive: true });
+    window.addEventListener('mouseup', onVolumePointerEnd, { capture: true, passive: true });
+    window.addEventListener('pointercancel', onVolumePointerEnd, { capture: true, passive: true });
     window.addEventListener('blur', onVolumePointerEnd);
-    document.addEventListener('timeupdate', onTimeUpdate, true);
-    document.addEventListener('ended', onEnded, true);
-    document.addEventListener('pointerdown', resumeAudio, true);
+    document.addEventListener('timeupdate', onTimeUpdate, { capture: true, passive: true });
+    document.addEventListener('ended', onEnded, { capture: true, passive: true });
+    document.addEventListener('pointerdown', resumeAudio, { capture: true, passive: true });
     document.addEventListener('keydown', resumeAudio, true);
 
     window.__octoPlayer = {
@@ -1409,6 +1485,7 @@ function pageScript(config) {
         return Boolean(current.sleepStopAtEnd) || state.done || state.haltedUntil > Date.now();
       },
       update(configuration) {
+        applyRevision += 1;
         const prevSpeed = Number(current.speed) || 1;
         const beforeEnds = Number(current.sleepEndsAt) || 0;
         const beforeLeft = current.sleepVideosLeft;
@@ -1464,6 +1541,7 @@ function pageScript(config) {
         }
         delete current.preserveHalt;
         state.videosLeft = current.sleepVideosLeft;
+        syncUpscale();
 
         mediaElements().forEach((media) => {
           trackMedia(media);
@@ -1472,6 +1550,7 @@ function pageScript(config) {
           if (isNew && current.startMuted && !media.muted) media.muted = true;
           apply(media, forceSpeed);
         });
+        upscaler.refresh();
         syncTicker();
         captionStyles();
         ensureCaptions();
@@ -1515,6 +1594,7 @@ function pageScript(config) {
           media.loop = false;
         });
         trackedRefs.length = 0;
+        upscaler.stop();
         delete window.__octoPlayer;
       },
       nudge(seconds) {
@@ -1596,6 +1676,8 @@ function pageScript(config) {
           height: video ? Number(video.videoHeight) || 0 : 0,
           bitrate: video ? bitrateOf(video) : 0,
           hevc: hevcAvailable(),
+          upscale: upscaler.status(),
+          upscaleMetrics: upscaler.metrics(),
         };
       },
     };
@@ -1604,6 +1686,7 @@ function pageScript(config) {
     delete current.forceSpeed;
     delete current.forceVolume;
     delete current.preserveHalt;
+    syncUpscale();
     mediaElements().forEach((media) => {
       trackMedia(media);
       seen.add(media);
@@ -1826,7 +1909,16 @@ function enhancePicture() {
 }
 
 function resetPicture() {
-  save({ brightness: 100, contrast: 100, warmth: 0, sharpness: 0, fit: 'auto', fitChosen: true });
+  save({
+    brightness: 100,
+    contrast: 100,
+    warmth: 0,
+    sharpness: 0,
+    fit: 'auto',
+    fitChosen: true,
+    upscale: false,
+  });
+  ctx.upscaleStatus = 'off';
   apply();
   pushState();
   toast('Картинка сброшена');
@@ -1882,6 +1974,21 @@ function watchPanel(active) {
       quality.hevc !== previous.hevc
     ) {
       ctx.videoQuality = quality;
+      changed = true;
+    }
+
+    const upscaleStatus = ctx.player.upscale
+      ? typeof info.upscale === 'string'
+        ? info.upscale
+        : 'idle'
+      : 'off';
+    if (upscaleStatus !== ctx.upscaleStatus) {
+      logger.info('player', 'upscaleStatus', {
+        from: ctx.upscaleStatus,
+        to: upscaleStatus,
+        ...(info.upscaleMetrics || {}),
+      });
+      ctx.upscaleStatus = upscaleStatus;
       changed = true;
     }
 
@@ -2083,6 +2190,10 @@ function toggle(key) {
   save({ [key]: !ctx.player[key] });
   logger.info('player', 'toggle', { key, value: Boolean(ctx.player[key]) });
   apply({ userGesture: true });
+  if (key === 'upscale') {
+    ctx.upscaleStatus = ctx.player.upscale ? 'idle' : 'off';
+    toast(ctx.player.upscale ? 'Повышение чёткости включено' : 'Повышение чёткости выключено');
+  }
   pushState();
   if ((key === 'mono' && ctx.player.mono) || (key === 'normalize' && ctx.player.normalize)) {
     probeBlocked();

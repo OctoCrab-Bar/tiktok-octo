@@ -1,0 +1,1089 @@
+/* Thread header */
+.chat-peer-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 12px 4px 4px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  text-align: start;
+  transition:
+    background-color 150ms var(--md-spring-effects-fast),
+    transform 160ms var(--md-spring-spatial-fast);
+}
+
+.chat-peer-btn:hover {
+  background: var(--md-state-hover);
+}
+
+.chat-peer-btn:active {
+  transform: scale(0.985);
+}
+
+.chat-peer-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.chat-peer-name {
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  color: var(--md-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-peer-handle {
+  font-size: 12px;
+  color: var(--md-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-thread-streak {
+  flex-shrink: 0;
+  border-radius: 999px;
+  transition: transform 180ms var(--md-spring-spatial-fast);
+}
+
+.chat-thread-streak.is-interactive {
+  cursor: pointer;
+}
+
+.chat-thread-streak.is-interactive:hover {
+  transform: scale(1.06);
+}
+
+.chat-thread-streak.is-interactive:active {
+  transform: scale(0.94);
+}
+
+/* At-risk streak ribbon */
+.chat-streak-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 16px;
+  background: color-mix(in srgb, #ff8c38 14%, var(--md-surface-container));
+  border-bottom: 1px solid color-mix(in srgb, #ff8c38 30%, var(--md-outline-variant));
+  color: var(--md-on-surface);
+  font-size: 12.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.chat-streak-banner-icon {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chat-streak-banner-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+   Streak Pet ("Огонёк") — Material Design 3 Expressive floating sheet & stage
+   --------------------------------------------------------------------------- */
+.chat-pet-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 2px 2px;
+  background: transparent;
+  flex-shrink: 0;
+}
+
+.chat-pet-card[data-status='0'] {
+  opacity: 0.8;
+}
+
+.chat-pet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chat-pet-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 16px;
+  background: var(--md-primary-container);
+  font-size: 21px;
+  flex-shrink: 0;
+}
+
+.chat-pet-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.chat-pet-name {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.18;
+  color: var(--md-on-surface);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-pet-status {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chat-pet-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.chat-pet-streak {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.chat-pet-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  flex-shrink: 0;
+}
+
+.chat-pet-level:empty {
+  display: none;
+}
+
+/* MD3 Expressive Connected Tonal Button Group */
+.chat-pet-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.chat-pet-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  flex-shrink: 0;
+  transition:
+    background-color 150ms var(--md-spring-effects-fast),
+    color 150ms var(--md-spring-effects-fast),
+    border-radius 220ms var(--md-spring-spatial-fast),
+    transform 180ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-actions > .chat-pet-action-btn:nth-child(1 of :not([hidden])) {
+  border-start-start-radius: 999px;
+  border-end-start-radius: 999px;
+}
+
+.chat-pet-actions > .chat-pet-action-btn:nth-last-child(1 of :not([hidden])) {
+  border-start-end-radius: 999px;
+  border-end-end-radius: 999px;
+}
+
+.chat-pet-action-btn svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chat-pet-action-btn:hover:not(:disabled) {
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
+.chat-pet-action-btn:active:not(:disabled) {
+  border-radius: 13px;
+  transform: scale(0.91);
+}
+
+.chat-pet-action-btn.is-active,
+.chat-pet-action-btn[aria-pressed='true'] {
+  border-radius: 999px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.chat-pet-action-btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Spotlight Pet Stage */
+.chat-pet-stage {
+  position: relative;
+  width: 100%;
+  height: 224px;
+  border-radius: 26px;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      56% 58% at 50% 48%,
+      color-mix(in srgb, var(--md-primary) 26%, transparent) 0%,
+      transparent 74%
+    ),
+    radial-gradient(
+      46% 38% at 50% 86%,
+      color-mix(in srgb, #ff9d3b 20%, transparent) 0%,
+      transparent 76%
+    ),
+    var(--md-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 42%, transparent);
+  flex-shrink: 0;
+}
+
+.chat-pet-stage::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  width: 140px;
+  height: 22px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--md-primary) 24%, transparent),
+    transparent 100%
+  );
+  pointer-events: none;
+}
+
+.chat-pet-wardrobe-preview {
+  height: 204px;
+  margin-bottom: 12px;
+  border-radius: 22px;
+}
+
+.pet-stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.pet-stage-items {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pet-stage-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: auto;
+  user-select: none;
+}
+
+.pet-stage-item.is-draggable {
+  pointer-events: auto;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.pet-stage-item.is-dragging {
+  cursor: grabbing;
+}
+
+/* Chunky MD3 Expressive XP Progress */
+.chat-pet-progress {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  overflow: hidden;
+}
+
+.chat-pet-progress-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--md-primary), #ff8c38);
+  transition: width 320ms var(--md-spring-spatial-default);
+}
+
+.chat-pet-exp-left {
+  margin-top: -6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+}
+
+/* Inline Rename Row */
+.chat-pet-rename-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  border: 1.5px solid color-mix(in srgb, var(--md-primary) 42%, transparent);
+}
+
+.chat-pet-rename-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+}
+
+.chat-pet-rename-input:focus-visible {
+  outline: none;
+}
+
+.chat-pet-rename-ok,
+.chat-pet-rename-cancel {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    filter 140ms var(--md-spring-effects-fast),
+    background-color 140ms var(--md-spring-effects-fast),
+    border-radius 200ms var(--md-spring-spatial-fast),
+    transform 180ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-rename-ok {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.chat-pet-rename-cancel {
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+}
+
+.chat-pet-rename-ok svg,
+.chat-pet-rename-cancel svg {
+  width: 18px;
+  height: 18px;
+}
+
+.chat-pet-rename-ok:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.chat-pet-rename-cancel:hover:not(:disabled) {
+  color: var(--md-on-surface);
+}
+
+.chat-pet-rename-ok:active:not(:disabled),
+.chat-pet-rename-cancel:active:not(:disabled) {
+  border-radius: 12px;
+  transform: scale(0.92);
+}
+
+.chat-pet-rename-ok:disabled,
+.chat-pet-rename-cancel:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.chat-pet-rename-error {
+  margin-top: -6px;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-error);
+}
+
+/* Expressive Grouped Daily Tasks */
+.chat-pet-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.chat-pet-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 8px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.chat-pet-task:first-child {
+  border-top-left-radius: 20px;
+  border-top-right-radius: 20px;
+}
+
+.chat-pet-task:last-child {
+  border-bottom-left-radius: 20px;
+  border-bottom-right-radius: 20px;
+}
+
+.chat-pet-task > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-pet-task > span:last-child {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-size: 11.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.chat-pet-task > span:last-child:empty {
+  display: none;
+}
+
+.chat-pet-task.is-done {
+  background: color-mix(in srgb, var(--md-status-ok-bg) 52%, var(--md-surface-container-high));
+  color: var(--md-on-surface-variant);
+}
+
+.chat-pet-task.is-done > span:last-child {
+  min-width: 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: var(--md-status-ok-bg);
+  color: var(--md-status-ok-fg);
+  border: 1px solid var(--md-status-ok-border);
+  font-size: 12px;
+}
+
+/* Outfit summary interactive pill */
+.chat-pet-outfit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-size: 13px;
+  font-weight: 600;
+  transition:
+    background-color 150ms var(--md-spring-effects-fast),
+    transform 160ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-outfit.is-interactive {
+  cursor: pointer;
+}
+
+.chat-pet-outfit.is-interactive::after {
+  content: '›';
+  font-size: 18px;
+  line-height: 1;
+  color: var(--md-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.chat-pet-outfit.is-interactive:hover {
+  background: var(--md-surface-container-highest);
+}
+
+.chat-pet-outfit.is-interactive:active {
+  transform: scale(0.985);
+}
+
+/* Progress Map */
+.chat-pet-map {
+  padding: 12px 14px 14px;
+  border-radius: 22px;
+  background: var(--md-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 42%, transparent);
+}
+
+.chat-pet-map-title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--md-on-surface);
+  margin-bottom: 10px;
+}
+
+.chat-pet-map-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.chat-pet-map-node {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 82px;
+  padding: 10px 8px;
+  border-radius: 18px;
+  border: 1.5px solid transparent;
+  background: var(--md-surface-container);
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--md-on-surface-variant);
+  flex-shrink: 0;
+}
+
+.chat-pet-map-node.is-done {
+  background: color-mix(in srgb, var(--md-status-ok-bg) 42%, var(--md-surface-container));
+  color: var(--md-on-surface);
+}
+
+.chat-pet-map-node.is-current {
+  background: var(--md-primary-container);
+  border-color: var(--md-primary);
+  color: var(--md-on-primary-container);
+  font-weight: 700;
+}
+
+.chat-pet-map-node.is-locked {
+  opacity: 0.56;
+}
+
+.chat-pet-map-icon {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+}
+
+.chat-pet-map-emoji {
+  font-size: 26px;
+  line-height: 42px;
+}
+
+.chat-pet-map-reward {
+  font-size: 10.5px;
+  font-weight: 500;
+  opacity: 0.84;
+}
+
+.chat-pet-map-exp {
+  margin-top: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ff8c38 18%, transparent);
+  font-size: 10.5px;
+  color: #ff8c38;
+  font-weight: 800;
+}
+
+/* Expressive Wardrobe */
+.chat-pet-wardrobe {
+  padding: 14px;
+  border-radius: 24px;
+  background: var(--md-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 42%, transparent);
+}
+
+.chat-pet-wardrobe-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.chat-pet-wardrobe-tab {
+  height: 32px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background-color 150ms var(--md-spring-effects-fast),
+    color 150ms var(--md-spring-effects-fast),
+    border-radius 220ms var(--md-spring-spatial-fast),
+    transform 160ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-wardrobe-tab:hover {
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
+.chat-pet-wardrobe-tab:active {
+  transform: scale(0.94);
+}
+
+.chat-pet-wardrobe-tab.is-active {
+  border-radius: 999px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-weight: 700;
+}
+
+.chat-pet-wardrobe-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+  max-height: 204px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.chat-pet-wardrobe-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 74px;
+  padding: 6px 4px;
+  border: 1.5px solid transparent;
+  border-radius: 16px;
+  background: var(--md-surface-container-high);
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--md-spring-effects-fast),
+    border-color 140ms var(--md-spring-effects-fast),
+    border-radius 200ms var(--md-spring-spatial-fast),
+    transform 180ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-wardrobe-tile:hover {
+  background: var(--md-surface-container-highest);
+  transform: translateY(-1px);
+}
+
+.chat-pet-wardrobe-tile:active {
+  transform: scale(0.94);
+}
+
+.chat-pet-wardrobe-tile.is-on {
+  border-radius: 20px;
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.chat-pet-wardrobe-tile img {
+  max-width: 48px;
+  max-height: 40px;
+  object-fit: contain;
+}
+
+.chat-pet-wardrobe-emoji {
+  font-size: 24px;
+  line-height: 1.2;
+}
+
+.chat-pet-wardrobe-tile.has-img .chat-pet-wardrobe-emoji {
+  display: none;
+}
+
+.chat-pet-wardrobe-tile.has-img img {
+  max-width: 56px;
+  max-height: 48px;
+}
+
+.chat-pet-wardrobe-id {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 9.5px;
+  color: var(--md-on-surface-variant);
+}
+
+.chat-pet-wardrobe-tile.is-on .chat-pet-wardrobe-id {
+  color: var(--md-on-primary-container);
+  font-weight: 700;
+}
+
+.chat-pet-wardrobe-empty {
+  grid-column: 1 / -1;
+  font-size: 12.5px;
+  color: var(--md-on-surface-variant);
+  padding: 12px 4px;
+  text-align: center;
+}
+
+.chat-pet-wardrobe-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chat-pet-wardrobe-save,
+.chat-pet-wardrobe-close {
+  height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition:
+    filter 140ms var(--md-spring-effects-fast),
+    background-color 140ms var(--md-spring-effects-fast),
+    transform 160ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-wardrobe-save {
+  flex: 1 1 auto;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.chat-pet-wardrobe-close {
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
+
+.chat-pet-wardrobe-save:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.chat-pet-wardrobe-close:hover:not(:disabled) {
+  background: var(--md-surface-container-highest);
+}
+
+.chat-pet-wardrobe-save:active:not(:disabled),
+.chat-pet-wardrobe-close:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.chat-pet-wardrobe-save:disabled,
+.chat-pet-wardrobe-close:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.chat-pet-wardrobe-error {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-error);
+}
+
+/* Compact/hidden state when pet card is parked outside sheet */
+.chat-thread-main {
+  position: relative;
+}
+
+.chat-pet-card.is-wardrobe-open > .chat-pet-stage,
+.chat-pet-card.is-wardrobe-open > .chat-pet-progress,
+.chat-pet-card.is-wardrobe-open > .chat-pet-exp-left,
+.chat-pet-card.is-wardrobe-open > .chat-pet-tasks,
+.chat-pet-card.is-wardrobe-open > .chat-pet-outfit {
+  display: none;
+}
+
+.chat-pet-card.is-compact {
+  display: none;
+}
+
+.chat-pet-card.is-compact .chat-pet-stage,
+.chat-pet-card.is-compact .chat-pet-tasks,
+.chat-pet-card.is-compact .chat-pet-outfit,
+.chat-pet-card.is-compact .chat-pet-map,
+.chat-pet-card.is-compact .chat-pet-meta,
+.chat-pet-card.is-compact .chat-pet-badges,
+.chat-pet-card.is-compact .chat-pet-actions,
+.chat-pet-card.is-compact .chat-pet-level,
+.chat-pet-card.is-compact .chat-pet-avatar,
+.chat-pet-card.is-compact .chat-pet-exp-left,
+.chat-pet-card.is-compact .chat-pet-progress {
+  display: none;
+}
+
+/* Floating Pet Widget over thread */
+.chat-pet-widget {
+  position: absolute;
+  width: 80px;
+  height: 80px;
+  border-radius: 26px;
+  background: transparent;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  overflow: visible;
+  z-index: 30;
+  transition: transform 220ms var(--md-spring-spatial-fast);
+}
+
+.chat-pet-widget::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--md-primary) 28%, transparent),
+    transparent 100%
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms var(--md-spring-effects-fast);
+}
+
+.chat-pet-widget:hover {
+  transform: scale(1.07);
+}
+
+.chat-pet-widget:hover::before {
+  opacity: 1;
+}
+
+.chat-pet-widget:active {
+  transform: scale(0.94);
+}
+
+.chat-pet-widget.is-dragging {
+  cursor: grabbing;
+  transform: scale(1.05);
+}
+
+.chat-pet-widget-stage {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: 26px;
+  overflow: hidden;
+}
+
+.chat-pet-widget-emoji {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 36px;
+}
+
+/* Scrim & Centered Floating MD3 Expressive Pet Sheet */
+.chat-pet-scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--md-scrim);
+  backdrop-filter: blur(6px);
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 240ms var(--md-spring-effects-fast);
+}
+
+.chat-pet-scrim.is-open {
+  opacity: 1;
+}
+
+.chat-pet-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  width: min(500px, calc(100% - 24px));
+  margin: 0 auto;
+  max-height: calc(100% - 28px);
+  overflow-y: auto;
+  background: var(--md-surface-container);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 50%, transparent);
+  border-radius: 32px;
+  box-shadow: var(--md-elev-3);
+  z-index: 41;
+  padding: 10px 20px 20px;
+  box-sizing: border-box;
+  opacity: 0;
+  transform: translateY(48px) scale(0.96);
+  visibility: hidden;
+  transition:
+    transform 360ms var(--md-spring-spatial-default),
+    opacity 220ms var(--md-spring-effects-fast),
+    visibility 0s linear 360ms;
+}
+
+.chat-pet-sheet.is-open {
+  opacity: 1;
+  transform: none;
+  visibility: visible;
+  transition:
+    transform 360ms var(--md-spring-spatial-default),
+    opacity 220ms var(--md-spring-effects-fast),
+    visibility 0s;
+}
+
+@media (max-width: 540px) {
+  .chat-pet-sheet {
+    width: 100%;
+    bottom: 0;
+    max-height: 90%;
+    border-radius: 28px 28px 0 0;
+    border-bottom: 0;
+    padding: 10px 16px 18px;
+  }
+}
+
+.chat-pet-sheet-handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-on-surface-variant) 34%, transparent);
+  margin: 2px auto 12px;
+}
+
+.chat-pet-sheet .chat-pet-card {
+  border-radius: 0;
+  border-bottom: none;
+  background: transparent;
+}
+
+.chat-pet-widget:not([hidden]) {
+  animation: pet-widget-in 280ms var(--md-spring-spatial-fast) both;
+}
+
+@keyframes pet-widget-in {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+}
+
+.chat-pet-rename-row:not([hidden]),
+.chat-pet-wardrobe:not([hidden]),
+.chat-pet-map:not([hidden]) {
+  animation: pet-block-in 240ms var(--md-spring-spatial-fast) both;
+}
+
+@keyframes pet-block-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+}
+
+:root[data-low-spec='true'] .chat-pet-scrim,
+:root[data-rainbow='true'] .chat-pet-scrim {
+  backdrop-filter: none !important;
+}
+
+:root[data-low-spec='true'] .chat-pet-sheet {
+  box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-pet-sheet,
+  .chat-pet-scrim,
+  .chat-pet-widget,
+  .chat-pet-widget:not([hidden]),
+  .chat-pet-rename-row:not([hidden]),
+  .chat-pet-wardrobe:not([hidden]),
+  .chat-pet-map:not([hidden]),
+  .chat-drawer {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* Empty thread state */
+.chat-thread-empty {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--md-surface-container-lowest);
+}
+
+.chat-thread-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  max-width: 300px;
+  padding: 28px 26px;
+  border-radius: 28px;
+  background: var(--md-surface-container);
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 42%, transparent);
+  text-align: center;
+  color: var(--md-on-surface-variant);
+}
+
+.chat-thread-empty-card svg {
+  width: 40px;
+  height: 40px;
+  color: var(--md-primary);
+}
+
+.chat-thread-empty-card p {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}

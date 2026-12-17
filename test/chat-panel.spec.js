@@ -107,14 +107,14 @@ test('чат: ширина, док, ручка и сохранение', async (
     await page.evaluate(() => window.octo.cmd('chat'));
     await waitForWindow(app, (candidate) => candidate.url().startsWith('http://127.0.0.1'));
 
-    // По умолчанию слева стоит кастомное меню (240 px), а чат поджимает ленту.
+    // По умолчанию слева стоит кастомное меню (240 px), а чат поджимает ленту (+12 px ручка).
     await expect
       .poll(async () => {
         const views = await viewLayout(app);
         const feed = views.find((item) => item.url === 'about:blank');
         return feed ? feed.bounds.x : -1;
       })
-      .toBe(240 + 426);
+      .toBe(240 + 432);
 
     // Ширина тянется командой (её шлёт ручка) и запоминается.
     await page.evaluate(() => window.octo.cmd('chatResize', 520));
@@ -124,7 +124,7 @@ test('чат: ширина, док, ручка и сохранение', async (
         const feed = views.find((item) => item.url === 'about:blank');
         return feed ? feed.bounds.x : -1;
       })
-      .toBe(240 + 526);
+      .toBe(240 + 532);
 
     const handle = page.locator('#chatResize');
     await expect(handle).toBeVisible();
@@ -148,338 +148,6 @@ test('чат: ширина, док, ручка и сохранение', async (
     // Закрытый чат прячет ручку и возвращает ленте всю ширину.
     await page.evaluate(() => window.octo.cmd('chat'));
     await expect(handle).toBeHidden();
-  } finally {
-    if (app) await app.close();
-    server.close();
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
-test('чат: панель подстраивается под ширину страницы сообщений', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chatfit-'));
-  // Как на странице сообщений: колонки не сжимаются, а уезжают под
-  // горизонтальную прокрутку внутри контейнера. Сама страница при этом
-  // не переполняется — прокрутка живёт внутри.
-  const wide = `<!doctype html>
-<html><body style="margin:0;background:#111">
-  <div id="inbox" style="width:100%;height:100vh;overflow-x:auto;overflow-y:hidden">
-    <div style="width:900px;height:100vh">
-      <div role="textbox" contenteditable="true" style="width:840px;height:40px"></div>
-    </div>
-  </div>
-</body></html>`;
-  const { server, url } = await startServer(wide);
-  let app;
-
-  try {
-    app = await electron.launch({
-      args: [path.join(__dirname, '..'), '--no-sandbox'],
-      env: {
-        ...process.env,
-        OCTO_E2E: '1',
-        OCTO_USER_DATA: userData,
-        OCTO_HOME_URL: 'about:blank',
-        OCTO_CHAT_URL: url,
-      },
-    });
-
-    await app.firstWindow();
-    const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
-    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
-
-    const chatBounds = async () => {
-      const views = await viewLayout(app);
-      const chat = views.find((item) => item.url.startsWith('http://127.0.0.1'));
-      return chat ? chat.bounds : null;
-    };
-
-    // Расширяем окно, чтобы поместились боковое меню (240 px), 900 px чат и минимум ленты.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith('file://'),
-      );
-      if (win) win.setSize(1540, 840);
-    });
-
-    await page.evaluate(() => window.octo.cmd('chat'));
-    await waitForWindow(app, (candidate) => candidate.url().startsWith('http://127.0.0.1'));
-
-    // Стартовые 420 px не вмещают страницу — панель расширяется сама.
-    await expect
-      .poll(async () => {
-        const bounds = await chatBounds();
-        return bounds ? bounds.width : -1;
-      })
-      .toBeGreaterThanOrEqual(900);
-    const grown = await chatBounds();
-    expect(grown.width).toBeLessThanOrEqual(980);
-
-    const views = await viewLayout(app);
-    const feed = views.find((item) => item.url === 'about:blank');
-    expect(feed.bounds.x).toBe(240 + grown.width + 6);
-
-    // Ручная ширина важнее автоподбора: панель больше не растягивается.
-    await page.evaluate(() => window.octo.cmd('chatResize', 500));
-    await expect
-      .poll(async () => {
-        const bounds = await chatBounds();
-        return bounds ? bounds.width : -1;
-      })
-      .toBe(500);
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    expect((await chatBounds()).width).toBe(500);
-  } finally {
-    if (app) await app.close();
-    server.close();
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
-test('чат: кнопка за правым краем тоже расширяет панель', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chatclip-'));
-  // Страница не прокручивается: раскладка обрезана контейнером, а кнопка
-  // отправки уехала за правый край. Так выглядит сжатый диалог сообщений.
-  const clipped = `<!doctype html>
-<html><body style="margin:0;background:#111">
-  <div style="position:relative;width:100%;height:100vh;overflow:hidden">
-    <div role="textbox" contenteditable="true" style="width:280px;height:40px"></div>
-    <button id="send" style="position:absolute;left:405px;bottom:8px;width:36px;height:36px">
-      Send
-    </button>
-  </div>
-</body></html>`;
-  const { server, url } = await startServer(clipped);
-  let app;
-
-  try {
-    app = await electron.launch({
-      args: [path.join(__dirname, '..'), '--no-sandbox'],
-      env: {
-        ...process.env,
-        OCTO_E2E: '1',
-        OCTO_USER_DATA: userData,
-        OCTO_HOME_URL: 'about:blank',
-        OCTO_CHAT_URL: url,
-      },
-    });
-
-    await app.firstWindow();
-    const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
-    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
-
-    // Расширяем окно, чтобы поместились боковое меню (240 px), 900 px чат и минимум ленты.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith('file://'),
-      );
-      if (win) win.setSize(1540, 840);
-    });
-
-    await page.evaluate(() => window.octo.cmd('chat'));
-    await waitForWindow(app, (candidate) => candidate.url().startsWith('http://127.0.0.1'));
-
-    await expect
-      .poll(async () => {
-        const views = await viewLayout(app);
-        const chat = views.find((item) => item.url.startsWith('http://127.0.0.1'));
-        return chat ? chat.bounds.width : -1;
-      })
-      .toBeGreaterThan(420);
-  } finally {
-    if (app) await app.close();
-    server.close();
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
-test('чат: меню, спрятанное за правым краем, не раздувает панель', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chatchase-'));
-  // Скрытое меню стоит сразу за правой границей и уезжает вместе с ней: сколько
-  // ни расширяй панель, оно снова «за краем». Панель не должна гнаться за ним до
-  // 980 px, отнимая ширину у ленты.
-  const chase = `<!doctype html>
-<html><body style="margin:0;background:#111">
-  <div style="position:relative;width:100%;height:100vh;overflow:hidden">
-    <div role="textbox" contenteditable="true" style="width:300px;height:40px"></div>
-    <button id="parked" style="position:absolute;left:calc(100% + 40px);top:8px;width:36px;height:36px">
-      Menu
-    </button>
-  </div>
-</body></html>`;
-  const { server, url } = await startServer(chase);
-  let app;
-
-  try {
-    app = await electron.launch({
-      args: [path.join(__dirname, '..'), '--no-sandbox'],
-      env: {
-        ...process.env,
-        OCTO_E2E: '1',
-        OCTO_USER_DATA: userData,
-        OCTO_HOME_URL: 'about:blank',
-        OCTO_CHAT_URL: url,
-      },
-    });
-
-    await app.firstWindow();
-    const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
-    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
-
-    // Расширяем окно, чтобы поместились боковое меню (240 px), 900 px чат и минимум ленты.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith('file://'),
-      );
-      if (win) win.setSize(1540, 840);
-    });
-
-    await page.evaluate(() => window.octo.cmd('chat'));
-    await waitForWindow(app, (candidate) => candidate.url().startsWith('http://127.0.0.1'));
-
-    const chatWidth = async () => {
-      const views = await viewLayout(app);
-      const chat = views.find((item) => item.url.startsWith('http://127.0.0.1'));
-      return chat ? chat.bounds.width : -1;
-    };
-    // Все отложенные замеры (500 и 1600 мс после загрузки) успевают пройти.
-    await new Promise((resolve) => setTimeout(resolve, 3500));
-    expect(await chatWidth()).toBe(420);
-  } finally {
-    if (app) await app.close();
-    server.close();
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
-test('чат: открытие переписки внутри страницы заново подгоняет панель', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chatnav-'));
-  // Сначала список переписок помещается в 420 px, а открытый диалог — нет.
-  const late = `<!doctype html>
-<html><body style="margin:0;background:#111">
-  <div id="inbox" style="width:100%;height:100vh;overflow-x:auto;overflow-y:hidden">
-    <div id="pane" style="width:320px;height:100vh">
-      <div role="textbox" contenteditable="true" style="width:260px;height:40px"></div>
-    </div>
-  </div>
-</body></html>`;
-  const { server, url } = await startServer(late);
-  let app;
-
-  try {
-    app = await electron.launch({
-      args: [path.join(__dirname, '..'), '--no-sandbox'],
-      env: {
-        ...process.env,
-        OCTO_E2E: '1',
-        OCTO_USER_DATA: userData,
-        OCTO_HOME_URL: 'about:blank',
-        OCTO_CHAT_URL: url,
-      },
-    });
-
-    await app.firstWindow();
-    const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
-    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
-
-    // Расширяем окно, чтобы поместились боковое меню (240 px), 900 px чат и минимум ленты.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith('file://'),
-      );
-      if (win) win.setSize(1540, 840);
-    });
-
-    await page.evaluate(() => window.octo.cmd('chat'));
-    const chat = await waitForWindow(app, (candidate) =>
-      candidate.url().startsWith('http://127.0.0.1'),
-    );
-
-    const width = async () => {
-      const views = await viewLayout(app);
-      const view = views.find((item) => item.url.startsWith('http://127.0.0.1'));
-      return view ? view.bounds.width : -1;
-    };
-
-    // Список переписок помещается: панель остаётся стартовой.
-    await new Promise((resolve) => setTimeout(resolve, 2200));
-    expect(await width()).toBe(420);
-
-    // Переход внутри страницы открывает широкий диалог — панель дорастает.
-    await chat.evaluate(() => {
-      document.getElementById('pane').style.width = '900px';
-      window.history.pushState({}, '', '/messages/1');
-    });
-    await expect.poll(width).toBeGreaterThanOrEqual(900);
-    expect(await width()).toBeLessThanOrEqual(980);
-  } finally {
-    if (app) await app.close();
-    server.close();
-    fs.rmSync(userData, { recursive: true, force: true });
-  }
-});
-
-test('чат: панель просит страницу пересобрать раскладку', async () => {
-  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-chatreflow-'));
-  // Страница сообщений пересобирает раскладку по resize окна. Панель меняет
-  // ширину без окна, поэтому без нашего события раскладка остаётся прежней:
-  // список и диалог уезжают под горизонтальную прокрутку до тех пор, пока
-  // пользователь не подёргает край окна.
-  const stale = `<!doctype html>
-<html><body style="margin:0;background:#111">
-  <div id="pane" style="width:100%;height:100vh">wide</div>
-  <script>
-    window.__layout = { mode: 'wide', relayouts: 0 };
-    const pane = document.getElementById('pane');
-    window.addEventListener('resize', () => {
-      window.__layout.relayouts += 1;
-      window.__layout.mode = window.innerWidth < 700 ? 'narrow' : 'wide';
-      pane.textContent = window.__layout.mode;
-    });
-  </script>
-</body></html>`;
-  const { server, url } = await startServer(stale);
-  let app;
-
-  try {
-    app = await electron.launch({
-      args: [path.join(__dirname, '..'), '--no-sandbox'],
-      env: {
-        ...process.env,
-        OCTO_E2E: '1',
-        OCTO_USER_DATA: userData,
-        OCTO_HOME_URL: 'about:blank',
-        OCTO_CHAT_URL: url,
-      },
-    });
-
-    await app.firstWindow();
-    const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
-    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
-
-    // Расширяем окно, чтобы поместились боковое меню (240 px), 900 px чат и минимум ленты.
-    await app.evaluate(({ BrowserWindow }) => {
-      const win = BrowserWindow.getAllWindows().find((w) =>
-        w.webContents.getURL().startsWith('file://'),
-      );
-      if (win) win.setSize(1540, 840);
-    });
-
-    await page.evaluate(() => window.octo.cmd('chat'));
-    const chat = await waitForWindow(app, (candidate) =>
-      candidate.url().startsWith('http://127.0.0.1'),
-    );
-
-    // Панель 420 px: страница должна получить событие и уйти в узкую раскладку.
-    await expect
-      .poll(() => chat.evaluate(() => window.__layout))
-      .toEqual({ mode: 'narrow', relayouts: expect.any(Number) });
-    const narrow = await chat.evaluate(() => window.__layout.relayouts);
-    expect(narrow).toBeGreaterThanOrEqual(1);
-
-    // Ширина меняется — снова событие, раскладка следует за панелью.
-    await page.evaluate(() => window.octo.cmd('chatResize', 800));
-    await expect.poll(() => chat.evaluate(() => window.__layout.mode)).toBe('wide');
-    expect(await chat.evaluate(() => window.__layout.relayouts)).toBeGreaterThan(narrow);
   } finally {
     if (app) await app.close();
     server.close();
@@ -517,6 +185,9 @@ test('чат: быстрые ответы и файл, брошенный в ч�
     const chat = await waitForWindow(app, (candidate) =>
       candidate.url().startsWith('http://127.0.0.1'),
     );
+    const customChat = await waitForWindow(app, (candidate) =>
+      candidate.url().endsWith('/chat.html'),
+    );
 
     // --- Быстрые ответы -----------------------------------------------------
     await page.evaluate(() => window.octo.cmd('repliesSet', 'Первый ответ\nВторой ответ'));
@@ -524,9 +195,7 @@ test('чат: быстрые ответы и файл, брошенный в ч�
     expect(saved.replies).toEqual(['Первый ответ', 'Второй ответ']);
 
     await page.evaluate(() => window.octo.cmd('replyInsert', 1));
-    await expect
-      .poll(() => chat.evaluate(() => document.querySelector('[contenteditable]').textContent))
-      .toContain('Второй ответ');
+    await expect(customChat.locator('#chatInput')).toHaveValue('Второй ответ');
 
     // Шаблоны видны в палитре команд.
     await page.evaluate(() => window.octo.cmd('palette'));

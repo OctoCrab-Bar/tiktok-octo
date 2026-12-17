@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const { session } = require('electron');
+const { getInternalSession } = require('../internal-session');
 const state = require('./state');
 const { compareVersions, isSemver, isAllowedNetworkHost } = require('./manifest');
 const { normalizePermissions } = require('./permissions');
@@ -19,14 +19,10 @@ const { LIMITS } = require('./constants');
 
 const ID_RE = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
 
-let netSession = null;
 let cache = null;
 
 function getSession() {
-  if (netSession) return netSession;
-  netSession = session.fromPartition('octo-plugin-registry', { cache: false });
-  netSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  return netSession;
+  return getInternalSession();
 }
 
 function isLocalAllowed() {

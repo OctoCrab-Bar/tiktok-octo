@@ -1,0 +1,771 @@
+/* --- Оверлей настроек поверх экрана (Material Design 3) ------------------- */
+
+.panel {
+  position: fixed;
+  inset: var(--chrome-h, 52px) 0 0 0;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 28px 24px;
+  overflow: hidden;
+  background: var(--md-scrim);
+  -webkit-app-region: no-drag;
+  animation: panel-scrim-in 0.2s var(--md-spring-effects-default);
+}
+
+@keyframes panel-scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.panel-dialog {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(1020px, 100%);
+  height: min(740px, 100%);
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant) 65%, transparent);
+  border-radius: var(--md-shape-xl);
+  background: var(--md-surface);
+  box-shadow: var(--md-elev-3);
+  animation: panel-dialog-in 0.38s var(--md-spring-spatial-default);
+}
+
+@keyframes panel-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  min-height: 74px;
+  padding: 12px 20px 12px 24px;
+  background: var(--md-surface-container-low);
+}
+
+.panel-brand {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: transparent;
+}
+
+.panel-brand::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--md-primary-container);
+  -webkit-mask-image: url('assets/md3-scallop.svg');
+  mask-image: url('assets/md3-scallop.svg');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  transition: transform 0.5s var(--md-spring-spatial-default);
+}
+
+.panel-head:hover .panel-brand::before {
+  transform: rotate(18deg) scale(1.04);
+}
+
+.panel-brand img {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.panel-head-text {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.panel-head-title {
+  overflow: hidden;
+  color: var(--md-on-surface);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panel-head-version {
+  overflow: hidden;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panel-head-version::before {
+  content: 'TikTok Octo · ';
+  color: var(--md-on-surface-variant);
+}
+
+.panel-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.15s var(--md-spring-effects-fast),
+    color 0.15s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.35s var(--md-spring-spatial-fast);
+}
+
+.panel-close svg {
+  width: 18px;
+  height: 18px;
+}
+
+.panel-close:hover {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.panel-close:active {
+  border-radius: 14px;
+  background: var(--md-state-pressed);
+  transform: scale(0.92);
+}
+
+/* --- Поиск по настройкам (MD3 Search Bar) --------------------------------- */
+
+.panel-search {
+  display: flex;
+  flex: 0 1 320px;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  margin-inline-start: auto;
+  padding: 0 8px 0 16px;
+  border: 1.5px solid transparent;
+  border-radius: var(--md-shape-full);
+  background: var(--md-surface-container-high);
+  box-shadow: none;
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    border-color 0.16s var(--md-spring-effects-fast);
+}
+
+.panel-search:focus-within {
+  border-color: var(--md-primary);
+  background: var(--md-surface-container-highest);
+  box-shadow: none;
+}
+
+.panel-search-icon {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  color: var(--md-on-surface-variant);
+  transition: color 0.16s var(--md-spring-effects-fast);
+}
+
+.panel-search:focus-within .panel-search-icon {
+  color: var(--md-primary);
+}
+
+.panel-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  cursor: text;
+}
+
+.panel-search-input::placeholder {
+  color: var(--md-on-surface-variant);
+}
+
+.panel-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* Фокус уже виден рамкой контейнера: второе кольцо вокруг самого поля
+   давало двойную обводку. */
+.panel-search-input:focus,
+.panel-search-input:focus-visible {
+  outline: none;
+}
+
+.panel-search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    color 0.15s ease;
+}
+
+.panel-search-clear svg {
+  width: 15px;
+  height: 15px;
+}
+
+.panel-search-clear:hover {
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.panel-search-clear:active {
+  background: var(--md-state-pressed);
+}
+
+.panel-row:focus-visible,
+.panel-close:focus-visible,
+.panel-cat-head:focus-visible,
+.panel-search-clear:focus-visible,
+.sticker-send:focus-visible,
+.sticker-remove:focus-visible,
+.stepper-btn:focus-visible,
+.stepper-value:focus-visible,
+.timer-btn:focus-visible,
+.speed-btn:focus-visible,
+.panel-mini:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+/* --- Двухколоночная раскладка (MD3 Navigation Drawer + Settings Pane) ----- */
+
+.panel-body {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.settings-nav {
+  position: relative;
+  min-height: 0;
+  padding: 12px 12px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--md-surface-container-low);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+
+.settings-nav-indicator {
+  position: absolute;
+  inset-inline: 12px;
+  top: 0;
+  height: 46px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+  transition:
+    transform var(--ind-dur, 360ms) var(--md-spring-spatial-default),
+    height var(--md-dur-medium, 240ms) var(--md-ease-emphasized),
+    opacity 180ms var(--md-spring-effects-fast);
+}
+
+:root[data-theme='light'] .settings-nav-indicator {
+  background: color-mix(in srgb, var(--md-secondary-container) 75%, var(--md-secondary));
+}
+
+.settings-content {
+  position: relative;
+  contain: layout style;
+  isolation: isolate;
+  min-width: 0;
+  min-height: 0;
+  padding: 26px 36px 44px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--md-surface);
+}
+
+.settings-content > * {
+  position: relative;
+  z-index: 1;
+}
+
+.settings-nav::-webkit-scrollbar,
+.settings-content::-webkit-scrollbar {
+  width: 6px;
+}
+
+.settings-nav::-webkit-scrollbar-thumb,
+.settings-content::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.settings-nav:is(:hover, :focus-within)::-webkit-scrollbar-thumb,
+.settings-content:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--md-outline-variant) 85%, transparent);
+}
+
+.settings-nav::-webkit-scrollbar-track,
+.settings-content::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.panel-group {
+  position: relative;
+  z-index: 1;
+  margin: 14px 10px 6px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 34%, transparent);
+  color: var(--md-primary);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  opacity: 1;
+  user-select: none;
+}
+
+.panel-group:first-child {
+  margin-top: 2px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.panel-cat {
+  position: relative;
+  z-index: 1;
+  margin: 2px 0;
+  background: transparent;
+}
+
+.panel-cat-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 46px;
+  padding: 0 12px 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--md-shape-pill);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--md-ease-emphasized),
+    border-color 0.2s var(--md-ease-emphasized),
+    color 0.22s var(--md-ease-emphasized),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.22s var(--md-ease-emphasized);
+}
+
+.panel-cat-head:hover {
+  border-color: transparent;
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.panel-cat-head:active {
+  background: var(--md-state-pressed);
+  transform: scale(0.985);
+}
+
+.settings-nav .panel-cat.is-current .panel-cat-head,
+.settings-nav .panel-cat.is-current .panel-cat-head:hover {
+  border-color: transparent;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 600;
+}
+
+/* В светлой теме secondary-container почти совпадает с тоном пунктов
+   (surface-container) во всех палитрах, поэтому капсулу углубляем цветом
+   secondary той же палитры. */
+:root[data-theme='light'] .settings-nav .panel-cat.is-current .panel-cat-head,
+:root[data-theme='light'] .settings-nav .panel-cat.is-current .panel-cat-head:hover {
+  background: color-mix(in srgb, var(--md-secondary-container) 75%, var(--md-secondary));
+}
+
+.settings-nav.has-indicator .panel-cat.is-current .panel-cat-head,
+.settings-nav.has-indicator .panel-cat.is-current .panel-cat-head:hover {
+  background: transparent;
+}
+
+.panel-cat-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.3s var(--md-spring-spatial-fast);
+}
+
+.panel-cat-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.panel-cat-head:hover .panel-cat-icon {
+  border-radius: 12px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
+.panel-cat.is-current .panel-cat-icon,
+.panel-cat.is-current .panel-cat-head:hover .panel-cat-icon {
+  border-radius: var(--md-shape-pill);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  transform: scale(1.04);
+}
+
+.panel-cat-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.panel-cat-head .panel-value {
+  max-width: 82px;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.panel-cat.is-current .panel-cat-head .panel-value {
+  color: var(--md-on-secondary-container);
+  opacity: 0.9;
+}
+
+.panel-cat-chevron {
+  display: none;
+}
+
+.settings-content .panel-cat-body,
+.settings-content .panel-empty--search {
+  max-width: 680px;
+}
+
+.settings-content .panel-cat-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0 0 32px;
+  padding: 0;
+}
+
+.settings-content .panel-cat-body:not([hidden]) {
+  animation: cat-in 0.3s var(--md-ease-emphasized);
+}
+
+.settings-content .panel-cat-body::before {
+  content: attr(data-settings-title);
+  display: block;
+  margin: 2px 4px 14px;
+  color: var(--md-on-surface);
+  font-size: var(--md-type-headline, 28px);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.settings-content .panel-row {
+  min-height: 54px;
+  height: auto;
+  padding: 10px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--md-shape-xs);
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    border-color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease);
+}
+
+.settings-content .panel-field {
+  gap: 10px;
+  padding: 14px 18px;
+  border: 1px solid transparent;
+  border-radius: var(--md-shape-xs);
+  background: var(--md-surface-container);
+}
+
+.settings-content .panel-cat-body > :is(.panel-row, .panel-field):first-child,
+.settings-content
+  .panel-cat-body
+  > :not(.panel-row):not(.panel-field)
+  + :is(.panel-row, .panel-field),
+.settings-content .panel-list > .panel-row:first-child,
+.settings-content .download-list > .download-row:first-child {
+  border-top-left-radius: var(--md-shape-group);
+  border-top-right-radius: var(--md-shape-group);
+}
+
+.settings-content .panel-cat-body > :is(.panel-row, .panel-field):last-child,
+.settings-content
+  .panel-cat-body
+  > :is(.panel-row, .panel-field):has(+ :not(.panel-row):not(.panel-field)),
+.settings-content .panel-list > .panel-row:last-child,
+.settings-content .download-list > .download-row:last-child {
+  border-bottom-left-radius: var(--md-shape-group);
+  border-bottom-right-radius: var(--md-shape-group);
+}
+
+.settings-content .panel-list > .panel-row:only-child,
+.settings-content .download-list > .download-row:only-child {
+  border-radius: var(--md-shape-group);
+}
+
+.settings-content button.panel-row:hover {
+  border-color: transparent;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
+
+.settings-content button.panel-row:active {
+  border-radius: var(--md-shape-md);
+  background: var(--md-surface-container-highest);
+}
+
+.settings-content .panel-row--static {
+  cursor: default;
+}
+
+.settings-content .panel-row--danger {
+  color: var(--md-error);
+}
+
+.settings-content button.panel-row--danger:hover {
+  border-color: color-mix(in srgb, var(--md-error) 36%, transparent);
+  background: color-mix(in srgb, var(--md-error) 12%, var(--md-surface-container));
+  color: var(--md-error);
+}
+
+.settings-content .panel-subhead {
+  margin: 14px 4px 4px;
+  padding: 0;
+  color: var(--md-primary);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-transform: none;
+  line-height: 1.3;
+}
+
+.settings-content .panel-cat-body > .panel-subhead:first-child {
+  margin-top: 2px;
+}
+
+.settings-content .panel-subhead.is-filtered {
+  display: none;
+}
+
+.settings-content .panel-row--action > .panel-row-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+
+[dir='rtl'] .settings-content .panel-row--action > .panel-row-label {
+  text-align: right;
+}
+
+.settings-content .panel-row-action {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  color: var(--md-on-surface-variant);
+  opacity: 0.84;
+  transition:
+    transform 0.18s var(--md-spring-spatial-fast),
+    color 0.16s var(--md-spring-effects-fast);
+}
+
+.settings-content .panel-row-action svg {
+  width: 16px;
+  height: 16px;
+}
+
+.settings-content .panel-row--action:hover .panel-row-action {
+  color: var(--md-on-surface);
+  transform: translateX(2px);
+}
+
+[dir='rtl'] .settings-content .panel-row--action .panel-row-action svg {
+  transform: scaleX(-1);
+}
+
+[dir='rtl'] .settings-content .panel-row--action:hover .panel-row-action {
+  transform: translateX(-2px);
+}
+
+.settings-content .panel-row--danger .panel-row-action,
+.settings-content .panel-row--danger:hover .panel-row-action {
+  color: var(--md-error);
+}
+
+.settings-content .panel-note {
+  margin: 6px 6px 8px;
+  padding: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.settings-content .panel-list,
+.settings-content .download-list,
+.settings-content .keymap-list {
+  gap: 2px;
+}
+
+@media (max-width: 1099px) {
+  .panel {
+    padding: 14px 16px 18px;
+  }
+
+  .panel-body {
+    grid-template-columns: 76px minmax(0, 1fr);
+  }
+
+  .settings-nav {
+    padding: 12px 10px 20px;
+  }
+
+  .settings-nav-indicator {
+    inset-inline: 0;
+    width: 44px;
+    height: 44px;
+    margin-inline: auto;
+  }
+
+  .settings-nav .panel-group,
+  .settings-nav .panel-cat-title,
+  .settings-nav .panel-cat-head .panel-value,
+  .plugins-nav-foot {
+    display: none;
+  }
+
+  .settings-nav .panel-cat-head {
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    margin-inline: auto;
+  }
+
+  .settings-nav .panel-cat-icon,
+  .settings-nav .panel-cat.is-current .panel-cat-icon,
+  .settings-nav .panel-cat-head:hover .panel-cat-icon,
+  .settings-nav .panel-cat.is-current .panel-cat-head:hover .panel-cat-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: 0;
+    background: transparent;
+    color: inherit;
+    transform: none;
+  }
+
+  .settings-content {
+    padding: 20px 24px 36px;
+  }
+}
+
+@media (max-width: 720px) {
+  .panel {
+    padding: 10px;
+  }
+
+  .panel-dialog {
+    border-radius: 16px;
+  }
+
+  .panel-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 16px;
+  }
+
+  .panel-brand {
+    display: none;
+  }
+
+  .panel-search {
+    order: 3;
+    flex: 1 1 100%;
+    margin-inline-start: 0;
+  }
+
+  .panel-close {
+    margin-inline-start: auto;
+  }
+
+  .settings-content {
+    padding: 16px 16px 32px;
+  }
+}

@@ -2,10 +2,10 @@
 
 const { ctx, pushState, setWelcomeOpen, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
-const dpiBypass = require('./dpi-bypass');
 const i18n = require('./i18n');
 const logger = require('./logger');
 const region = require('./region');
+const bypassEngine = require('./bypass-engine');
 
 /**
  * Мастер первого запуска: язык интерфейса и прокси.
@@ -54,59 +54,42 @@ function skip() {
 }
 
 /**
- * Завершение мастера. Возвращает false, если прокси/DoH включён, но адрес не
- * принят, или не удалось поднять локальный туннель: экран остаётся открытым,
- * чтобы человек исправил настройку.
+ * Завершение мастера. Возвращает false, если прокси включён, но адрес не
+ * принят: экран остаётся открытым, чтобы человек исправил настройку.
  */
 async function finish(payload) {
   const data = payload && typeof payload === 'object' ? payload : {};
 
   if (typeof data.language === 'string') i18n.setLanguage(data.language);
 
-  if (data.proxyEnabled === true) {
+  if (data.rfEnabled === true) {
+    const ok = await bypassEngine.enableRf();
+    if (!ok) return false;
+  } else if (data.warpEnabled === true) {
+    const ok = await bypassEngine.enableWarp();
+    if (!ok) return false;
+  } else if (data.proxyEnabled === true) {
     const address = String(data.proxy || '').trim();
     if (!address) {
       toast('Прокси: нужен адрес вида socks5://host:port');
       pushState();
       return false;
     }
-    // Свой адрес важнее обхода DPI и DoH: setProxy сам выключает туннель.
+    // Свой адрес важнее встроенного обхода: setProxy сам выключает туннель.
     if (!region.setProxy(address)) return false;
   } else {
-    const nextDpi = Boolean(data.dpiEnabled);
-    const nextPreset =
-      typeof data.dnsPreset === 'string'
-        ? dpiBypass.findDnsPreset(data.dnsPreset).id
-        : ctx.dpi.dnsPreset;
-    const customRaw =
-      nextPreset === 'custom' && data.dnsCustomUrl !== undefined
-        ? String(data.dnsCustomUrl || '').trim()
-        : ctx.dpi.dnsCustomUrl;
-    if (nextPreset === 'custom') {
-      const parsed = dpiBypass.parseDohUrl(customRaw);
-      if (!customRaw || !parsed.ok) {
-        logger.warn('welcome', 'invalid custom DoH URL rejected');
-        toast('DoH: нужен адрес вида https://dns.example.com/dns-query');
-        pushState();
-        return false;
-      }
+    if (ctx.bypass.mode !== 'off') {
+      await bypassEngine.disable({ silent: true });
     }
-    const tunnelOk = await region.setTunnelConfig({
-      dpiEnabled: nextDpi,
-      dnsPreset: nextPreset,
-      ...(nextPreset === 'custom' ? { dnsCustomUrl: customRaw } : {}),
-    });
-    if (!tunnelOk) return false;
-    if (!nextDpi && nextPreset === 'off' && ctx.region.proxy) {
+    if (ctx.region.proxy) {
       region.setProxy('');
     }
   }
 
   logger.info('welcome', 'finished', {
     language: ctx.language,
+    bypass: ctx.bypass.mode,
     proxy: Boolean(ctx.region.proxy),
-    dpi: Boolean(ctx.dpi.enabled),
-    dnsPreset: ctx.dpi.dnsPreset,
   });
   markDone();
   setWelcomeOpen(false);

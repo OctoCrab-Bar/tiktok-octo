@@ -1,0 +1,180 @@
+/* --- Диалоги, модалки, поповеры, меню и подсказки ------------------------
+     Используем точные ARIA-роли и контейнеры содержимого, исключая любые
+     reference/trigger/wrapper обёртки библиотек TUX. */
+[data-octo-s-dlg] {
+  background-color: var(--octo-md-surface-container-high) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 20px !important;
+  box-shadow:
+    var(--octo-md-elevation-3),
+    inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 55%, transparent) !important;
+}
+
+[data-octo-s-dlg] [data-octo-s-dlg],
+[data-octo-s-dlg]
+  :where(
+    [role='dialog'],
+    [aria-modal='true'],
+    [class*='TUXModal-content'],
+    [class*='DivModalContainer'],
+    [class*='DivDialogContainer']
+  ) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-dlg]
+  :where(
+    header,
+    footer,
+    [class*='ModalHeader' i],
+    [class*='DialogHeader' i],
+    [class*='HeaderWrapper' i],
+    [class*='HeaderContainer' i],
+    [class*='ModalFooter' i],
+    [class*='DialogFooter' i],
+    [class*='FooterWrapper' i],
+    [class*='FooterContainer' i]
+  ):not(button):not([role='button']):not([data-octo-s-pri]):not([data-octo-s-ton]) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-dlg]
+  :where(
+    header,
+    [class*='ModalHeader' i],
+    [class*='DialogHeader' i],
+    [class*='HeaderWrapper' i],
+    [class*='HeaderContainer' i]
+  )
+  :is(button, [role='button']):not([data-octo-s-pri]):not([data-octo-s-ton]) {
+  background-color: transparent !important;
+  border: 0 !important;
+  border-radius: 9999px !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-dlg]
+  :where(
+    header,
+    [class*='ModalHeader' i],
+    [class*='DialogHeader' i],
+    [class*='HeaderWrapper' i],
+    [class*='HeaderContainer' i]
+  )
+  :is(button, [role='button']):not([data-octo-s-pri]):not([data-octo-s-ton]):hover {
+  background-color: var(--octo-md-state-hover) !important;
+}
+
+[data-octo-s-dlg]:not([data-octo-md3-probe])
+  :where(h1, h2, h3, h4, p, span, label, strong, a, button, svg):not(
+    [data-octo-md3-accent='primary-text']
+  ):not([data-octo-s-pri]):not([data-octo-s-pri] *):not([data-octo-s-ton]):not(
+    [data-octo-s-ton] *
+  ):not([data-octo-md3-accent='badge']):not([class*='Badge' i]):not(
+    [data-octo-md3-icon='active']
+  ):not([data-octo-md3-icon='active'] *):not([data-octo-md3-action='active']):not(
+    [data-octo-md3-action='active'] *
+  ):not([data-octo-md3-probe]):not(:disabled):not([aria-disabled='true']):not([role='switch']):not(
+    [data-octo-md3-accent='switch']
+  ):not([data-octo-md3-accent='switch-off']):not([data-octo-s-ply] *) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[data-octo-s-msk] {
+  background-color: var(--octo-md-scrim) !important;
+}
+
+[data-octo-s-pop] {
+  background-color: var(--octo-md-surface-container) !important;
+  color: var(--octo-md-on-surface) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow:
+    var(--octo-md-elevation-2),
+    inset 0 0 0 1px color-mix(in srgb, var(--octo-md-outline-variant) 50%, transparent) !important;
+}
+
+[data-octo-s-pop] [data-octo-s-pop],
+[data-octo-s-pop]
+  :where(
+    [role='menu'],
+    [role='listbox'],
+    [class*='TUXPopover-content'],
+    [class*='DivPopupContainer'],
+    [class*='DivDropdown'],
+    [class*='DivMenuContainer']
+  ) {
+  background-color: transparent !important;
+  background-image: none !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-pop] :where([class*='TUXPopover-arrow'], [class*='Arrow'], [data-floating-ui-arrow]) {
+  background-color: var(--octo-md-surface-container) !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+[data-octo-s-pop]
+  :where(a, span, p, div, label, strong, li, button, svg, [role='menuitem'], [role='option']):not(
+    [class*='Badge' i]
+  ):not([data-octo-md3-accent='badge']):not([data-octo-streak]):not([data-octo-streak] *):not(
+    [data-e2e='inbox-badge']
+  ):not([data-octo-s-pri]):not([data-octo-s-pri] *):not([data-octo-s-ton]):not(
+    [data-octo-s-ton] *
+  ):not([data-octo-md3-accent='primary-text']):not([data-octo-md3-icon='active']):not(
+    [data-octo-md3-icon='active'] *
+  ):not([data-octo-md3-action='active']):not([data-octo-md3-action='active'] *):not(
+    [data-octo-md3-probe]
+  ):not(:disabled):not([aria-disabled='true']) {
+  color: var(--octo-md-on-surface) !important;
+}
+
+[role='menuitem'],
+[role='option'],
+[data-octo-s-mitm] {
+  border-radius: 6px !important;
+  transition:
+    background-color calc(0.14s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease),
+    border-radius calc(0.18s * var(--octo-md-motion-scale, 1)) var(--octo-md-ease) !important;
+}
+
+[role='menuitem']:first-child,
+[role='option']:first-child,
+[data-octo-s-mitm]:first-child {
+  border-top-left-radius: 10px !important;
+  border-top-right-radius: 10px !important;
+}
+
+[role='menuitem']:last-child,
+[role='option']:last-child,
+[data-octo-s-mitm]:last-child {
+  border-bottom-left-radius: 10px !important;
+  border-bottom-right-radius: 10px !important;
+}
+
+[role='menuitem']:hover,
+[role='option']:hover,
+[data-octo-s-mitm]:hover {
+  background-color: var(--octo-md-state-hover) !important;
+}
+
+[data-octo-s-tip] {
+  background-color: var(--octo-md-inverse-surface) !important;
+  color: var(--octo-md-inverse-on-surface) !important;
+  border-radius: 8px !important;
+}
+
+[data-octo-s-tip] :where(span, p, div, strong, label, a, svg) {
+  color: var(--octo-md-inverse-on-surface) !important;
+}

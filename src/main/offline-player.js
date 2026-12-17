@@ -10,6 +10,7 @@ const i18n = require('./i18n');
 const library = require('./library');
 const logger = require('./logger');
 const windowChrome = require('./window-chrome');
+const { OFFLINE_MEDIA_SCHEME_PRIVILEGE: SCHEME_PRIVILEGE } = require('./schemes');
 
 /**
  * Встроенный оффлайн-плеер для локально скачанных роликов из библиотеки.
@@ -26,16 +27,6 @@ let initialized = false;
 let currentToken = '';
 let currentPath = '';
 let pendingPayload = null;
-
-const SCHEME_PRIVILEGE = {
-  scheme: SCHEME,
-  privileges: {
-    standard: true,
-    secure: true,
-    stream: true,
-    supportFetchAPI: true,
-  },
-};
 
 function registerScheme() {
   protocol.registerSchemesAsPrivileged([SCHEME_PRIVILEGE]);

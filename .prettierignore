@@ -8,3 +8,5 @@ docs/promo/
 site/
 src/renderer/plugins-docs/
 src/renderer/vendor/
+src/renderer/pet-assets/
+src/renderer/shell-html/

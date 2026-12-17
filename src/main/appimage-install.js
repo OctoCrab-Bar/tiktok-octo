@@ -17,7 +17,7 @@ const path = require('node:path');
 const APP_ID = 'tiktok-octo';
 const APP_NAME = 'TikTok Octo';
 const PROTOCOL = 'tiktok-octo';
-const ICON_SIZES = [512, 256, 128, 64, 48, 32];
+const ICON_SIZES = [512, 256, 128, 64, 48, 32, 24, 16];
 
 function dataHome() {
   return process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
@@ -91,6 +91,7 @@ function desktopEntry(execPath) {
     `Icon=${APP_ID}`,
     'Terminal=false',
     'Categories=Network;',
+    'StartupWMClass=tiktok-octo',
     'StartupNotify=true',
     'X-GNOME-UsesNotifications=true',
     `MimeType=x-scheme-handler/${PROTOCOL};`,

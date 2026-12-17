@@ -38,7 +38,8 @@ function run(command, args, options = {}) {
 }
 
 function buildAppImage() {
-  // Встроенные доки плагинов попадают в пакет, поэтому собираем их до сборки.
+  // Обновляем собранный shell HTML и встроенные доки плагинов до сборки пакета.
+  run(process.execPath, [path.join(ROOT, 'scripts', 'build-shell-html.js')]);
   run(process.execPath, [path.join(ROOT, 'scripts', 'build-plugin-docs.js')]);
   run(process.execPath, [
     require.resolve('electron-builder/out/cli/cli.js'),
@@ -66,7 +67,16 @@ function findArtifact() {
 function refreshStaleAppIcons() {
   const hicolor = path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor');
   if (!fs.existsSync(hicolor) || !fs.existsSync(ICON)) return;
-  for (const size of ['512x512', '256x256', '128x128', '64x64', '48x48', '32x32']) {
+  for (const size of [
+    '512x512',
+    '256x256',
+    '128x128',
+    '64x64',
+    '48x48',
+    '32x32',
+    '24x24',
+    '16x16',
+  ]) {
     const target = path.join(hicolor, size, 'apps', 'tiktok-octo.png');
     if (fs.existsSync(target)) {
       try {

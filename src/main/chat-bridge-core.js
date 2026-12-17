@@ -65,6 +65,19 @@ function isPrivateOrLocalHost(host) {
   return false;
 }
 
+function isTikTokMediaHost(host) {
+  const clean = String(host || '').toLowerCase();
+  if (!clean) return false;
+  if (TIKTOK_MEDIA_HOSTS.some((suffix) => clean === suffix || clean.endsWith(`.${suffix}`))) {
+    return true;
+  }
+  return (
+    /(?:^|\.)tiktokcdn(?:-[a-z0-9-]+)?\.com$/i.test(clean) ||
+    /(?:^|\.)tiktok[a-z0-9-]*-cdn\.com$/i.test(clean) ||
+    /(?:^|\.)tiktokv\.(?:com|us|eu|net)$/i.test(clean)
+  );
+}
+
 function isAllowedMediaUrl(rawUrl, allowLocal = false) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
   try {
@@ -80,13 +93,50 @@ function isAllowedMediaUrl(rawUrl, allowLocal = false) {
     }
     if (parsed.protocol !== 'https:') return false;
     if (isPrivateOrLocalHost(host)) return false;
-    return TIKTOK_MEDIA_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+    return isTikTokMediaHost(host);
   } catch {
     return false;
   }
 }
 
 function createChatBridgeCore(allowLocal = false) {
+  // Коллектор сериализуется и отдельно от ядра. Ключ карты дополняет модель
+  // только снаружи, чтобы сохранить геттеры SDK и метаданные обёртки.
+  function collectConversations(container) {
+    if (!container || typeof container !== 'object') return null;
+    if (Array.isArray(container)) return container;
+    try {
+      let entries;
+      if (typeof container.entries === 'function' && typeof container.get === 'function') {
+        entries = container.entries();
+      } else if (typeof container.toArray === 'function') {
+        return container.toArray();
+      } else if (typeof container.values === 'function') {
+        return Array.from(container.values());
+      } else {
+        entries = Object.entries(container);
+      }
+      const fullId = /^\d+:\d+:\d+:\d+$/;
+      return Array.from(entries, ([key, item]) => {
+        if (typeof key !== 'string' || !fullId.test(key) || !item || typeof item !== 'object') {
+          return item;
+        }
+        const instance = item.instance && typeof item.instance === 'object' ? item.instance : item;
+        for (const obj of [instance, item]) {
+          for (const field of ['conversationId', 'conversation_id', 'convId', 'conv_id']) {
+            if (fullId.test(obj[field])) return item;
+          }
+          if (fullId.test(obj.id) && obj.id !== key) return item;
+        }
+        return instance === item
+          ? { instance, conversationId: key }
+          : Object.create(item, { conversationId: { value: key, enumerable: true } });
+      });
+    } catch {
+      return null;
+    }
+  }
+
   const ALLOWED_HOSTS = [
     'tiktokcdn.com',
     'tiktokcdn-us.com',
@@ -223,7 +273,12 @@ function createChatBridgeCore(allowLocal = false) {
       }
       if (parsed.protocol !== 'https:') return false;
       if (isLocalHostOrPrivate(host)) return false;
-      return ALLOWED_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+      return (
+        ALLOWED_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`)) ||
+        /(?:^|\.)tiktokcdn(?:-[a-z0-9-]+)?\.com$/i.test(host) ||
+        /(?:^|\.)tiktok[a-z0-9-]*-cdn\.com$/i.test(host) ||
+        /(?:^|\.)tiktokv\.(?:com|us|eu|net)$/i.test(host)
+      );
     } catch {
       return false;
     }
@@ -317,11 +372,8 @@ function createChatBridgeCore(allowLocal = false) {
     const self = String(selfUid || '').trim();
     const candidates = parts.slice(2).filter((p) => /^[1-9]\d*$/.test(p));
     if (!candidates.length) return '';
-    if (self) {
-      const other = candidates.find((p) => p !== self);
-      if (other) return other;
-    }
-    return candidates[0] || '';
+    if (self) return candidates.includes(self) ? candidates.find((p) => p !== self) || '' : '';
+    return candidates.length === 1 ? candidates[0] : '';
   };
 
   const readDictVal = (dict, keys) => {
@@ -406,14 +458,57 @@ function createChatBridgeCore(allowLocal = false) {
     return '';
   };
 
+  const fullId = /^\d+:\d+:\d+:\d+$/;
+  const preferFullId = (first, second) =>
+    fullId.test(second) && !fullId.test(first) ? second : first || second || '';
+  const isGenericTitle = (t, uid) => {
+    const s = String(t || '').trim();
+    return !s || s === 'TikTok' || (uid && s === String(uid)) || /^@?\d{5,}$/.test(s);
+  };
+
   const normalizeConversation = (input, selfUid = '', userLookup = null) => {
     if (!input || typeof input !== 'object') return null;
     const raw = input.instance && typeof input.instance === 'object' ? input.instance : input;
-    const core = raw.coreInfo || {};
-    const setting = raw.settingInfo || {};
-    const id = String(raw.id || raw.conversationId || raw.conversation_id || '').trim();
+    const wrapper = raw === input ? {} : input;
+    const core = raw.coreInfo || wrapper.coreInfo || {};
+    const setting = raw.settingInfo || wrapper.settingInfo || {};
+    // id нужен для навигации, а статус может прийти с полным ID диалога.
+    let conversationId = '';
+    let firstRef = '';
+    for (const obj of raw === input ? [raw] : [raw, input]) {
+      for (const field of ['conversationId', 'conversation_id', 'convId', 'conv_id']) {
+        const ref = String(obj[field] || '').trim();
+        firstRef ||= ref;
+        conversationId = preferFullId(conversationId, ref);
+        if (fullId.test(conversationId)) break;
+      }
+      if (fullId.test(conversationId)) break;
+    }
+    const navIds = [
+      raw.id,
+      raw.conversationShortId,
+      raw.conversation_short_id,
+      wrapper.id,
+      wrapper.conversationShortId,
+      wrapper.conversation_short_id,
+    ];
+    const id = String(
+      wrapper.navigationId ||
+        navIds.find((v) => v && !fullId.test(v)) ||
+        navIds.find(Boolean) ||
+        firstRef,
+    ).trim();
+    if (fullId.test(raw.id)) conversationId = preferFullId(conversationId, raw.id);
+    if (fullId.test(wrapper.id)) conversationId = preferFullId(conversationId, wrapper.id);
     const peerUid = String(
-      raw.peerUid || raw.toUserId || raw.otherUserId || extractPeerUidFromConvId(id, selfUid) || '',
+      raw.peerUid ||
+        raw.toUserId ||
+        raw.otherUserId ||
+        wrapper.peerUid ||
+        wrapper.toUserId ||
+        wrapper.otherUserId ||
+        extractPeerUidFromConvId(conversationId || id, selfUid) ||
+        '',
     ).trim();
     const profile =
       peerUid && userLookup
@@ -422,14 +517,11 @@ function createChatBridgeCore(allowLocal = false) {
           : userLookup[peerUid]
         : null;
 
-    const isGenericName = (s) => {
-      const t = String(s || '').trim();
-      return !t || t === 'TikTok' || (peerUid && t === peerUid) || /^@?\d{5,}$/.test(t);
-    };
     const embeddedUser =
       raw.peerUser || raw.toUser || raw.otherUser || raw.user || raw.profile || null;
     const titleCandidates = [
       raw.title,
+      wrapper.title,
       raw.name,
       raw.nickname,
       core.name,
@@ -443,11 +535,14 @@ function createChatBridgeCore(allowLocal = false) {
     ]
       .map((s) => String(s || '').trim())
       .filter(Boolean);
-    const title = String(titleCandidates.find((c) => !isGenericName(c)) || titleCandidates[0] || '')
+    const title = String(
+      titleCandidates.find((c) => !isGenericTitle(c, peerUid)) || titleCandidates[0] || '',
+    )
       .trim()
       .slice(0, 120);
     const handle = String(
       raw.handle ||
+        wrapper.handle ||
         raw.uniqueId ||
         raw.secUidName ||
         core.uniqueId ||
@@ -462,6 +557,7 @@ function createChatBridgeCore(allowLocal = false) {
       .slice(0, 80);
     const avatarUrl =
       pickFirstUrl(raw.avatarUrl) ||
+      pickFirstUrl(wrapper.avatarUrl) ||
       pickFirstUrl(raw.avatar) ||
       pickFirstUrl(core.icon) ||
       pickFirstUrl(core.avatar) ||
@@ -471,11 +567,14 @@ function createChatBridgeCore(allowLocal = false) {
       '';
     const lastMsg = raw.lastMessage || raw.lastMsg || null;
     const lastText = replaceTikTokEmojiCodes(
-      String(raw.lastText || raw.snippet || shortPreviewFromMessage(lastMsg) || '').trim(),
+      String(
+        raw.lastText || wrapper.lastText || raw.snippet || shortPreviewFromMessage(lastMsg) || '',
+      ).trim(),
     ).slice(0, 240);
     const lastTime =
       normalizeTsMs(
         raw.lastTime ||
+          wrapper.lastTime ||
           raw.updatedAt ||
           core.lastMsgTime ||
           lastMsg?.createdAt ||
@@ -484,28 +583,46 @@ function createChatBridgeCore(allowLocal = false) {
       ) || 0;
     const TIME_LABEL_RE =
       /^(?:\d{1,2}:\d{2}(?:\s*[AP]M)?|\d{4}[./-]\d{1,2}[./-]\d{1,2}|\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d+\s*(?:с|м|мин|ч|д|нед|s|m|min|h|d|w)|вчера|сегодня|yesterday|today|今日|昨日|오늘|어제|пн|вт|ср|чт|пт|сб|вс|mon|tue|wed|thu|fri|sat|sun)$/i;
-    const rawTimeLabel = String(raw.timeLabel || '')
+    const rawTimeLabel = String(raw.timeLabel || wrapper.timeLabel || '')
       .trim()
       .slice(0, 40);
     const timeLabel =
       rawTimeLabel.length <= 24 && TIME_LABEL_RE.test(rawTimeLabel) ? rawTimeLabel : '';
     const unreadCount = Math.max(
       0,
-      Math.round(Number(raw.unreadCount ?? raw.unread ?? core.unreadCount ?? 0) || 0),
+      Math.round(
+        Number(raw.unreadCount ?? wrapper.unreadCount ?? raw.unread ?? core.unreadCount ?? 0) || 0,
+      ),
     );
-    const convType = Number(raw.type ?? raw.conversationType ?? core.conversationType ?? 0);
-    const isGroup = Boolean(raw.isGroup || convType === 2);
+    const convType = Number(
+      raw.type ??
+        raw.conversationType ??
+        wrapper.type ??
+        wrapper.conversationType ??
+        core.conversationType ??
+        0,
+    );
+    const isGroup = Boolean(raw.isGroup || wrapper.isGroup || convType === 2);
     const isPinned = Boolean(
-      raw.isPinned || setting.stickTop || setting.isStickTop || Number(setting.topTime) > 0,
+      raw.isPinned ||
+      wrapper.isPinned ||
+      setting.stickTop ||
+      setting.isStickTop ||
+      Number(setting.topTime) > 0,
     );
-    const isMuted = Boolean(raw.isMuted || setting.mute || setting.isMuted);
-    const isActive = Boolean(raw.isActive);
-    const domIndex = Number.isInteger(raw.domIndex) ? raw.domIndex : -1;
+    const isMuted = Boolean(raw.isMuted || wrapper.isMuted || setting.mute || setting.isMuted);
+    const isActive = Boolean(raw.isActive || wrapper.isActive);
+    const domIndex = Number.isInteger(raw.domIndex)
+      ? raw.domIndex
+      : Number.isInteger(wrapper.domIndex)
+        ? wrapper.domIndex
+        : -1;
 
     if (!id && !peerUid && !title && domIndex < 0) return null;
 
     return {
       id: id || (peerUid ? `peer:${peerUid}` : `dom:${domIndex}`),
+      conversationId,
       peerUid,
       title: title || (handle ? `@${handle}` : peerUid || 'TikTok'),
       handle,
@@ -738,8 +855,9 @@ function createChatBridgeCore(allowLocal = false) {
       ).trim(),
     );
     const videoLinkMatch = rawTextCandidate.match(
-      /https?:\/\/(?:www\.|vm\.|vt\.)?tiktok\.com\/(?:@[^/\s]+\/video\/(\d+)|[A-Za-z0-9_-]+)/i,
+      /https?:\/\/(?:www\.|vm\.|vt\.)?tiktokv?\.com\/(?:(?:@[^/\s]*\/)?video\/(\d+)|share\/video\/(\d+)|[A-Za-z0-9_-]+)/i,
     );
+    const linkedVideoId = videoLinkMatch?.[1] || videoLinkMatch?.[2] || '';
     if (
       raw.kind === 'video' ||
       rawType === 8 ||
@@ -755,18 +873,24 @@ function createChatBridgeCore(allowLocal = false) {
         pickFirstUrl(contentObj?.thumbnail) ||
         pickFirstUrl(raw.mediaUrl) ||
         '';
-      const handle = String(
+      const handleCandidate = String(
         raw.video?.handle ||
-          raw.video?.author ||
+          raw.video?.uniqueId ||
+          raw.video?.unique_id ||
+          raw.video?.authorUniqueId ||
+          raw.video?.author_unique_id ||
           awemeObj?.author?.unique_id ||
-          awemeObj?.author?.nickname ||
-          contentObj?.author_name ||
+          awemeObj?.author?.uniqueId ||
+          contentObj?.author?.unique_id ||
+          contentObj?.author?.uniqueId ||
+          contentObj?.unique_id ||
           contentObj?.user_name ||
           '',
       )
         .replace(/^@+/, '')
         .trim()
         .slice(0, 80);
+      const handle = /^[A-Za-z0-9._-]{1,64}$/.test(handleCandidate) ? handleCandidate : '';
       const author = String(
         raw.video?.author ||
           awemeObj?.author?.nickname ||
@@ -781,12 +905,35 @@ function createChatBridgeCore(allowLocal = false) {
       )
         .trim()
         .slice(0, 200);
-      const videoUrl = String(
-        raw.video?.url ||
-          contentObj?.url ||
-          (videoLinkMatch ? videoLinkMatch[0] : '') ||
-          (awemeId ? `https://www.tiktok.com/video/${awemeId}` : ''),
+      const candidateVideoUrl = String(
+        raw.video?.url || contentObj?.url || (videoLinkMatch ? videoLinkMatch[0] : '') || '',
       ).trim();
+      const videoUrl = (() => {
+        if (candidateVideoUrl) {
+          try {
+            const parsed = new URL(candidateVideoUrl);
+            if (
+              !/^https?:$/i.test(parsed.protocol) ||
+              !(parsed.hostname === 'tiktok.com' || parsed.hostname.endsWith('.tiktok.com'))
+            ) {
+              return candidateVideoUrl;
+            }
+            const idOnlyPath =
+              /^\/(?:video|share\/video)\/(\d+)\/?$/i.exec(parsed.pathname) ||
+              /^\/@\/video\/(\d+)\/?$/i.exec(parsed.pathname);
+            if (idOnlyPath) {
+              const id = idOnlyPath[1];
+              return `https://www.tiktok.com/@${encodeURIComponent(handle || '_')}/video/${id}`;
+            }
+          } catch {
+            /* сохраняем исходную ссылку, если URL не разобран */
+          }
+          return candidateVideoUrl;
+        }
+        return /^\d{1,30}$/.test(awemeId)
+          ? `https://www.tiktok.com/@${encodeURIComponent(handle || '_')}/video/${awemeId}`
+          : '';
+      })();
 
       return {
         ...baseFields,
@@ -796,7 +943,7 @@ function createChatBridgeCore(allowLocal = false) {
         mediaWidth: 0,
         mediaHeight: 0,
         video: {
-          awemeId: awemeId || videoLinkMatch?.[1] || '',
+          awemeId: awemeId || linkedVideoId,
           url: videoUrl,
           coverUrl,
           author,
@@ -807,20 +954,28 @@ function createChatBridgeCore(allowLocal = false) {
     }
 
     // 4. Стикер (включая спасение неподдерживаемых сообщений по URL стикера)
+    // У стикеров raw.content — JSON вида {"hack":...}, его парсинг успешен,
+    // поэтому настоящий URL лежит в contentPb.sticker_card и его надо
+    // консультировать отдельно (там же url_list для типов 5/15/1805/10002).
+    const stickerPb = raw.contentPb || raw.content_pb || null;
     const stickerUrl =
       pickFirstUrl(raw.stickerUrl) ||
       pickFirstUrl(raw.sticker_card) ||
       pickFirstUrl(raw.sticker) ||
       pickFirstUrl(contentObj?.sticker_card) ||
       pickFirstUrl(contentObj?.sticker) ||
+      pickFirstUrl(stickerPb?.sticker_card) ||
+      pickFirstUrl(stickerPb?.sticker) ||
       (raw.kind === 'sticker' ||
       rawType === 5 ||
       rawType === 15 ||
       rawType === 1805 ||
+      rawType === 10002 ||
       aweType === 501
         ? pickFirstUrl(contentObj?.url) ||
           pickFirstUrl(contentObj?.animate_url) ||
           pickFirstUrl(contentObj?.static_url) ||
+          pickFirstUrl(stickerPb?.url) ||
           pickFirstUrl(raw.mediaUrl) ||
           pickFirstUrl(raw.url)
         : '');
@@ -829,7 +984,8 @@ function createChatBridgeCore(allowLocal = false) {
       stickerUrl ||
       rawType === 5 ||
       rawType === 15 ||
-      rawType === 1805
+      rawType === 1805 ||
+      rawType === 10002
     ) {
       if (stickerUrl) {
         return {
@@ -845,6 +1001,7 @@ function createChatBridgeCore(allowLocal = false) {
     }
 
     // 5. Фото / изображение
+    const picturePb = raw.contentPb || raw.content_pb || null;
     const imageUrl =
       (raw.kind === 'image' ? pickFirstUrl(raw.mediaUrl) : '') ||
       pickFirstUrl(raw.image) ||
@@ -852,7 +1009,17 @@ function createChatBridgeCore(allowLocal = false) {
       pickFirstUrl(contentObj?.image_url) ||
       pickFirstUrl(contentObj?.origin_url) ||
       pickFirstUrl(contentObj?.display_url) ||
-      (rawType === 2 || rawType === 1801 || rawType === 1809
+      pickFirstUrl(picturePb?.picture_card?.image) ||
+      pickFirstUrl(picturePb?.picture_card?.thumbnail) ||
+      pickFirstUrl(contentObj?.picture_card?.image) ||
+      pickFirstUrl(contentObj?.picture_card?.thumbnail) ||
+      pickFirstUrl(picturePb?.attachment?.private_image?.assets?.[0]) ||
+      pickFirstUrl(picturePb?.attachment?.private_image) ||
+      pickFirstUrl(picturePb?.attachment) ||
+      pickFirstUrl(contentObj?.attachment) ||
+      pickFirstUrl(raw.mediaInfoList) ||
+      pickFirstUrl(raw.media_info_list) ||
+      (rawType === 2 || rawType === 1801 || rawType === 1802 || rawType === 1809
         ? pickFirstUrl(contentObj?.url) || pickFirstUrl(raw.url)
         : '');
     if (raw.kind === 'image' || imageUrl) {
@@ -861,8 +1028,26 @@ function createChatBridgeCore(allowLocal = false) {
         kind: imageUrl ? 'image' : 'unsupported',
         text: rawTextCandidate,
         mediaUrl: imageUrl,
-        mediaWidth: Math.round(Number(raw.mediaWidth || contentObj?.width || 0) || 0),
-        mediaHeight: Math.round(Number(raw.mediaHeight || contentObj?.height || 0) || 0),
+        mediaWidth: Math.round(
+          Number(
+            raw.mediaWidth ||
+              contentObj?.width ||
+              picturePb?.picture_card?.image?.resolution?.width ||
+              contentObj?.picture_card?.image?.resolution?.width ||
+              picturePb?.attachment?.private_image?.assets?.[0]?.size?.width ||
+              0,
+          ) || 0,
+        ),
+        mediaHeight: Math.round(
+          Number(
+            raw.mediaHeight ||
+              contentObj?.height ||
+              picturePb?.picture_card?.image?.resolution?.height ||
+              contentObj?.picture_card?.image?.resolution?.height ||
+              picturePb?.attachment?.private_image?.assets?.[0]?.size?.height ||
+              0,
+          ) || 0,
+        ),
         video: null,
       };
     }
@@ -930,37 +1115,102 @@ function createChatBridgeCore(allowLocal = false) {
     return merged;
   };
 
+  // null отмечает неоднозначный ключ. Удаление ключа позволило бы третьей
+  // строке ошибочно стать единственным кандидатом.
+  const indexUnique = (index, key, value) => {
+    if (!key) return;
+    if (!index.has(key)) index.set(key, value);
+    else if (index.get(key) !== value) index.set(key, null);
+  };
+
+  const isSyntheticId = (id) => /^(?:dom|peer):/.test(id);
+  const differentFullIds = (a, b) => a !== b && fullId.test(a) && fullId.test(b);
+
+  const indexConversations = (list) => {
+    const byId = new Map();
+    const byPeer = new Map();
+    const byTitle = new Map();
+    for (const c of list) {
+      indexUnique(byId, c.conversationId, c);
+      if (!isSyntheticId(c.id) && !differentFullIds(c.id, c.conversationId)) {
+        indexUnique(byId, c.id, c);
+      }
+      if (!c.isGroup) indexUnique(byPeer, c.peerUid, c);
+      if (!isGenericTitle(c.title, c.peerUid)) indexUnique(byTitle, c.title.toLowerCase(), c);
+    }
+    return { byId, byPeer, byTitle };
+  };
+
   const mergeConversations = (
     imList = [],
     domList = [],
     streakItems = [],
     selfUid = '',
     userLookup = null,
+    petItems = [],
   ) => {
     const streakByConv = new Map();
     const streakByPeer = new Map();
+    const petByConv = new Map();
+    const petByPeer = new Map();
     for (const item of Array.isArray(streakItems) ? streakItems : []) {
       if (!item || typeof item !== 'object') continue;
       const status = item.status || {};
       const active = Boolean(status.active ?? (item.active && item.counter > 0));
       const counter = Math.max(0, Math.round(Number(item.counter) || 0));
-      const restorableBefore = Number(item.restorableBefore) || 0;
+      const rawRestorable = Number(item.restorableBefore) || 0;
+      const restorableBefore =
+        rawRestorable > 0 && rawRestorable < 1e12
+          ? Math.round(rawRestorable * 1000)
+          : Math.round(rawRestorable);
       const remainRestore = Math.max(0, Math.round(Number(item.remainRestore) || 0));
-      if (!active && restorableBefore <= 0) continue;
+      if (
+        !counter ||
+        (!active && (restorableBefore <= Date.now() || status.restorable === false))
+      ) {
+        continue;
+      }
+      const rawTier = Math.round(Number(status.tier) || 0);
+      const rawLevel = Math.round(Number(item.level) || 0);
+      let resolvedLevel = rawTier >= 1 && rawTier <= 5 ? rawTier : 0;
+      if (!resolvedLevel) {
+        if (rawLevel >= 1 && rawLevel <= 5) resolvedLevel = rawLevel;
+        else if (rawLevel >= 200) resolvedLevel = 5;
+        else if (rawLevel >= 100) resolvedLevel = 4;
+        else if (rawLevel >= 30) resolvedLevel = 3;
+        else if (rawLevel >= 10) resolvedLevel = 2;
+        else if (counter >= 200) resolvedLevel = 5;
+        else if (counter >= 100) resolvedLevel = 4;
+        else if (counter >= 30) resolvedLevel = 3;
+        else if (counter >= 10) resolvedLevel = 2;
+        else resolvedLevel = 1;
+      }
       const summary = {
         counter,
-        level: Math.max(1, Math.min(5, Math.round(Number(item.level) || 1))),
+        level: resolvedLevel,
         active,
         atRisk: Boolean(status.atRisk),
         hoursLeft: Number(status.hoursLeft) || 0,
         restorableBefore,
         remainRestore,
       };
-      if (item.conversationId) streakByConv.set(String(item.conversationId), summary);
+      const conversationId = String(item.conversationId || '').trim();
+      if (conversationId) streakByConv.set(conversationId, summary);
       const pUid = String(
-        item.peerUid || extractPeerUidFromConvId(item.conversationId, selfUid) || '',
+        item.peerUid || extractPeerUidFromConvId(conversationId, selfUid) || '',
       ).trim();
-      if (pUid) streakByPeer.set(pUid, summary);
+      if (!item.isGroup) indexUnique(streakByPeer, pUid, { conversationId, summary });
+    }
+
+    for (const item of Array.isArray(petItems) ? petItems : []) {
+      if (!item || typeof item !== 'object') continue;
+      const conversationId = String(item.conversationId || '').trim();
+      if (!conversationId) continue;
+      petByConv.set(conversationId, item);
+      const pUid = String(
+        item.peerUid || extractPeerUidFromConvId(conversationId, selfUid) || '',
+      ).trim();
+      if (pUid) indexUnique(petByPeer, pUid, { conversationId, pet: item });
     }
 
     const normIm = [];
@@ -975,20 +1225,6 @@ function createChatBridgeCore(allowLocal = false) {
       if (c) normDom.push(c);
     }
 
-    const byId = new Map();
-    const byPeer = new Map();
-    const byTitle = new Map();
-    for (const c of normIm) {
-      if (c.id) byId.set(c.id, c);
-      if (c.peerUid) byPeer.set(c.peerUid, c);
-      if (c.title) byTitle.set(c.title.toLowerCase(), c);
-    }
-
-    const isGenericTitle = (t, uid) => {
-      const s = String(t || '').trim();
-      return !s || s === 'TikTok' || (uid && s === String(uid)) || /^@?\d{5,}$/.test(s);
-    };
-
     const mergeDomWithIm = (d, match) => {
       const uidHint = match.peerUid || d.peerUid;
       const resolvedTitle = !isGenericTitle(d.title, uidHint)
@@ -998,30 +1234,66 @@ function createChatBridgeCore(allowLocal = false) {
           : d.title || match.title;
       return {
         ...match,
+        id: isSyntheticId(match.id) && !isSyntheticId(d.id) ? d.id : match.id,
+        conversationId: preferFullId(match.conversationId, d.conversationId),
+        peerUid: uidHint,
         title: resolvedTitle,
         handle: d.handle || match.handle,
         avatarUrl: d.avatarUrl || match.avatarUrl,
         lastText: d.lastText || match.lastText,
+        lastTime: match.lastTime || d.lastTime,
         timeLabel: d.timeLabel || match.timeLabel,
         unreadCount: Math.max(d.unreadCount, match.unreadCount),
         isActive: d.isActive || match.isActive,
+        isPinned: d.isPinned || match.isPinned,
+        isMuted: d.isMuted || match.isMuted,
+        isGroup: d.isGroup || match.isGroup,
         domIndex: d.domIndex >= 0 ? d.domIndex : match.domIndex,
       };
     };
 
-    const merged = [];
     const consumedIm = new Set();
-    const unmatchedDomIndices = [];
+    const matches = new Map();
+    if (normIm.length && normDom.length) {
+      const im = indexConversations(normIm);
+      const dom = indexConversations(normDom);
+      // Сначала резервируем точные пары по всему списку, сохраняя порядок DOM.
+      const matchBy = (field, getKey) => {
+        for (const d of normDom) {
+          if (matches.has(d)) continue;
+          const key = getKey(d);
+          if (!key || dom[field].get(key) !== d) continue;
+          const c = im[field].get(key);
+          if (!c || consumedIm.has(c) || differentFullIds(d.conversationId, c.conversationId)) {
+            continue;
+          }
+          if (field !== 'byId' && d.isGroup !== c.isGroup) continue;
+          if (
+            d.peerUid &&
+            c.peerUid &&
+            d.peerUid !== c.peerUid &&
+            !(field === 'byId' && fullId.test(key))
+          ) {
+            continue;
+          }
+          // Имя может дополнить строку без ID, но не разрешить спор между ID.
+          if (field === 'byTitle' && !isSyntheticId(d.id) && !isSyntheticId(c.id)) continue;
+          matches.set(d, c);
+          consumedIm.add(c);
+        }
+      };
+      matchBy('byId', (d) => fullId.test(d.conversationId) && d.conversationId);
+      matchBy('byId', (d) => !fullId.test(d.conversationId) && d.conversationId);
+      matchBy('byId', (d) => d.id);
+      matchBy('byPeer', (d) => d.peerUid);
+      matchBy('byTitle', (d) => d.title.toLowerCase());
+    }
 
+    const merged = [];
+    const unmatchedDomIndices = [];
     for (const d of normDom) {
-      let match =
-        (d.id && !d.id.startsWith('dom:') && byId.get(d.id)) ||
-        (d.peerUid && byPeer.get(d.peerUid)) ||
-        (d.title && !isGenericTitle(d.title, d.peerUid) && byTitle.get(d.title.toLowerCase())) ||
-        null;
-      if (match && consumedIm.has(match)) match = null;
+      const match = matches.get(d);
       if (match) {
-        consumedIm.add(match);
         merged.push(mergeDomWithIm(d, match));
       } else {
         unmatchedDomIndices.push(merged.length);
@@ -1037,7 +1309,7 @@ function createChatBridgeCore(allowLocal = false) {
       let anchorMatches = 0;
       for (const idx of unmatchedDomIndices) {
         const d = merged[idx];
-        if (!d || !d.id.startsWith('dom:')) continue;
+        if (!d || d.conversationId || !d.id.startsWith('dom:')) continue;
         const rawSnip = String(d.lastText || '').trim();
         if (!rawSnip || rawSnip.startsWith('__OCTO_PREVIEW_') || rawSnip.length < 2) continue;
         const rawLower = rawSnip.toLowerCase();
@@ -1046,7 +1318,13 @@ function createChatBridgeCore(allowLocal = false) {
         let bestDist = Infinity;
         for (let si = 0; si < sortedIm.length; si += 1) {
           const cand = sortedIm[si];
-          if (consumedIm.has(cand) || !isGenericTitle(cand.title, cand.peerUid)) continue;
+          if (
+            consumedIm.has(cand) ||
+            d.isGroup !== cand.isGroup ||
+            !isGenericTitle(cand.title, cand.peerUid)
+          ) {
+            continue;
+          }
           const imText = String(cand.lastText || '')
             .trim()
             .toLowerCase();
@@ -1068,7 +1346,7 @@ function createChatBridgeCore(allowLocal = false) {
         }
       }
 
-      const hasExplicitDomId = normDom.some((d) => d.id && !d.id.startsWith('dom:'));
+      const hasExplicitDomId = normDom.some((d) => d.conversationId || !d.id.startsWith('dom:'));
       let timeAnchor = false;
       if (!hasExplicitDomId && anchorMatches === 0 && normDom.length <= sortedIm.length) {
         for (const d of normDom) {
@@ -1095,7 +1373,14 @@ function createChatBridgeCore(allowLocal = false) {
           if (!d || !d.id.startsWith('dom:')) continue;
           if (d.domIndex < 0 || d.domIndex >= sortedIm.length) continue;
           const cand = sortedIm[d.domIndex];
-          if (!cand || consumedIm.has(cand) || !isGenericTitle(cand.title, cand.peerUid)) continue;
+          if (
+            !cand ||
+            consumedIm.has(cand) ||
+            d.isGroup !== cand.isGroup ||
+            !isGenericTitle(cand.title, cand.peerUid)
+          ) {
+            continue;
+          }
           consumedIm.add(cand);
           merged[idx] = mergeDomWithIm(d, cand);
         }
@@ -1106,31 +1391,71 @@ function createChatBridgeCore(allowLocal = false) {
 
     const combined = merged.length ? [...merged, ...remainingIm] : remainingIm;
 
+    // Точное совпадение приоритетнее запасной привязки по собеседнику,
+    // даже если строка с полным ID находится в самом конце списка.
+    const { byId, byPeer } = indexConversations(combined);
+    const petFor = (conv) => {
+      const direct = (key) => byId.get(key) === conv && petByConv.get(key);
+      const pet = direct(conv.conversationId) || direct(conv.id);
+      if (pet) return pet;
+      const candidate = petByPeer.get(conv.peerUid);
+      if (
+        candidate &&
+        byPeer.get(conv.peerUid) === conv &&
+        !byId.has(candidate.conversationId) &&
+        !differentFullIds(conv.conversationId, candidate.conversationId)
+      ) {
+        return candidate.pet;
+      }
+      return null;
+    };
+
+    if (!streakByConv.size && !streakByPeer.size) {
+      return combined.map((conv) => ({ ...conv, streak: null, pet: petFor(conv) }));
+    }
+
     return combined.map((conv) => {
-      const streak =
-        (conv.id && streakByConv.get(conv.id)) ||
-        (conv.peerUid && streakByPeer.get(conv.peerUid)) ||
-        null;
-      return { ...conv, streak };
+      const direct = (key) => byId.get(key) === conv && streakByConv.get(key);
+      const streak = direct(conv.conversationId) || direct(conv.id);
+      if (streak) return { ...conv, streak, pet: petFor(conv), streakMatch: 'conversation' };
+      const candidate = streakByPeer.get(conv.peerUid);
+      if (
+        candidate &&
+        byPeer.get(conv.peerUid) === conv &&
+        !byId.has(candidate.conversationId) &&
+        !differentFullIds(conv.conversationId, candidate.conversationId)
+      ) {
+        return { ...conv, streak: candidate.summary, pet: petFor(conv), streakMatch: 'peer' };
+      }
+      return { ...conv, streak: null, pet: petFor(conv) };
     });
   };
 
+  const visibleConversations = (rows, activeId) =>
+    rows.filter(
+      (row, i) => i < 200 || row.streak || row.pet || row.id === activeId || row.isActive,
+    );
+
   return {
+    collectConversations,
     isValidUrl,
     parseJsonSafe,
     pickFirstUrl,
     normalizeTsMs,
+    preferFullId,
     extractPeerUidFromConvId,
     replaceTikTokEmojiCodes,
     normalizeConversation,
     normalizeMessage,
     sortMessagesChronologically,
     mergeConversations,
+    visibleConversations,
   };
 }
 
 module.exports = {
   TIKTOK_MEDIA_HOSTS,
   isAllowedMediaUrl,
+  collectConversations: createChatBridgeCore().collectConversations,
   createChatBridgeCore,
 };

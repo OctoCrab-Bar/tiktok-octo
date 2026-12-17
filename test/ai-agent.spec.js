@@ -1357,7 +1357,9 @@ test('Окти 2.0 E2E: стриминг, зрение, память, слэш-�
     );
 
     // Включаем Окти, настраиваем провайдер и персональные инструкции.
-    await page.click('#btnPanel');
+    await page.waitForLoadState('domcontentloaded');
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
     await page.click('[data-cat-head="experimental"]');
     await page.click('#rowAiAgent');
     await page.selectOption('#agentProviderSelect', 'custom');

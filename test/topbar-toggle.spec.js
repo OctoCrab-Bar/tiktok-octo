@@ -115,13 +115,15 @@ test('верхняя полоса скрывается по F9, уступает
     await expect(page.locator('#titlebar')).toBeHidden();
     await expect.poll(() => viewMetrics(app).then((m) => m.y)).toBe(0);
 
-    await page.locator('#appSideNav [data-sidenav="settings"]').click();
+    await expect(page.locator('#btnSideNavOctoSettings')).toBeVisible();
+    await page.locator('#appSideNav [data-sidenav-quick="panel"]').click();
     await expect(page.locator('#panel')).toBeVisible();
     await expect(page.locator('#rowTopbarHidden')).toHaveAttribute('aria-checked', 'true');
 
     await page.locator('#rowTopbarHidden').click();
     await expect(page.locator('#rowTopbarHidden')).toHaveAttribute('aria-checked', 'false');
     await expect(page.locator('#titlebar')).toBeVisible();
+    await expect(page.locator('#btnSideNavOctoSettings')).toBeHidden();
     await expect.poll(() => viewMetrics(app).then((m) => m.y)).toBeGreaterThan(0);
     await expect.poll(() => readState(userData).topbarHidden).toBe(false);
   } finally {

@@ -16,16 +16,18 @@
   const SKIP_TEXT_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEXTAREA', 'CODE', 'PRE']);
   const SKIP_ATTR_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
 
+  const RESULT_CACHE_LIMIT = 2048;
+  const CACHE_MAX_KEY_LEN = 512;
+
   let lang = 'ru';
   let dir = 'ltr';
   let dict = {};
   let fallback = {};
-  let patterns = [];
-  let fallbackPatterns = [];
   let observer = null;
   let reapplying = false;
   let titleSource = '';
   let everNonRu = false;
+  const resultCache = new Map();
 
   function stopObserver() {
     if (!observer) return;
@@ -48,30 +50,78 @@
     for (const [key, value] of Object.entries(source || {})) {
       if (typeof value !== 'string') continue;
       if (/\{\d+\}/.test(key)) {
+        const parts = key.split(/\{\d+\}/);
+        const lead = parts[0];
+        const trail = parts[parts.length - 1];
+        const anchors = parts.filter((part) => part.length >= 2);
+        const literalLen = parts.reduce((sum, part) => sum + part.length, 0);
         list.push({
           regex: new RegExp(
             `^${escapeRegExp(key).replace(/\\\{(\d+)\\\}/g, '([\\s\\S]+?)')}$`,
             's',
           ),
           value,
-          weight: key.replace(/\{\d+\}/g, '').length,
+          weight: literalLen,
+          lead,
+          trail,
+          anchors,
+          minLen: literalLen + (parts.length - 1),
+          order: 0,
         });
       } else {
         exact.set(key, value);
       }
     }
     list.sort((left, right) => right.weight - left.weight);
-    return { exact, patterns: list };
+    const byPrefix2 = new Map();
+    const unindexed = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const pattern = list[i];
+      pattern.order = i;
+      if (pattern.lead.length >= 2) {
+        const prefixKey = pattern.lead.slice(0, 2);
+        let bucket = byPrefix2.get(prefixKey);
+        if (!bucket) {
+          bucket = [];
+          byPrefix2.set(prefixKey, bucket);
+        }
+        bucket.push(pattern);
+      } else {
+        unindexed.push(pattern);
+      }
+    }
+    return { exact, patterns: list, byPrefix2, unindexed };
+  }
+
+  function matchPattern(pattern, source) {
+    if (source.length < pattern.minLen) return null;
+    if (pattern.lead && !source.startsWith(pattern.lead)) return null;
+    if (pattern.trail && !source.endsWith(pattern.trail)) return null;
+    for (let i = 0; i < pattern.anchors.length; i += 1) {
+      if (!source.includes(pattern.anchors[i])) return null;
+    }
+    const match = source.match(pattern.regex);
+    if (!match) return null;
+    return pattern.value.replace(/\{(\d+)\}/g, (_all, index) => match[Number(index) + 1] ?? '');
   }
 
   function translateWith(source, compiled) {
     if (!source) return source;
     const exact = compiled.exact.get(source);
     if (exact !== undefined) return exact;
-    for (const pattern of compiled.patterns) {
-      const match = source.match(pattern.regex);
-      if (!match) continue;
-      return pattern.value.replace(/\{(\d+)\}/g, (_all, index) => match[Number(index) + 1] ?? '');
+    const prefixed = source.length >= 2 ? compiled.byPrefix2.get(source.slice(0, 2)) : null;
+    const unindexed = compiled.unindexed;
+    let i = 0;
+    let j = 0;
+    const pLen = prefixed ? prefixed.length : 0;
+    const uLen = unindexed.length;
+    while (i < pLen || j < uLen) {
+      const pattern =
+        i < pLen && (j >= uLen || prefixed[i].order < unindexed[j].order)
+          ? prefixed[i++]
+          : unindexed[j++];
+      const hit = matchPattern(pattern, source);
+      if (hit !== null) return hit;
     }
     return null;
   }
@@ -94,26 +144,37 @@
 
   function translate(source) {
     if (lang === 'ru' || !source) return source;
-    const current = { exact: currentCompiled.exact, patterns };
-    let value = translateWith(source, current);
+    if (source.length <= CACHE_MAX_KEY_LEN && resultCache.has(source)) {
+      return resultCache.get(source);
+    }
+    let value = translateWith(source, currentCompiled);
     if (value === null && lang !== 'en') {
-      value = translateWith(source, { exact: fallbackCompiled.exact, patterns: fallbackPatterns });
+      value = translateWith(source, fallbackCompiled);
     }
-    if (value === null) return source;
-    if (source.includes('TikTok Octo')) {
-      value = value
-        .replace(/TikTok-octo(?![a-z])/giu, 'TikTok-Octo')
-        .replace(/TikTok\s+octo(?![a-z])/giu, 'TikTok Octo')
-        .replace(
-          /TikTok\s+(?:(?:de|d'|of|del)\s+)?(?:oct\.?|okt\.?|october|oktober|outubro|octubre|octobre|ottobre)(?![a-z])/giu,
-          'TikTok Octo',
-        );
+    let resolved = source;
+    if (value !== null) {
+      resolved = value;
+      if (source.includes('TikTok Octo')) {
+        resolved = resolved
+          .replace(/TikTok-octo(?![a-z])/giu, 'TikTok-Octo')
+          .replace(/TikTok\s+octo(?![a-z])/giu, 'TikTok Octo')
+          .replace(
+            /TikTok\s+(?:(?:de|d'|of|del)\s+)?(?:oct\.?|okt\.?|october|oktober|outubro|octubre|octobre|ottobre)(?![a-z])/giu,
+            'TikTok Octo',
+          );
+      }
     }
-    return value;
+    if (source.length <= CACHE_MAX_KEY_LEN) {
+      if (resultCache.size >= RESULT_CACHE_LIMIT) {
+        resultCache.delete(resultCache.keys().next().value);
+      }
+      resultCache.set(source, resolved);
+    }
+    return resolved;
   }
 
-  let currentCompiled = { exact: new Map(), patterns: [] };
-  let fallbackCompiled = { exact: new Map(), patterns: [] };
+  let currentCompiled = { exact: new Map(), patterns: [], byPrefix2: new Map(), unindexed: [] };
+  let fallbackCompiled = { exact: new Map(), patterns: [], byPrefix2: new Map(), unindexed: [] };
 
   function normalize(text) {
     return String(text).replace(/\s+/g, ' ').trim();
@@ -241,6 +302,7 @@
     dict = payload.dict || {};
     fallback = payload.fallback || {};
 
+    resultCache.clear();
     if (lang === 'ru' && !everNonRu) {
       document.documentElement.lang = 'ru';
       document.documentElement.dir = 'ltr';
@@ -252,9 +314,7 @@
     if (lang !== 'ru') everNonRu = true;
 
     currentCompiled = compile(dict);
-    patterns = currentCompiled.patterns;
     fallbackCompiled = compile(fallback);
-    fallbackPatterns = fallbackCompiled.patterns;
 
     document.documentElement.lang = lang;
     document.documentElement.dir = dir;

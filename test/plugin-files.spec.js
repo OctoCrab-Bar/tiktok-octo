@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 async function waitForWindow(app, predicate, label) {
   for (let attempt = 0; attempt < 90; attempt += 1) {
@@ -361,11 +362,7 @@ octo.onActivate(async () => {
 
     await app.firstWindow();
     const page = await waitForWindow(app, (w) => w.url().startsWith('file://'), 'main window');
-    const hostWin = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.files-e2e/'),
-      'plugin host',
-    );
+    const hostWin = await waitForPluginHost(app, 'app.octo.files-e2e', { label: 'plugin host' });
 
     await expect
       .poll(() => hostWin.evaluate(() => window.octo.storage.get('boot')))

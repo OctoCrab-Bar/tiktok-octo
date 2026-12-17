@@ -25,7 +25,7 @@ function takeDeferredPatch() {
   return pending;
 }
 
-function updateCache(file, data) {
+function updateCache(file, data, { clone = true } = {}) {
   try {
     const stat = fs.statSync(file, { bigint: true });
     cache = {
@@ -33,14 +33,14 @@ function updateCache(file, data) {
       ino: stat.ino,
       mtimeNs: stat.mtimeNs,
       size: stat.size,
-      data: structuredClone(data),
+      data: clone ? structuredClone(data) : data,
     };
   } catch {
     cache = null;
   }
 }
 
-function readState() {
+function loadCachedState() {
   const file = statePath();
   let stat;
   try {
@@ -56,7 +56,7 @@ function readState() {
     cache.mtimeNs === stat.mtimeNs &&
     cache.size === stat.size
   ) {
-    return structuredClone(cache.data);
+    return cache.data;
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -67,11 +67,24 @@ function readState() {
       size: stat.size,
       data: parsed,
     };
-    return structuredClone(parsed);
+    return parsed;
   } catch {
     cache = null;
     return {};
   }
+}
+
+function readState() {
+  return structuredClone(loadCachedState());
+}
+
+/** Прочитать одно поле состояния без клонирования всего объекта. */
+function readStateField(key, fallback = undefined) {
+  const data = loadCachedState();
+  if (!Object.prototype.hasOwnProperty.call(data, key)) return fallback;
+  const value = data[key];
+  if (value === null || typeof value !== 'object') return value;
+  return structuredClone(value);
 }
 
 function writeState(patch) {
@@ -80,7 +93,7 @@ function writeState(patch) {
   const file = statePath();
   const tmp = `${file}.${process.pid}.tmp`;
   try {
-    const next = { ...readState(), ...mergedPatch };
+    const next = { ...loadCachedState(), ...mergedPatch };
     const json = JSON.stringify(next, null, 2);
     fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
     // В состоянии лежит адрес прокси с паролем: файл — только для владельца.
@@ -91,7 +104,7 @@ function writeState(patch) {
       /* Windows и файловые системы без прав доступа */
     }
     fs.renameSync(tmp, file);
-    updateCache(file, JSON.parse(json));
+    updateCache(file, JSON.parse(json), { clone: false });
   } catch (err) {
     cache = null;
     try {
@@ -141,7 +154,7 @@ function replaceState(value) {
   } catch {
     /* Windows и файловые системы без прав доступа */
   }
-  updateCache(file, JSON.parse(json));
+  updateCache(file, JSON.parse(json), { clone: false });
 }
 
 if (typeof app?.on === 'function') {
@@ -151,6 +164,7 @@ if (typeof app?.on === 'function') {
 
 module.exports = {
   readState,
+  readStateField,
   writeState,
   writeStateDeferred,
   flushDeferredWrites,

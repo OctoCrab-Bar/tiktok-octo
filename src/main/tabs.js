@@ -27,6 +27,8 @@ const logger = require('./logger');
  */
 
 const MAX_TABS = 6;
+const DEFAULT_HIBERNATE_MS = 5 * 60 * 1000;
+const LOW_SPEC_HIBERNATE_MS = 90_000;
 const SIGNAL_PREFIX = 'OCTO_TAB_LINK';
 const signalToken = crypto.randomBytes(8).toString('hex');
 const TRACKING_PARAMS = ['is_from_webapp', 'sender_device', 'web_id', 'utm_source', '_r', '_t'];
@@ -38,7 +40,8 @@ let seq = 0;
 let activeId = 'feed';
 let autoEnabled = true;
 let feedPausedByTab = false;
-/** @type {Array<{ id: string, url: string, title: string, customTitle: boolean, kind: string, loading: boolean, view: import('electron').WebContentsView }>} */
+let hibernateTimer = null;
+/** @type {Array<{ id: string, url: string, title: string, customTitle: boolean, kind: string, loading: boolean, hibernated: boolean, lastActiveAt: number, view: import('electron').WebContentsView | null }>} */
 let tabEntries = [];
 
 function normalizeTargetUrl(rawUrl) {
@@ -53,7 +56,37 @@ function isFeedUrl(rawUrl) {
   if (!isTikTokUrl(rawUrl)) return false;
   const url = parseUrl(rawUrl);
   if (!url) return false;
-  return /^\/(?:foryou|following|friends)?\/?$/i.test(url.pathname);
+  return /^\/(?:(?:ar|de|en|es|fr|id|ja|ko|pt|ru|tr|vi)(?:-[a-z]{2})?\/)?(?:foryou|following|friends)?\/?$/i.test(
+    url.pathname,
+  );
+}
+
+function feedRouteKind(rawUrl) {
+  const url = parseUrl(rawUrl);
+  const pathname = (url?.pathname || '').toLowerCase();
+  if (/\/following(?:\/|$)/.test(pathname)) return 'following';
+  if (/\/friends(?:\/|$)/.test(pathname)) return 'friends';
+  return 'foryou';
+}
+
+function openInFeed(url, { background = false } = {}) {
+  const feedWc = ctx.view?.webContents;
+  if (!feedWc || feedWc.isDestroyed()) return 'feed';
+  const currentFeedUrl = feedWc.getURL();
+  const sameKind =
+    isFeedUrl(currentFeedUrl) && feedRouteKind(currentFeedUrl) === feedRouteKind(url);
+  if (!sameKind) {
+    feedWc.loadURL(url).catch((err) => {
+      logger.warn('tabs', 'feed loadURL failed', { err: err?.message });
+    });
+  }
+  logger.info('tabs', 'redirect feed url to feed tab', {
+    url: logger.sanitizeUrl(url),
+    reloaded: !sameKind,
+    background: Boolean(background),
+  });
+  if (!background) activate('feed');
+  return 'feed';
 }
 
 function classifyTabUrl(rawUrl) {
@@ -169,6 +202,7 @@ function getStatePayload() {
       title: entry.title,
       kind: entry.kind,
       loading: entry.loading,
+      hibernated: Boolean(entry.hibernated),
     })),
   };
 }
@@ -489,10 +523,91 @@ function focusActiveIfReady() {
   }
 }
 
+function hibernateMaxAgeMs() {
+  const override = Number(process.env.OCTO_TAB_HIBERNATE_MS);
+  if (Number.isFinite(override) && override > 0) return override;
+  return ctx.lowSpecMode ? LOW_SPEC_HIBERNATE_MS : DEFAULT_HIBERNATE_MS;
+}
+
+function hibernateEntry(entry) {
+  if (!entry || entry.id === activeId || entry.hibernated || !entry.view) return false;
+  const view = entry.view;
+  const wc = view.webContents;
+  if (wc && !wc.isDestroyed()) {
+    const nextUrl = wc.getURL() || entry.url;
+    if (isTikTokUrl(nextUrl)) {
+      entry.url = nextUrl;
+      entry.kind = classifyTabUrl(nextUrl);
+    }
+    const rawTitle = wc.getTitle();
+    if (rawTitle || !entry.customTitle) {
+      entry.title = cleanPageTitle(rawTitle, entry.url, entry.kind);
+    }
+  }
+  entry.view = null;
+  entry.hibernated = true;
+  entry.loading = false;
+  try {
+    if (wc && !wc.isDestroyed()) {
+      require('./auto-theme')
+        .detach(wc)
+        .catch(() => {});
+    }
+    if (ctx.win && !ctx.win.isDestroyed()) {
+      ctx.win.contentView.removeChildView(view);
+    }
+    if (wc && !wc.isDestroyed()) wc.close();
+  } catch {
+    /* view уже уничтожен */
+  }
+  logger.info('tabs', 'hibernate', { id: entry.id });
+  return true;
+}
+
+function unloadInactive({ maxAgeMs = 0 } = {}) {
+  if (!tabEntries.length) return 0;
+  const now = Date.now();
+  const limit = Math.max(0, Number(maxAgeMs) || 0);
+  let count = 0;
+  for (const entry of tabEntries) {
+    if (entry.id === activeId || entry.hibernated || !entry.view) continue;
+    const age = now - (entry.lastActiveAt || 0);
+    if (limit > 0 && age < limit) continue;
+    if (hibernateEntry(entry)) count += 1;
+  }
+  if (count > 0) {
+    syncContextState();
+    syncBackgroundThrottling();
+    pushState();
+  }
+  return count;
+}
+
+function ensureHibernateTimer() {
+  if (hibernateTimer) return;
+  if (process.env.OCTO_E2E && !process.env.OCTO_TAB_HIBERNATE_MS) return;
+  const override = Number(process.env.OCTO_TAB_HIBERNATE_MS);
+  const pollMs =
+    Number.isFinite(override) && override > 0 ? Math.min(60_000, Math.max(50, override)) : 60_000;
+  hibernateTimer = setInterval(() => {
+    if (!tabEntries.length) return;
+    unloadInactive({ maxAgeMs: hibernateMaxAgeMs() });
+  }, pollMs);
+  if (typeof hibernateTimer.unref === 'function') hibernateTimer.unref();
+}
+
 function activate(tabId, { focus = true } = {}) {
-  const targetId =
-    tabId === 'feed' || tabEntries.some((entry) => entry.id === tabId) ? tabId : 'feed';
+  const targetEntry =
+    tabId === 'feed' ? null : tabEntries.find((entry) => entry.id === tabId) || null;
+  const targetId = targetEntry ? targetEntry.id : 'feed';
   if (targetId === activeId) {
+    if (targetEntry && targetEntry.hibernated) {
+      wakeEntry(targetEntry);
+      syncContextState();
+      syncBackgroundThrottling();
+      layoutSoon();
+      pushState();
+    }
     if (focus) focusActiveIfReady();
     return true;
   }
@@ -503,11 +618,22 @@ function activate(tabId, { focus = true } = {}) {
     feedPausedByTab = Boolean(ctx.playing);
     pauseWebContents(ctx.view?.webContents);
   } else if (prevEntry) {
+    prevEntry.lastActiveAt = Date.now();
     pauseWebContents(prevEntry.view?.webContents);
   }
 
   require('./find').close({ focusView: false });
   activeId = targetId;
+  if (targetEntry) {
+    targetEntry.lastActiveAt = Date.now();
+    if (
+      targetEntry.hibernated ||
+      !targetEntry.view ||
+      targetEntry.view.webContents?.isDestroyed()
+    ) {
+      wakeEntry(targetEntry);
+    }
+  }
   syncContextState();
   syncBackgroundThrottling();
 
@@ -665,15 +791,27 @@ function open(rawUrl, options = {}) {
   if (!ctx.win || ctx.win.isDestroyed() || !ctx.view || ctx.view.webContents.isDestroyed()) {
     return null;
   }
+  if (!options.forceNew && isFeedUrl(url)) {
+    return openInFeed(url, { background: Boolean(options.background) });
+  }
 
   const comparable = normalizeComparableUrl(url);
   if (comparable && !options.forceNew) {
     const existing = tabEntries.find((entry) => normalizeComparableUrl(entry.url) === comparable);
     if (existing) {
       if (options.seekTo > 0) {
-        const wc = existing.view?.webContents;
-        if (wc && !wc.isDestroyed()) {
-          require('./player').seekToSeconds?.(wc, options.seekTo);
+        if (existing.hibernated || !existing.view || existing.view.webContents?.isDestroyed()) {
+          if (!options.background) {
+            wakeEntry(existing, { seekTo: options.seekTo });
+            activate(existing.id);
+            return existing.id;
+          }
+          existing.pendingSeek = Number(options.seekTo);
+        } else {
+          const wc = existing.view?.webContents;
+          if (wc && !wc.isDestroyed()) {
+            require('./player').seekToSeconds?.(wc, options.seekTo);
+          }
         }
       }
       if (!options.background) activate(existing.id);
@@ -682,17 +820,71 @@ function open(rawUrl, options = {}) {
   }
 
   if (tabEntries.length >= MAX_TABS) {
-    const victim = tabEntries.find((entry) => entry.id !== activeId) || tabEntries[0];
+    const victim =
+      tabEntries.find((entry) => entry.id !== activeId && entry.hibernated) ||
+      tabEntries.find((entry) => entry.id !== activeId) ||
+      tabEntries[0];
     if (victim) removeEntry(victim, { activateFallback: false });
   }
 
-  const mainWc = ctx.view.webContents;
-  const ses = mainWc.session;
   const kind = classifyTabUrl(url);
   const initialTitle =
     typeof options.title === 'string' && options.title.trim()
       ? options.title.trim().slice(0, 64)
       : fallbackTitleForUrl(url, kind);
+
+  const entry = {
+    id: `tab-${++seq}`,
+    url,
+    title: initialTitle,
+    customTitle: Boolean(typeof options.title === 'string' && options.title.trim()),
+    kind,
+    loading: true,
+    hibernated: false,
+    lastActiveAt: Date.now(),
+    pendingSeek: Number(options.seekTo) > 0 ? Number(options.seekTo) : 0,
+    view: null,
+  };
+  tabEntries.push(entry);
+  ensureHibernateTimer();
+
+  attachTabView(entry, { background: Boolean(options.background), seekTo: options.seekTo });
+
+  logger.info('tabs', 'open', {
+    id: entry.id,
+    kind,
+    background: Boolean(options.background),
+    url: logger.sanitizeUrl(url),
+  });
+
+  syncContextState();
+  if (!options.background) {
+    activate(entry.id);
+  } else {
+    entry.view?.setVisible(false);
+    layoutSoon();
+    pushState();
+  }
+  return entry.id;
+}
+
+function wakeEntry(entry, { seekTo = 0 } = {}) {
+  if (!entry) return false;
+  if (!entry.hibernated && entry.view && !entry.view.webContents?.isDestroyed()) return false;
+  entry.hibernated = false;
+  entry.loading = true;
+  entry.lastActiveAt = Date.now();
+  attachTabView(entry, { background: false, seekTo: seekTo || entry.pendingSeek || 0 });
+  entry.pendingSeek = 0;
+  logger.info('tabs', 'wake', { id: entry.id });
+  return true;
+}
+
+function attachTabView(entry, options = {}) {
+  const mainWc = ctx.view.webContents;
+  const ses = mainWc.session;
+  const url = entry.url;
+  const kind = entry.kind;
 
   const view = new WebContentsView({
     webPreferences: {
@@ -706,17 +898,11 @@ function open(rawUrl, options = {}) {
     },
   });
 
-  const entry = {
-    id: `tab-${++seq}`,
-    url,
-    title: initialTitle,
-    customTitle: Boolean(typeof options.title === 'string' && options.title.trim()),
-    kind,
-    loading: true,
-    view,
-  };
-  tabEntries.push(entry);
+  entry.view = view;
   ctx.win.contentView.addChildView(view);
+  const initialBounds = require('./app-context').contentBounds?.();
+  if (initialBounds) view.setBounds(initialBounds);
+  if (options.background) view.setVisible(false);
   keepChatOnTop();
 
   const cosmetics = require('./cosmetics');
@@ -738,7 +924,7 @@ function open(rawUrl, options = {}) {
   require('./document-pip').install(wc);
 
   const syncMeta = () => {
-    if (wc.isDestroyed()) return;
+    if (wc.isDestroyed() || entry.view !== view) return;
     const nextUrl = wc.getURL() || entry.url;
     if (isTikTokUrl(nextUrl)) {
       entry.url = nextUrl;
@@ -761,6 +947,14 @@ function open(rawUrl, options = {}) {
       event.preventDefault();
       return;
     }
+    if (
+      (entry.kind === 'studio' || classifyTabUrl(wc.getURL()) === 'studio') &&
+      isFeedUrl(navUrl)
+    ) {
+      event.preventDefault();
+      openInFeed(navUrl);
+      return;
+    }
     if (isInternalUrl(navUrl)) return;
     event.preventDefault();
     openExternal(navUrl);
@@ -769,6 +963,11 @@ function open(rawUrl, options = {}) {
   wc.on('will-redirect', (event, redirUrl, _isInPlace, isMainFrame) => {
     if (!isMainFrame) return;
     const current = wc.getURL();
+    if ((entry.kind === 'studio' || classifyTabUrl(current) === 'studio') && isFeedUrl(redirUrl)) {
+      event.preventDefault();
+      openInFeed(redirUrl);
+      return;
+    }
     const inAuthFlow =
       isTikTokAuthUrl(current) || (!isTikTokUrl(current) && isOAuthPopupUrl(current));
     if (isInternalUrl(redirUrl) || (inAuthFlow && isOAuthPopupUrl(redirUrl))) return;
@@ -777,6 +976,10 @@ function open(rawUrl, options = {}) {
   });
 
   wc.setWindowOpenHandler(({ url: popupUrl, disposition }) => {
+    const documentPip = require('./document-pip');
+    if (documentPip.isDocumentPipRequest(popupUrl, disposition)) {
+      return documentPip.windowOpenResponse(wc);
+    }
     if (isTikTokAuthUrl(popupUrl) && disposition === 'new-window') {
       return {
         action: 'allow',
@@ -848,7 +1051,7 @@ function open(rawUrl, options = {}) {
     lastTabUrl = curTabUrl;
     const feedSwipe = isTabFeedRoute(prevTabUrl) && isTabFeedRoute(curTabUrl);
     history.noteVideo(curTabUrl, wc.getTitle());
-    if (feedSwipe) cosmetics.schedule(900, wc, { light: true });
+    if (feedSwipe) cosmetics.schedule(1400, wc, { light: true });
     else cosmetics.schedule(500, wc);
     if (chatEnhancements.isChatPageUrl(curTabUrl) || chatEnhancements.hasChatSubframe(wc)) {
       chatEnhancements.apply(wc);
@@ -950,6 +1153,7 @@ function open(rawUrl, options = {}) {
   attachLinkInterceptor(wc, { allowAuto: false });
 
   wc.once('destroyed', () => {
+    if (entry.view !== view) return;
     if (tabEntries.includes(entry)) removeEntry(entry, { activateFallback: true });
   });
 
@@ -958,28 +1162,12 @@ function open(rawUrl, options = {}) {
   wc.loadURL(url, loadOpts).catch((err) => {
     logger.warn('tabs', 'loadURL failed', { id: entry.id, err: err?.message });
   });
-
-  logger.info('tabs', 'open', {
-    id: entry.id,
-    kind,
-    background: Boolean(options.background),
-    url: logger.sanitizeUrl(url),
-  });
-
-  syncContextState();
-  if (!options.background) {
-    activate(entry.id);
-  } else {
-    view.setVisible(false);
-    layoutSoon();
-    pushState();
-  }
-  return entry.id;
 }
 
 module.exports = {
   MAX_TABS,
   isFeedUrl,
+  feedRouteKind,
   classifyTabUrl,
   shouldAutoOpenInTab,
   normalizeComparableUrl,
@@ -994,6 +1182,7 @@ module.exports = {
   closeActive,
   closeAll,
   resetAll,
+  unloadInactive,
   cycle,
   isFeedActive,
   activeTab: activeEntry,

@@ -1,0 +1,129 @@
+[data-octo-s-pg],
+[data-octo-md3-surface='page'],
+main:not([id^='octo-']),
+[role='main']:not([id^='octo-']),
+[id^='main-content-'],
+[class*='DivBodyContainer'],
+[class*='DivLayoutContainer'],
+[class*='DivMainContainer'],
+[class*='DivBrowserModeContainer'],
+[class*='DivVideoDetailContainer'],
+[class*='DivPageContainer'],
+[class*='DivFeedContainer'],
+[class*='DivFeedWrapper'],
+[class*='DivFeedLayout'],
+[id^='column-list-container'],
+[id^='column-item-video-container'],
+article[data-scroll-index],
+[class*='SectionMediaCard'],
+[class*='DivMediaCard']:not([class*='DivBasicPlayerWrapper']):not([class*='DivVideoWrapper']),
+[class*='OneColumn'],
+[class*='DivColumnContainer'],
+[class*='DivColumnListContainer'],
+[class*='DivRecommendList'],
+[class*='DivItemContainerV2'],
+[class*='DivExploreContainer'],
+[class*='DivLiveContainer'],
+[class*='DivProfileLayout'],
+[class*='DivBlurBackground'],
+[class*='DivVideoBlur'],
+[class*='PlayerBlur'],
+[data-e2e='feed-item'],
+[data-e2e='recommend-list-item-container'] {
+  background-color: transparent !important;
+  background-image: none !important;
+  color: var(--octo-md-on-surface) !important;
+}
+
+[class*='DivBlurBackground'],
+[class*='DivVideoBlur'],
+[class*='PlayerBlur'],
+[class*='BlurBackground'],
+[class*='DivBackgroundBlur'],
+[class*='DivBlurImage'],
+[class*='DivBlurBackground']::before,
+[class*='DivBlurBackground']::after,
+[class*='DivVideoBlur']::before,
+[class*='DivVideoBlur']::after,
+[class*='PlayerBlur']::before,
+[class*='PlayerBlur']::after,
+[class*='BlurBackground']::before,
+[class*='BlurBackground']::after,
+:is(
+    [class*='DivBlurBackground'],
+    [class*='DivVideoBlur'],
+    [class*='PlayerBlur'],
+    [class*='BlurBackground'],
+    [class*='DivBackgroundBlur'],
+    [class*='DivBlurImage']
+  )
+  div {
+  background-color: transparent !important;
+  background-image: none !important;
+  filter: none !important;
+  backdrop-filter: none !important;
+}
+
+:is(
+    [class*='DivBlurBackground'],
+    [class*='DivVideoBlur'],
+    [class*='PlayerBlur'],
+    [class*='BlurBackground'],
+    [class*='DivBackgroundBlur'],
+    [class*='DivBlurImage']
+  )
+  :is(img, canvas, picture):not([class*='Avatar' i]):not([class*='Sticker' i]):not(
+    [class*='Emoji' i]
+  ):not(.octo-md3-seek-canvas):not([data-octo-swipe-freeze]):not(#octo-upscale),
+:is(
+    article,
+    [data-e2e='recommend-list-item-container'],
+    [data-e2e='feed-item'],
+    [id^='column-item-video-container'],
+    [class*='DivItemContainer'],
+    [class*='DivMediaCard'],
+    [class*='DivBrowserModeContainer']
+  )
+  :is(img, canvas, picture, div:not(:has(video, button, [role='button'])))[style*='blur(']:not(
+    [class*='Avatar' i]
+  ):not([class*='Sticker' i]):not([class*='Emoji' i]):not(.octo-md3-seek-canvas):not(
+    [data-octo-swipe-freeze]
+  ):not(#octo-upscale),
+img[class*='Blur']:not([class*='Avatar' i]),
+canvas[class*='Blur']:not(.octo-md3-seek-canvas):not([data-octo-swipe-freeze]):not(#octo-upscale),
+[data-octo-md3-blur-hide='1'] {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  background-image: none !important;
+  filter: none !important;
+}
+
+[class*='DivItemContainerV2'],
+[data-e2e='recommend-list-item-container'],
+[id^='column-item-video-container'],
+article[data-scroll-index] {
+  contain: style !important;
+}
+
+[data-octo-freeze-pos='1'] {
+  position: relative !important;
+}
+
+canvas[data-octo-swipe-freeze='1'] {
+  position: absolute !important;
+  pointer-events: none !important;
+  z-index: 1 !important;
+  display: block !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  box-sizing: border-box !important;
+  contain: strict !important;
+}
+
+video {
+  background-color: transparent !important;
+  background-image: none !important;
+}

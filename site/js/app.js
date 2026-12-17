@@ -644,6 +644,7 @@
       `tiktok-octo-${version}-mac-universal.zip`,
       `tiktok-octo-${version}-linux-x86_64.AppImage`,
       `tiktok-octo-${version}-linux-amd64.deb`,
+      `tiktok-octo-${version}-linux-x86_64.rpm`,
     ];
     return {
       tag_name: `v${version}`,

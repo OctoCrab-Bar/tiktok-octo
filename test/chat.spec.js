@@ -102,93 +102,83 @@ test('чат открывается панелью слева, двойной к
       .poll(
         async () => {
           const list = await views(app);
-          return list.length === 2 && list.some((view) => view.url.startsWith('data:text/html'));
+          return (
+            list.length === 3 &&
+            list.some((view) => view.url.startsWith('data:text/html')) &&
+            list.some((view) => view.url.endsWith('/chat.html'))
+          );
         },
         { message: 'панель чата не появилась' },
       )
       .toBe(true);
 
     const withChat = await views(app);
-    const chatView = withChat.find((view) => view.url.startsWith('data:text/html'));
+    const chatEngineView = withChat.find((view) => view.url.startsWith('data:text/html'));
+    const customChatView = withChat.find((view) => view.url.endsWith('/chat.html'));
     const feedView = withChat.find((view) => view.url === 'about:blank');
-    expect(chatView, 'панель загрузила адрес чата').toBeTruthy();
+    expect(chatEngineView, 'движок загрузил адрес чата').toBeTruthy();
+    expect(customChatView, 'кастомный интерфейс чата смонтирован').toBeTruthy();
     expect(feedView, 'лента осталась на своей странице').toBeTruthy();
-    expect(chatView.bounds.width).toBe(420);
-    // По умолчанию слева стоит кастомное меню (240 px), а чат поджимает ленту.
-    expect(chatView.bounds.x).toBe(240);
-    expect(feedView.bounds.x).toBe(240 + 420 + 6);
+    // По умолчанию слева стоит кастомное меню (240 px), а чат поджимает ленту после завершения анимации.
+    await expect
+      .poll(async () => {
+        const list = await views(app);
+        const ui = list.find((view) => view.url.endsWith('/chat.html'));
+        const feed = list.find((view) => view.url === 'about:blank');
+        return Boolean(
+          ui &&
+          feed &&
+          ui.bounds.width === 420 &&
+          ui.bounds.x === 240 &&
+          feed.bounds.x === 240 + 420 + 12,
+        );
+      })
+      .toBe(true);
 
-    // Панель — часть приложения: косметика и тёмная тема применяются и к ней.
+    // Кастомный интерфейс чата наследует тему приложения, а скрытый веб-движок
+    // работает в лёгком headless-режиме без тяжёлых feed-наблюдателей косметики.
+    const customChatPage = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/chat.html'),
+      'кастомный интерфейс чата',
+    );
     const chatPage = await waitForWindow(
       app,
       (candidate) => candidate.url().startsWith('data:text/html'),
       'страница панели чата',
     );
-    await expect
-      .poll(() =>
-        chatPage.evaluate(() => getComputedStyle(document.getElementById('site-nav')).display),
-      )
-      .toBe('none');
-    await expect
-      .poll(() =>
-        chatPage.evaluate(() => getComputedStyle(document.getElementById('site-header')).display),
-      )
-      .toBe('none');
-    await expect
-      .poll(() =>
-        chatPage.evaluate(() => getComputedStyle(document.getElementById('chat')).fontFamily),
-      )
-      .toContain('Inter');
 
-    // Auto dark mode рисует белую страницу тёмной: проверяем реальный пиксель.
-    const chatBrightness = () =>
-      app.evaluate(async ({ BrowserWindow }) => {
-        const win = BrowserWindow.getAllWindows()[0];
-        const chat = win.contentView.children.find((child) =>
-          child.webContents.getURL().startsWith('data:text/html'),
+    const readCustomTheme = async () => {
+      try {
+        return await customChatPage.evaluate(
+          () => document.documentElement?.getAttribute('data-theme') || '',
         );
-        const image = await chat.webContents.capturePage();
-        const size = image.getSize();
-        const bitmap = image.toBitmap();
-        const x = Math.max(0, size.width - 12);
-        const y = Math.max(0, size.height - 12);
-        const index = (y * size.width + x) * 4;
-        return (bitmap[index] + bitmap[index + 1] + bitmap[index + 2]) / 3;
-      });
-    await expect
-      .poll(
-        async () => {
-          try {
-            return await chatBrightness();
-          } catch {
-            return 255;
-          }
-        },
-        { message: 'тёмная тема не применилась к панели чата' },
-      )
-      .toBeLessThan(80);
+      } catch {
+        return '';
+      }
+    };
+    await expect.poll(readCustomTheme).toBe('dark');
 
-    // Переключатель «Тёмная тема везде» действует и на панель чата.
-    await page.evaluate(() => window.octo.cmd('cosmetic', 'dark-theme'));
-    await expect
-      .poll(async () => {
-        try {
-          return await chatBrightness();
-        } catch {
-          return 0;
-        }
-      })
-      .toBeGreaterThan(200);
-    await page.evaluate(() => window.octo.cmd('cosmetic', 'dark-theme'));
-    await expect
-      .poll(async () => {
-        try {
-          return await chatBrightness();
-        } catch {
-          return 255;
-        }
-      })
-      .toBeLessThan(80);
+    // Переключатель AMOLED-темы синхронизируется с кастомным чатом.
+    const readCustomAmoled = async () => {
+      try {
+        return await customChatPage.evaluate(
+          () => document.documentElement?.getAttribute('data-amoled') || '',
+        );
+      } catch {
+        return '';
+      }
+    };
+    await page.evaluate(() => window.octo.cmd('themeAmoled', true));
+    await expect.poll(readCustomAmoled).toBe('true');
+    await page.evaluate(() => window.octo.cmd('themeAmoled', false));
+    await expect.poll(readCustomAmoled).toBe('false');
+
+    // Скрытый движок не нагружается MD3-наблюдателем ленты.
+    const engineMd3 = await chatPage.evaluate(
+      () => document.documentElement?.getAttribute('data-octo-md3') || '',
+    );
+    expect(engineMd3).toBe('');
 
     // Кнопка в полосе заголовка закрывает панель.
     await page.click('#btnChat');
@@ -198,44 +188,27 @@ test('чат открывается панелью слева, двойной к
     // И открывает её снова — без клика по сайту.
     await page.click('#btnChat');
     await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
-    await expect.poll(async () => (await views(app)).length).toBe(2);
+    await expect.poll(async () => (await views(app)).length).toBe(3);
     await page.click('#btnChat');
     await expect.poll(async () => (await views(app)).length).toBe(1);
 
-    // Двойной клик: панель закрывается, сообщения открываются в ленте.
-    // Переключение темы перезагрузило ленту — ссылку добавляем заново.
-    await site.evaluate(() => {
-      const link = document.createElement('a');
-      link.id = 'octo-messages';
-      link.href = 'https://www.tiktok.com/messages';
-      link.textContent = 'Сообщения';
-      document.body.append(link);
-    });
-    await site
-      .evaluate(() => {
-        const link = document.getElementById('octo-messages');
-        link.dispatchEvent(
-          new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }),
-        );
-        link.dispatchEvent(
-          new window.MouseEvent('click', { bubbles: true, cancelable: true, detail: 2 }),
-        );
-      })
-      .catch((err) => {
-        if (!/Execution context was destroyed/i.test(String(err))) throw err;
-      });
-
+    // Кнопка «Сообщения» в левом меню открывает полноэкранный Octo-чат без навигации ленты.
+    await page.evaluate(() => window.octo.cmd('sideNav', 'messages'));
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
     await expect
-      .poll(
-        async () => {
-          const list = await views(app);
-          return list.length === 1 ? list[0].url : '';
-        },
-        { message: 'страница сообщений не открылась' },
-      )
-      .toMatch(/^data:text\/html/);
+      .poll(async () => {
+        const list = await views(app);
+        const ui = list.find((view) => view.url.endsWith('/chat.html'));
+        return ui ? ui.bounds.width : 0;
+      })
+      .toBeGreaterThan(600);
+    const fullViews = await views(app);
+    expect(fullViews.some((view) => view.url === 'about:blank')).toBe(true);
+
+    // Повторный вызов sideNav('messages') закрывает полный чат.
+    await page.evaluate(() => window.octo.cmd('sideNav', 'messages'));
     await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
-    expect(await views(app)).toHaveLength(1);
+    await expect.poll(async () => (await views(app)).length).toBe(1);
   } finally {
     if (app) await app.close();
   }
@@ -298,14 +271,13 @@ test('панель чата пропускает вложенный iframe Busin
       });
     });
 
-    // Кнопка «Сообщение» ([data-e2e="message-button"]) в профиле не перехватывается
-    // как ссылка на общий список /messages и сохраняет свой обработчик.
+    // Кнопка «Сообщение» ([data-e2e="message-button"]) в профиле перехватывается
+    // и открывает панель Octo-чата, не уводя основное окно в Business Suite.
     await site.goto('https://www.tiktok.com/@creator');
     await site.click('#profileDmBtn');
-    await expect.poll(() => site.evaluate(() => window.__profileDmClicked || 0)).toBe(1);
-    expect(await views(app)).toHaveLength(1);
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
+    expect(await site.evaluate(() => window.__profileDmClicked || 0)).toBe(0);
 
-    await page.click('#btnChat');
     const chatPage = await waitForWindow(
       app,
       (candidate) => candidate.url() === 'https://www.tiktok.com/messages',
@@ -325,6 +297,73 @@ test('панель чата пропускает вложенный iframe Busin
     const list = await views(app);
     expect(list.some((view) => view.url === 'https://www.tiktok.com/@creator')).toBe(true);
     expect(list.some((view) => view.url.includes('/business-suite'))).toBe(false);
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('sideNav("messages") открывает полный Octo-чат без ухода ленты с /foryou', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-chat-full-video-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith('file://'),
+      'полоса заголовка',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === 'about:blank',
+      'страница сайта',
+    );
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const ses = win.contentView.children[0].webContents.session;
+      ses.protocol.handle('https', (request) => {
+        const url = new URL(request.url);
+        if (url.hostname === 'www.tiktok.com' && url.pathname === '/messages') {
+          return new Response(
+            '<!doctype html><html><body><div id="native-messages">Messages</div></body></html>',
+            { headers: { 'content-type': 'text/html; charset=utf-8' } },
+          );
+        }
+        return new Response('<!doctype html><html><body>ok</body></html>', {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      });
+    });
+
+    await site.goto('https://www.tiktok.com/foryou');
+    await page.evaluate(() => window.octo.cmd('sideNav', 'messages'));
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
+    await expect
+      .poll(async () => {
+        const list = await views(app);
+        const ui = list.find((view) => view.url.endsWith('/chat.html'));
+        const engine = list.find((view) => view.url === 'https://www.tiktok.com/messages');
+        return Boolean(ui && ui.bounds.width > 600 && engine);
+      })
+      .toBe(true);
+    expect(site.url()).toBe('https://www.tiktok.com/foryou');
+
+    await page.evaluate(() => window.octo.cmd('sideNav', 'messages'));
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
+    await expect.poll(async () => (await views(app)).length).toBe(1);
+    expect(site.url()).toBe('https://www.tiktok.com/foryou');
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

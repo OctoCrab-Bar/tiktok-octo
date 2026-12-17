@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { parseGrantArgs } from '../src/badge-admin.js';
+import { getReleaseSnapshot } from '../src/github.js';
+import {
+  AI_INSULT_MUTE_MINUTES,
+  AI_MAX_MUTE_MINUTES,
+  OWNER_MENTION,
+  analyzeMessageSignals,
+  extractInlineModAction,
+  normalizeAiModVerdict,
+  resetAiRuntimeStateForTests,
+} from '../src/group-ai.js';
+import { getUserWarns, renderGroupModSettings } from '../src/group-mod.js';
 import { handleUpdate } from '../src/index.js';
 import { resolveStaff } from '../src/staff.js';
 import { bindTikTokHandleOwner, getUser, toggleNotifyOs } from '../src/storage.js';
@@ -647,30 +658,29 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
       },
     });
 
-    // Карточка заказа #1 пришла и владельцу (8124619753), и модератору (9001)
+    // Обычный значок (100 ⭐) выдаётся автоматически сразу после оплаты, без модератора
     const modOrderCards = calls.filter(
       (c) =>
         c.method === 'sendRichMessage' &&
         (String(c.body.chat_id) === '9001' || String(c.body.chat_id) === '8124619753') &&
         JSON.stringify(c.body.rich_message).includes('Заказ значка #1'),
     );
-    assert.equal(modOrderCards.length, 2);
+    assert.equal(modOrderCards.length, 0);
 
-    // Модератор 9001 одобряет заказ #1 -> значок supporter добавляется РЯДОМ с creator (массив!)
-    await handleUpdate(env, {
-      callback_query: {
-        id: 'cb_approve_1',
-        from: { id: 9001, first_name: 'Модер', username: 'mod_one' },
-        message: { message_id: 300, chat: { id: 9001 } },
-        data: 'order:approve:1',
-      },
-    });
     const stdPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
     assert.ok(Array.isArray(stdPut.body.users.churros_dev));
     assert.equal(stdPut.body.users.churros_dev.length, 2);
     assert.equal(stdPut.body.users.churros_dev[0].role, 'creator');
     assert.equal(stdPut.body.users.churros_dev[1].role, 'supporter');
     assert.doesNotMatch(stdPut.body.message, /бейдж|badge|churros_dev|@/i);
+    assert.ok(
+      calls.some(
+        (c) =>
+          c.method === 'sendRichMessage' &&
+          String(c.body.chat_id) === '7001' &&
+          JSON.stringify(c.body.rich_message).includes('Оплата получена — значок выдан!'),
+      ),
+    );
 
     // Покупатель 7001 оформляет кастомный значок со своей картинкой за 250 ⭐
     await handleUpdate(env, {
@@ -793,13 +803,13 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
     assert.equal(customBadgePut.body.users.custom_hero.description, 'Обновлённое описание');
     assert.match(customBadgePut.body.users.custom_hero.image, /^assets\/badges\/custom_hero-ord2-/);
 
-    // Третий заказ (100 ⭐) отклоняется модератором с авто-возвратом Stars
+    // Третий заказ (кастомный, 250 ⭐) отклоняется модератором с авто-возвратом Stars
     await handleUpdate(env, {
       callback_query: {
         id: 'cb_std_3',
         from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
         message: { message_id: 309, chat: { id: 7001 } },
-        data: 'shop:buy:standard',
+        data: 'shop:buy:custom',
       },
     });
     await handleUpdate(env, {
@@ -808,6 +818,30 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
         from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
         chat: { id: 7001, type: 'private' },
         text: '@refund_target',
+      },
+    });
+    await handleUpdate(env, {
+      message: {
+        message_id: 17,
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        chat: { id: 7001, type: 'private' },
+        photo: [{ file_id: 'custom_ph_3', file_size: 1200, width: 256 }],
+      },
+    });
+    await handleUpdate(env, {
+      message: {
+        message_id: 18,
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        chat: { id: 7001, type: 'private' },
+        text: 'Отказ Тест',
+      },
+    });
+    await handleUpdate(env, {
+      callback_query: {
+        id: 'cb_skip_desc_3',
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        message: { message_id: 310, chat: { id: 7001 } },
+        data: 'shop:skip_desc',
       },
     });
     await handleUpdate(env, {
@@ -820,12 +854,12 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
     });
     await handleUpdate(env, {
       message: {
-        message_id: 17,
+        message_id: 19,
         from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
         chat: { id: 7001, type: 'private' },
         successful_payment: {
           currency: 'XTR',
-          total_amount: 100,
+          total_amount: 250,
           invoice_payload: 'badge_order:3',
           telegram_payment_charge_id: 'chg_refund_3',
         },
@@ -844,6 +878,54 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
     assert.ok(refundCall);
     assert.equal(String(refundCall.body.user_id), '7001');
     assert.equal(refundCall.body.telegram_payment_charge_id, 'chg_refund_3');
+
+    // Если автовыдача обычного значка (100 ⭐) не сработала (нет GITHUB_TOKEN), заказ уходит на модерацию
+    const envNoGh = { ...env, GITHUB_TOKEN: '' };
+    await handleUpdate(envNoGh, {
+      callback_query: {
+        id: 'cb_std_4',
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        message: { message_id: 312, chat: { id: 7001 } },
+        data: 'shop:buy:standard',
+      },
+    });
+    await handleUpdate(envNoGh, {
+      message: {
+        message_id: 20,
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        chat: { id: 7001, type: 'private' },
+        text: '@fallback_mod',
+      },
+    });
+    await handleUpdate(envNoGh, {
+      callback_query: {
+        id: 'cb_pay_4',
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        message: { message_id: 313, chat: { id: 7001 } },
+        data: 'shop:pay',
+      },
+    });
+    await handleUpdate(envNoGh, {
+      message: {
+        message_id: 21,
+        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+        chat: { id: 7001, type: 'private' },
+        successful_payment: {
+          currency: 'XTR',
+          total_amount: 100,
+          invoice_payload: 'badge_order:4',
+          telegram_payment_charge_id: 'chg_fallback_4',
+        },
+      },
+    });
+    assert.ok(
+      calls.some(
+        (c) =>
+          c.method === 'sendRichMessage' &&
+          String(c.body.chat_id) === '9001' &&
+          JSON.stringify(c.body.rich_message).includes('Заказ значка #4'),
+      ),
+    );
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -1167,18 +1249,8 @@ test('Подарок значка другу и промокоды (беспла
       },
     });
 
-    // sendInvoice НЕ вызывается для 0 ⭐, зато модератору уже пришло уведомление о заказе #1
+    // sendInvoice НЕ вызывается для 0 ⭐, а обычный подарок сразу выдаётся автоматически и уведомляет получателя 7002
     assert.equal(calls.filter((c) => c.method === 'sendInvoice').length, 0);
-
-    // Владелец одобряет подарочный заказ #1 -> получателю 7002 приходит поздравление и значок
-    await handleUpdate(env, {
-      callback_query: {
-        id: 'cb_app_gift',
-        from: { id: 8124619753, first_name: 'Owner' },
-        message: { message_id: 602, chat: { id: 8124619753 } },
-        data: 'order:approve:1',
-      },
-    });
     const ghGiftPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
     assert.equal(ghGiftPut.body.users.friend_tt.role, 'supporter');
     assert.ok(
@@ -1190,7 +1262,7 @@ test('Подарок значка другу и промокоды (беспла
       ),
     );
 
-    // Скидочный промокод SALE40 (-40 ⭐ -> 60 ⭐) + отказ модератора возвращает активацию
+    // Скидочный промокод SALE40 (-40 ⭐ -> 210 ⭐ за кастомный) + отказ модератора возвращает активацию
     await handleUpdate(env, {
       message: {
         message_id: 7,
@@ -1212,7 +1284,7 @@ test('Подарок значка другу и промокоды (беспла
         id: 'cb_buy_sale',
         from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
         message: { message_id: 603, chat: { id: 7002 } },
-        data: 'shop:buy:standard',
+        data: 'shop:buy:custom',
       },
     });
     await handleUpdate(env, {
@@ -1224,6 +1296,30 @@ test('Подарок значка другу и промокоды (беспла
       },
     });
     await handleUpdate(env, {
+      message: {
+        message_id: 9,
+        from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
+        chat: { id: 7002, type: 'private' },
+        photo: [{ file_id: 'sale_ph_1', file_size: 1200, width: 256 }],
+      },
+    });
+    await handleUpdate(env, {
+      message: {
+        message_id: 10,
+        from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
+        chat: { id: 7002, type: 'private' },
+        text: 'Скидочный Знак',
+      },
+    });
+    await handleUpdate(env, {
+      callback_query: {
+        id: 'cb_skip_sale_desc',
+        from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
+        message: { message_id: 603, chat: { id: 7002 } },
+        data: 'shop:skip_desc',
+      },
+    });
+    await handleUpdate(env, {
       callback_query: {
         id: 'cb_pay_sale',
         from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
@@ -1232,15 +1328,15 @@ test('Подарок значка другу и промокоды (беспла
       },
     });
     const saleInv = calls.filter((c) => c.method === 'sendInvoice').at(-1);
-    assert.equal(saleInv.body.prices[0].amount, 60);
+    assert.equal(saleInv.body.prices[0].amount, 210);
     await handleUpdate(env, {
       message: {
-        message_id: 9,
+        message_id: 11,
         from: { id: 7002, first_name: 'Друг', username: 'friend_tg' },
         chat: { id: 7002, type: 'private' },
         successful_payment: {
           currency: 'XTR',
-          total_amount: 60,
+          total_amount: 210,
           invoice_payload: 'badge_order:2',
           telegram_payment_charge_id: 'chg_sale_2',
         },
@@ -1448,5 +1544,445 @@ test('Сообщество (/top, /check), FAQ, макросы, KPI + CSAT, ба
     assert.equal(String(bcMessages[0].body.chat_id), '8001');
   } finally {
     globalThis.fetch = origFetch;
+  }
+});
+
+test('getReleaseSnapshot использует GITHUB_TOKEN, web-резерв при rate-limit и stale-кэш без фейковой версии', async () => {
+  const origFetch = globalThis.fetch;
+  try {
+    // 1. Токен передаётся в api.github.com, а при rate-limit (403) срабатывает web-резерв
+    const kv = createMemoryKv();
+    const seenAuths = [];
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.startsWith('https://api.github.com/')) {
+        seenAuths.push(init.headers?.Authorization || null);
+        return new Response(JSON.stringify({ message: 'API rate limit exceeded' }), {
+          status: 403,
+        });
+      }
+      if (u.endsWith('/releases/latest')) {
+        return new Response(null, {
+          status: 302,
+          headers: { location: 'https://github.com/octomood/tiktok-octo/releases/tag/v3.1.1' },
+        });
+      }
+      if (u.endsWith('/releases.atom')) {
+        return new Response(
+          `<feed><entry>
+            <id>tag:github.com,2008:Repository/1/v3.1.1</id>
+            <updated>2026-12-09T22:10:42Z</updated>
+            <link rel="alternate" type="text/html" href="https://github.com/octomood/tiktok-octo/releases/tag/v3.1.1"/>
+            <title>3.1.1</title>
+            <content type="html">&lt;ul&gt;&lt;li&gt;Улучшена плавность ленты&lt;/li&gt;&lt;/ul&gt;</content>
+          </entry></feed>`,
+          { status: 200 },
+        );
+      }
+      if (u.includes('/releases/expanded_assets/v3.1.1')) {
+        return new Response(
+          `<a href="/octomood/tiktok-octo/releases/download/v3.1.1/tiktok-octo-3.1.1-win-x64-setup.exe">win</a>
+           <a href="/octomood/tiktok-octo/releases/download/v3.1.1/tiktok-octo-3.1.1-linux-x86_64.AppImage">linux</a>`,
+          { status: 200 },
+        );
+      }
+      return new Response('', { status: 404 });
+    };
+
+    const webSnap = await getReleaseSnapshot('octomood/tiktok-octo', kv, {
+      forceRefresh: true,
+      token: 'ghp_release_token',
+    });
+    assert.ok(seenAuths.includes('Bearer ghp_release_token'));
+    assert.equal(webSnap.fallback, false);
+    assert.equal(webSnap.latest.version, '3.1.1');
+    assert.equal(webSnap.latest.dateRu, '9 декабря');
+    assert.match(webSnap.latest.body, /Улучшена плавность ленты/);
+    assert.equal(webSnap.latest.assets.windows.ready, true);
+    assert.equal(webSnap.latest.assets.linux.ready, true);
+
+    // 2. Если свежий кэш истёк, а все запросы к GitHub упали — отдаётся stale-кэш с актуальной версией 3.1.1
+    await kv.delete('cache:github_releases');
+    globalThis.fetch = async () => new Response('down', { status: 503 });
+    const staleSnap = await getReleaseSnapshot('octomood/tiktok-octo', kv);
+    assert.equal(staleSnap.fallback, true);
+    assert.equal(staleSnap.latest.version, '3.1.1');
+    assert.equal(staleSnap.latest.assets.windows.ready, true);
+
+    // 3. При абсолютно пустом KV и полном отказе сети не показывается устаревшая заглушка (2.2.5)
+    const emptyKv = createMemoryKv();
+    const emptySnap = await getReleaseSnapshot('octomood/tiktok-octo', emptyKv);
+    assert.equal(emptySnap.fallback, true);
+    assert.equal(emptySnap.latest.version, null);
+
+    const homeFallback = renderHome({ id: '1', badge: 'Пользователь' }, emptySnap);
+    const homeJson = JSON.stringify(homeFallback.rich_message);
+    assert.ok(!homeJson.includes('2.2.5'));
+    assert.ok(homeJson.includes('Установить клиент'));
+
+    const dlFallback = renderDownload({ id: '1', notifyOs: [] }, emptySnap);
+    assert.ok(!JSON.stringify(dlFallback.rich_message).includes('2.2.5'));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('ИИ-модератор: нормализация, потолок 10 мин, обида ИИ без @itschur и подозрительное с @itschur', async () => {
+  // 1. Потолок мута строго 10 минут; ban безопасно сводится к муту 10 мин + delete + @itschur
+  const clamped = normalizeAiModVerdict({ action: 'mute', muteMinutes: 45, reason: 'флуд' });
+  assert.equal(clamped.action, 'mute');
+  assert.equal(clamped.muteMinutes, AI_MAX_MUTE_MINUTES);
+
+  const banEscalated = normalizeAiModVerdict({ action: 'ban', reason: 'скам' });
+  assert.equal(banEscalated.action, 'mute');
+  assert.equal(banEscalated.muteMinutes, AI_MAX_MUTE_MINUTES);
+  assert.equal(banEscalated.deleteMessage, true);
+  assert.equal(banEscalated.notifyOwner, true);
+
+  // 2. Обида ИИ: строго 10 мин и notifyOwner всегда false (даже если модель пыталась тегнуть @itschur)
+  const insultVerdict = normalizeAiModVerdict({
+    action: 'mute',
+    muteMinutes: 3,
+    notifyOwner: true,
+    aiInsult: true,
+    reply: `Не хами, ${OWNER_MENTION}`,
+  });
+  assert.equal(insultVerdict.muteMinutes, AI_INSULT_MUTE_MINUTES);
+  assert.equal(insultVerdict.notifyOwner, false);
+  assert.ok(!insultVerdict.reply.includes(OWNER_MENTION));
+
+  // 3. Парсинг [[MOD:...]] из активного ответа ИИ
+  const extracted = extractInlineModAction(
+    'Потише, пожалуйста.\n[[MOD:{"action":"mute","muteMinutes":7,"deleteMessage":true,"notifyOwner":false,"reason":"оскорбления"}]]',
+  );
+  assert.equal(extracted.text, 'Потише, пожалуйста.');
+  assert.equal(extracted.verdict.action, 'mute');
+  assert.equal(extracted.verdict.muteMinutes, 7);
+  assert.equal(extracted.verdict.deleteMessage, true);
+
+  // 4. Анализатор сигналов: обычное сообщение тихое, обида бота и скам ловятся
+  const botInfo = { id: '999000', username: 'tiktokoctobot' };
+  const calm = analyzeMessageSignals({ text: 'Привет, как поставить TikTok Octo?' }, botInfo);
+  assert.equal(calm.isAiInsultCandidate, false);
+  assert.equal(calm.isSuspicious, false);
+  assert.equal(calm.isToxic, false);
+
+  // Обычный мат в чате и мат «к слову» в вопросе к боту НЕ триггерят авто-мут
+  const casualSwear = analyzeMessageSignals(
+    { text: 'блять опять хуйня какая-то лагает, похуй' },
+    botInfo,
+  );
+  assert.equal(casualSwear.isAiInsultCandidate, false);
+  assert.equal(casualSwear.isSuspicious, false);
+  assert.equal(casualSwear.isToxic, false);
+
+  const swearInAiQuestion = analyzeMessageSignals({ text: 'ии блять как скачать видео?' }, botInfo);
+  assert.equal(swearInAiQuestion.isDirectAiInsult, false);
+  assert.equal(swearInAiQuestion.isAiInsultCandidate, false);
+
+  const botInsult = analyzeMessageSignals({ text: 'окто бот тупой мусор' }, botInfo);
+  assert.equal(botInsult.isDirectAiInsult, true);
+
+  const scam = analyzeMessageSignals(
+    { text: 'Бесплатный Telegram Premium и заработок в лс https://bit.ly/fake' },
+    botInfo,
+  );
+  assert.equal(scam.isSuspicious, true);
+
+  // 5. Настройка aiModEnabled отображается в /modsettings
+  const settingsView = renderGroupModSettings('Тест', {
+    deleteDmCommands: true,
+    antiLinks: false,
+    antiForwards: false,
+    antiFlood: false,
+    stopWordsEnabled: false,
+    stopWords: [],
+    deleteServiceMessages: false,
+    welcomeEnabled: true,
+    captchaEnabled: false,
+    warnLimit: 3,
+    warnAction: 'mute',
+    logToStaffChat: false,
+    funEnabled: true,
+    aiEnabled: true,
+    aiModEnabled: true,
+  });
+  assert.ok(JSON.stringify(settingsView.rich_message).includes('gmod:toggle:aiModEnabled'));
+});
+
+test('ИИ-модератор (сквозной): мут 10 мин за обиду ИИ без @itschur, скам -> @itschur, варны, реплай и защита админов', async () => {
+  resetAiRuntimeStateForTests();
+  const origFetch = globalThis.fetch;
+  const calls = [];
+  const kv = createMemoryKv();
+  const chatId = -100555777;
+  const adminId = 7001;
+  const regularId = 7002;
+  const spammerId = 7003;
+  const victimReporterId = 7004;
+  const offenderId = 7005;
+  const ownerId = 7006;
+
+  let aiNextResponse = '';
+  let aiCallCount = 0;
+
+  globalThis.fetch = async (url, options = {}) => {
+    const u = String(url);
+    const m = u.match(/\/bot[^/]+\/([^/?]+)/);
+    const method = m ? m[1] : 'UNKNOWN';
+    const body = options.body ? JSON.parse(options.body) : {};
+    calls.push({ method, body });
+
+    if (method === 'getMe') {
+      return new Response(
+        JSON.stringify({
+          ok: true,
+          result: { id: 999000, is_bot: true, username: 'tiktokoctobot' },
+        }),
+        { status: 200 },
+      );
+    }
+    if (method === 'getChatMember') {
+      const uid = Number(body.user_id);
+      const status = uid === adminId ? 'administrator' : uid === ownerId ? 'creator' : 'member';
+      return new Response(JSON.stringify({ ok: true, result: { status } }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ ok: true, result: { message_id: calls.length + 10 } }), {
+      status: 200,
+    });
+  };
+
+  const env = {
+    BOT_TOKEN: 'TEST_AI_MOD_TOKEN',
+    BOT_USERNAME: 'tiktokoctobot',
+    BOT_KV: kv,
+    AI: {
+      async run() {
+        aiCallCount += 1;
+        return { response: aiNextResponse };
+      },
+    },
+  };
+
+  try {
+    // 1. Обычное сообщение и обычный мат в чате НЕ тратят нейроны AI и НЕ выдают мут
+    await handleUpdate(env, {
+      message: {
+        message_id: 1,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: regularId, first_name: 'Вася', username: 'vasya' },
+        text: 'Всем привет, отличное приложение!',
+      },
+    });
+    await handleUpdate(env, {
+      message: {
+        message_id: 11,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: regularId, first_name: 'Вася', username: 'vasya' },
+        text: 'блять сука опять хуйня лагает, да и похуй',
+      },
+    });
+    assert.equal(aiCallCount, 0);
+    assert.ok(!calls.some((c) => c.method === 'restrictChatMember'));
+
+    // 1b. Вопрос к ИИ с матом «к слову» НЕ мутит пользователя
+    const beforeSwearQuestion = calls.length;
+    aiNextResponse = 'Нажми кнопку скачивания под видео.';
+    await handleUpdate(env, {
+      message: {
+        message_id: 12,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: regularId, first_name: 'Вася', username: 'vasya' },
+        text: 'ии блять как скачать видео?',
+      },
+    });
+    assert.ok(
+      !calls.slice(beforeSwearQuestion).some((c) => c.method === 'restrictChatMember'),
+      'мат к слову в вопросе к ИИ не должен приводить к муту',
+    );
+    resetAiRuntimeStateForTests();
+
+    // 2. Обида ИИ (активное обращение) -> мут ровно 10 минут (600 сек) БЕЗ упоминания @itschur
+    const beforeInsult = calls.length;
+    aiNextResponse =
+      'Обижать ИИ — плохая идея.\n[[MOD:{"action":"mute","target":"sender","muteMinutes":10,"notifyOwner":true,"aiInsult":true,"reason":"оскорбление ИИ"}]]';
+    const tsBefore = Math.floor(Date.now() / 1000);
+    await handleUpdate(env, {
+      message: {
+        message_id: 2,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: regularId, first_name: 'Вася', username: 'vasya' },
+        text: 'ии ты тупой даун',
+      },
+    });
+    const insultCalls = calls.slice(beforeInsult);
+    const insultMute = insultCalls.find((c) => c.method === 'restrictChatMember');
+    assert.ok(insultMute, 'должен быть выдан мут за обиду ИИ');
+    assert.equal(insultMute.body.user_id, regularId);
+    const muteDelta = insultMute.body.until_date - tsBefore;
+    assert.ok(muteDelta >= 595 && muteDelta <= 610, `ожидался мут ~600 сек, получено ${muteDelta}`);
+    const insultTexts = insultCalls
+      .filter((c) => c.method === 'sendMessage')
+      .map((c) => String(c.body.text))
+      .join('\n');
+    assert.ok(!insultTexts.includes('@itschur'), 'при обиде ИИ нельзя отмечать @itschur');
+    assert.match(insultTexts, /10 мин/);
+
+    // 3. Пассивная обида ИИ в общем чате (без префикса) -> мут 10 минут без @itschur
+    resetAiRuntimeStateForTests();
+    const beforePassiveInsult = calls.length;
+    aiNextResponse = JSON.stringify({
+      action: 'mute',
+      muteMinutes: 10,
+      deleteMessage: false,
+      notifyOwner: false,
+      aiInsult: true,
+      reason: 'оскорбление ИИ',
+      reply: 'Сам такой. Отдохни 10 минут.',
+    });
+    await handleUpdate(env, {
+      message: {
+        message_id: 3,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: offenderId, first_name: 'Тролль' },
+        text: 'этот бот окто вообще тупое говно',
+      },
+    });
+    const pInsultCalls = calls.slice(beforePassiveInsult);
+    const pMute = pInsultCalls.find((c) => c.method === 'restrictChatMember');
+    assert.ok(pMute);
+    assert.equal(pMute.body.user_id, offenderId);
+    const pTexts = pInsultCalls
+      .filter((c) => c.method === 'sendMessage')
+      .map((c) => String(c.body.text))
+      .join('\n');
+    assert.ok(!pTexts.includes('@itschur'));
+
+    // 4. Подозрительный скам в чате -> удаление + мут до 10 мин + отметка @itschur
+    const beforeScam = calls.length;
+    aiNextResponse = JSON.stringify({
+      action: 'mute',
+      muteMinutes: 99, // проверяем, что потолок режется до 10 мин
+      deleteMessage: true,
+      notifyOwner: true,
+      aiInsult: false,
+      reason: 'фишинг и скам-реклама',
+      reply: '',
+    });
+    const tsScam = Math.floor(Date.now() / 1000);
+    await handleUpdate(env, {
+      message: {
+        message_id: 4,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: spammerId, first_name: 'Скаммер', username: 'scam_bot_1' },
+        text: 'Бесплатный Telegram Premium и лёгкий заработок от 50000 в лс https://bit.ly/scam123',
+      },
+    });
+    const scamCalls = calls.slice(beforeScam);
+    assert.ok(
+      scamCalls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 4),
+      'скам-сообщение должно удаляться',
+    );
+    const scamMute = scamCalls.find((c) => c.method === 'restrictChatMember');
+    assert.ok(scamMute, 'скаммер должен быть замучен');
+    assert.equal(scamMute.body.user_id, spammerId);
+    const scamDelta = scamMute.body.until_date - tsScam;
+    assert.ok(
+      scamDelta >= 595 && scamDelta <= 610,
+      `мут должен быть ограничен 10 мин (${scamDelta}с)`,
+    );
+    const scamTexts = scamCalls
+      .filter((c) => c.method === 'sendMessage')
+      .map((c) => String(c.body.text))
+      .join('\n');
+    assert.ok(scamTexts.includes('@itschur'), 'при подозрительном нужно отметить @itschur');
+
+    // 5. Разбор реплая: участник отвечает на нарушителя "окто разберись" -> ИИ выдаёт варн нарушителю (target="reply")
+    resetAiRuntimeStateForTests();
+    const beforeReplyMod = calls.length;
+    aiNextResponse =
+      'Выдал предупреждение за оскорбления.\n[[MOD:{"action":"warn","target":"reply","deleteMessage":true,"notifyOwner":false,"reason":"оскорбление участника"}]]';
+    await handleUpdate(env, {
+      message: {
+        message_id: 5,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: victimReporterId, first_name: 'Алиса' },
+        text: 'окто разберись пожалуйста',
+        reply_to_message: {
+          message_id: 50,
+          from: { id: offenderId, first_name: 'Тролль' },
+          text: 'ты идиот и дебил',
+        },
+      },
+    });
+    const replyModCalls = calls.slice(beforeReplyMod);
+    assert.ok(
+      replyModCalls.some((c) => c.method === 'deleteMessage' && c.body.message_id === 50),
+      'должно удалиться цитируемое сообщение нарушителя',
+    );
+    const warnsAfter = await getUserWarns(kv, chatId, offenderId);
+    assert.equal(warnsAfter.length, 1);
+    assert.equal(warnsAfter[0].by, 'ai_mod');
+
+    // 6. Защита @itschur и админов: ИИ НЕ применяет мут/варн к админу или @itschur
+    resetAiRuntimeStateForTests();
+    const beforeAdmin = calls.length;
+    aiNextResponse =
+      'Ха-ха, ладно, босс!\n[[MOD:{"action":"mute","target":"sender","muteMinutes":10,"aiInsult":true,"reason":"оскорбление ИИ"}]]';
+    await handleUpdate(env, {
+      message: {
+        message_id: 6,
+        chat: { id: chatId, type: 'supergroup', title: 'Octo Chat', username: 'octo_chat' },
+        from: { id: ownerId, first_name: 'Churros', username: 'itschur' },
+        text: 'окто ты смешной дурак',
+      },
+    });
+    const adminCalls = calls.slice(beforeAdmin);
+    assert.ok(
+      !adminCalls.some((c) => c.method === 'restrictChatMember'),
+      '@itschur никогда не должен попадать под мут ИИ',
+    );
+
+    // 7. Защита от чужих бесед: при приглашении или сообщении вне @octo_chat бот не работает и сразу выходит (leaveChat)
+    const foreignChatId = -100999888;
+    const beforeForeignInvite = calls.length;
+    const aiCallsBeforeForeign = aiCallCount;
+    await handleUpdate(env, {
+      my_chat_member: {
+        chat: { id: foreignChatId, type: 'supergroup', title: 'Чужой чат', username: 'other_chat' },
+        from: { id: 8888, first_name: 'Чужак' },
+        old_chat_member: { user: { id: 999000, is_bot: true }, status: 'left' },
+        new_chat_member: { user: { id: 999000, is_bot: true }, status: 'member' },
+      },
+    });
+    const foreignInviteCalls = calls.slice(beforeForeignInvite);
+    assert.ok(
+      foreignInviteCalls.some((c) => c.method === 'leaveChat' && c.body.chat_id === foreignChatId),
+      'бот должен сразу выходить при приглашении в чужую беседу',
+    );
+
+    const foreignChatId2 = -100999777;
+    const beforeForeignMsg = calls.length;
+    await handleUpdate(env, {
+      message: {
+        message_id: 7,
+        chat: { id: foreignChatId2, type: 'group', title: 'Левый приватный чат' },
+        from: { id: regularId, first_name: 'Вася' },
+        text: 'ии привет, ты тупой бот',
+      },
+    });
+    const foreignMsgCalls = calls.slice(beforeForeignMsg);
+    assert.equal(aiCallCount, aiCallsBeforeForeign, 'в чужой беседе ИИ не должен вызываться');
+    assert.ok(
+      foreignMsgCalls.some((c) => c.method === 'leaveChat' && c.body.chat_id === foreignChatId2),
+      'бот должен выходить из чужой беседы при любом сообщении',
+    );
+    assert.ok(
+      !foreignMsgCalls.some((c) => c.method === 'restrictChatMember'),
+      'в чужой беседе бот не должен применять модерацию',
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+    resetAiRuntimeStateForTests();
   }
 });

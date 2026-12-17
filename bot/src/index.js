@@ -7,6 +7,17 @@ import {
 } from './community.js';
 import { tgEmoji } from './emojis.js';
 import { getReleaseSnapshot, uploadBadgeImageToGitHub } from './github.js';
+import { handleGroupFunCallback } from './group-fun.js';
+import {
+  GROUP_ADMIN_COMMANDS,
+  GROUP_USER_COMMANDS,
+  ensureAllowedGroupOrLeave,
+  handleGroupChatMemberUpdate,
+  handleGroupEditedMessage,
+  handleGroupMessage,
+  handleGroupModCallback,
+  handleMyChatMemberUpdate,
+} from './group-mod.js';
 import {
   deleteMacro,
   listMacros,
@@ -97,14 +108,17 @@ import {
 } from './support.js';
 import {
   answerCallbackQuery,
+  deleteMyCommands,
   downloadTelegramFile,
   editRichMessage,
+  getWebhookInfo,
   sendDocument,
   sendDocumentById,
   sendMessage,
   sendPhoto,
   sendRichMessage,
   setMyCommands,
+  setWebhook,
 } from './telegram.js';
 import {
   fetchClientBadges,
@@ -167,6 +181,48 @@ import {
 } from './wardrobe.js';
 
 const NOTIFY_STATE_KEY = 'state:last_notified_release';
+const WEBHOOK_UPDATES_STATE_KEY = 'state:webhook_allowed_updates_v1';
+const REQUIRED_WEBHOOK_UPDATES = [
+  'message',
+  'edited_message',
+  'callback_query',
+  'pre_checkout_query',
+  'chat_member',
+  'my_chat_member',
+];
+
+const webhookUpdatesEnsuredTokens = new Set();
+
+export async function ensureWebhookAllowedUpdates(env, force = false) {
+  if (!env?.BOT_TOKEN) return false;
+  if (!force && webhookUpdatesEnsuredTokens.has(env.BOT_TOKEN)) return false;
+
+  if (!force && env.BOT_KV) {
+    const done = await env.BOT_KV.get(WEBHOOK_UPDATES_STATE_KEY);
+    if (done === '1') {
+      webhookUpdatesEnsuredTokens.add(env.BOT_TOKEN);
+      return false;
+    }
+  }
+
+  const info = await getWebhookInfo(env.BOT_TOKEN).catch(() => null);
+  if (!info?.url) return false;
+
+  const current = Array.isArray(info.allowed_updates) ? info.allowed_updates : [];
+  const hasAll = REQUIRED_WEBHOOK_UPDATES.every((u) => current.includes(u));
+  if (!hasAll) {
+    await setWebhook(env.BOT_TOKEN, info.url, {
+      allowed_updates: REQUIRED_WEBHOOK_UPDATES,
+      ...(env.WEBHOOK_SECRET ? { secret_token: env.WEBHOOK_SECRET } : {}),
+    }).catch(() => {});
+  }
+
+  webhookUpdatesEnsuredTokens.add(env.BOT_TOKEN);
+  if (env.BOT_KV) {
+    await env.BOT_KV.put(WEBHOOK_UPDATES_STATE_KEY, '1');
+  }
+  return !hasAll;
+}
 
 const BASE_USER_COMMANDS = [
   { command: 'start', description: 'Главное меню TikTok Octo' },
@@ -185,7 +241,17 @@ const BASE_USER_COMMANDS = [
 ];
 
 export async function syncBotCommands(env) {
-  await setMyCommands(env.BOT_TOKEN, BASE_USER_COMMANDS, { type: 'default' }).catch(() => {});
+  await ensureWebhookAllowedUpdates(env, true).catch(() => {});
+  await deleteMyCommands(env.BOT_TOKEN, { type: 'default' }).catch(() => {});
+  await setMyCommands(env.BOT_TOKEN, BASE_USER_COMMANDS, {
+    type: 'all_private_chats',
+  }).catch(() => {});
+  await setMyCommands(env.BOT_TOKEN, GROUP_USER_COMMANDS, {
+    type: 'all_group_chats',
+  }).catch(() => {});
+  await setMyCommands(env.BOT_TOKEN, GROUP_ADMIN_COMMANDS, {
+    type: 'all_chat_administrators',
+  }).catch(() => {});
   const members = await listStaff(env.BOT_KV, env);
   for (const m of members) {
     const staffCmds = [
@@ -221,7 +287,10 @@ export async function syncBotCommands(env) {
 
 async function checkAndNotifyReleases(env, forceRefresh = false) {
   const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
-  const snapshot = await getReleaseSnapshot(repo, env.BOT_KV, forceRefresh);
+  const snapshot = await getReleaseSnapshot(repo, env.BOT_KV, {
+    forceRefresh,
+    token: env.GITHUB_TOKEN,
+  });
   if (snapshot.fallback) {
     return '⚠️ Не удалось получить релизы с GitHub.';
   }
@@ -297,7 +366,7 @@ async function resolveUserBadgeMeta(repo, kv, user) {
 async function sendHomeView(env, user, chatId, msgId = null) {
   const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
   const [snapshot, resolvedBadge, staffMember] = await Promise.all([
-    getReleaseSnapshot(repo, env.BOT_KV),
+    getReleaseSnapshot(repo, env.BOT_KV, { token: env.GITHUB_TOKEN }),
     resolveUserBadgeMeta(repo, env.BOT_KV, user),
     resolveStaff(env.BOT_KV, user.id, env),
   ]);
@@ -771,6 +840,23 @@ async function handleCallbackQuery(env, query) {
     return;
   }
 
+  if (data.startsWith('gmod:')) {
+    await handleGroupModCallback(env, query);
+    return;
+  }
+
+  if (data.startsWith('gfun:')) {
+    if (
+      (msg.chat?.type === 'group' || msg.chat?.type === 'supergroup') &&
+      !(await ensureAllowedGroupOrLeave(env, msg.chat))
+    ) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id).catch(() => {});
+      return;
+    }
+    await handleGroupFunCallback(env, query);
+    return;
+  }
+
   const user = await getUser(kv, from.id, from);
   const staff = await resolveStaff(kv, from.id, env);
   const chatId = msg.chat.id;
@@ -798,7 +884,7 @@ async function handleCallbackQuery(env, query) {
   }
 
   if (data === 'menu:download') {
-    const snapshot = await getReleaseSnapshot(repo, kv);
+    const snapshot = await getReleaseSnapshot(repo, kv, { token: env.GITHUB_TOKEN });
     const view = renderDownload(user, snapshot);
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id);
@@ -808,7 +894,7 @@ async function handleCallbackQuery(env, query) {
   if (data.startsWith('notify:toggle:')) {
     const os = data.slice('notify:toggle:'.length);
     const updatedUser = await toggleNotifyOs(kv, user, os);
-    const snapshot = await getReleaseSnapshot(repo, kv);
+    const snapshot = await getReleaseSnapshot(repo, kv, { token: env.GITHUB_TOKEN });
     const view = renderDownload(updatedUser, snapshot);
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     const enabled = updatedUser.notifyOs.includes(os);
@@ -819,7 +905,7 @@ async function handleCallbackQuery(env, query) {
   }
 
   if (data === 'menu:prereleases') {
-    const snapshot = await getReleaseSnapshot(repo, kv);
+    const snapshot = await getReleaseSnapshot(repo, kv, { token: env.GITHUB_TOKEN });
     const view = renderPreReleases(snapshot);
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id);
@@ -1284,16 +1370,35 @@ async function handleCallbackQuery(env, query) {
       }
       user.state = null;
       await saveUser(kv, user);
+
+      const autoIssued =
+        order.kind === 'standard' &&
+        (await approveOrder(env, order.id, null, { auto: true, skipBuyerMessage: true })).ok;
+
       await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
         blocks: [
-          richTitle('check', '✅', `Промокод применён — заказ #${order.id}`),
+          richTitle(
+            'check',
+            '✅',
+            autoIssued
+              ? `Промокод применён — значок выдан!`
+              : `Промокод применён — заказ #${order.id}`,
+          ),
           {
             type: 'paragraph',
-            text: [
-              'Бесплатный значок для ',
-              { type: 'code', text: `@${order.handle}` },
-              ' отправлен на быструю проверку модератору.',
-            ],
+            text: autoIssued
+              ? [
+                  'Значок «Поддержал проект» для ',
+                  { type: 'code', text: `@${order.handle}` },
+                  ' сразу добавлен в ',
+                  { type: 'code', text: 'badges.json' },
+                  ' и скоро появится у всех пользователей TikTok Octo.',
+                ]
+              : [
+                  'Бесплатный значок для ',
+                  { type: 'code', text: `@${order.handle}` },
+                  ' отправлен на быструю проверку модератору.',
+                ],
           },
           richButtonsRow([
             {
@@ -1312,9 +1417,13 @@ async function handleCallbackQuery(env, query) {
           ]),
         ],
       });
-      await notifyModeratorsAboutOrder(env, order);
+      if (!autoIssued) {
+        await notifyModeratorsAboutOrder(env, order);
+      }
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
-        text: `Заказ #${order.id} отправлен на проверку`,
+        text: autoIssued
+          ? `Значок по заказу #${order.id} выдан`
+          : `Заказ #${order.id} отправлен на проверку`,
       });
       return;
     }
@@ -3053,15 +3162,16 @@ async function handleCallbackQuery(env, query) {
 }
 
 async function handleMessage(env, message) {
-  if (!message || !message.from) return;
+  if (!message) return;
 
   const kv = env.BOT_KV;
   const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
   const text = (message.text || '').trim();
-  const cmdBase = text.split(/[\s@]/)[0];
+  const cmdBase = text.split(/[\s@]/)[0].toLowerCase();
 
   if (message.chat?.type === 'group' || message.chat?.type === 'supergroup') {
     if (cmdBase === '/bind_staff_chat' || cmdBase === '/unbind_staff_chat') {
+      if (!message.from) return;
       const staff = await resolveStaff(kv, message.from.id, env);
       if (!hasPermission(staff, 'manage_staff')) {
         await sendMessage(
@@ -3086,9 +3196,13 @@ async function handleMessage(env, message) {
           `${tgEmoji('lock', '🔒')} Рабочий чат модерации отвязан.`,
         );
       }
+      return;
     }
+    await handleGroupMessage(env, message);
     return;
   }
+
+  if (!message.from) return;
 
   if (message.chat?.type !== 'private') {
     return;
@@ -3613,7 +3727,7 @@ async function handleMessage(env, message) {
   if (text === '/download') {
     user.state = null;
     await saveUser(kv, user);
-    const snapshot = await getReleaseSnapshot(repo, kv);
+    const snapshot = await getReleaseSnapshot(repo, kv, { token: env.GITHUB_TOKEN });
     const view = renderDownload(user, snapshot);
     await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
     return;
@@ -4069,6 +4183,7 @@ async function handleMessage(env, message) {
 }
 
 export async function handleUpdate(env, update) {
+  await ensureWebhookAllowedUpdates(env, false).catch(() => {});
   if (update.pre_checkout_query) {
     await handlePreCheckoutQuery(env, update.pre_checkout_query);
     return;
@@ -4079,6 +4194,17 @@ export async function handleUpdate(env, update) {
   }
   if (update.message) {
     await handleMessage(env, update.message);
+    return;
+  }
+  if (update.edited_message) {
+    await handleGroupEditedMessage(env, update.edited_message);
+    return;
+  }
+  if (update.chat_member) {
+    await handleGroupChatMemberUpdate(env, update.chat_member);
+  }
+  if (update.my_chat_member) {
+    await handleMyChatMemberUpdate(env, update.my_chat_member);
   }
 }
 

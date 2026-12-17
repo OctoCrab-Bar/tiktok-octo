@@ -17,17 +17,14 @@ const {
   streamTurn,
   fetchModels,
 } = require('./ai-providers');
-const {
-  TOOL_DEFINITIONS,
-  executeTool,
-  executeConfirmation,
-  verifyInstalledPluginRuntime,
-  captureCurrentFrame,
-  isToolParallelSafe,
-  sanitizeToolResultForLlm,
-} = require('./ai-tools');
 const { defaultStore: aiStore } = require('./ai-store');
 const logger = require('./logger');
+
+let aiToolsModule = null;
+function getAiTools() {
+  if (!aiToolsModule) aiToolsModule = require('./ai-tools');
+  return aiToolsModule;
+}
 
 /**
  * ИИ-агент «Окти» в TikTok Octo (версия 2.0).
@@ -740,10 +737,11 @@ async function runAgentLoop({ thread, assistantMsg, cfg, apiKey }) {
     for (let step = 0; step < MAX_TOOL_STEPS; step += 1) {
       if (controller.signal.aborted) throw new Error('Остановлено пользователем');
       const sysPrompt = buildSystemPrompt(cfg);
+      const aiTools = getAiTools();
       const pluginTools = require('./plugins').getAiTools?.() || [];
       const turnTools = pluginTools.length
-        ? [...TOOL_DEFINITIONS, ...pluginTools]
-        : TOOL_DEFINITIONS;
+        ? [...aiTools.TOOL_DEFINITIONS, ...pluginTools]
+        : aiTools.TOOL_DEFINITIONS;
       const safeMessages = trimConversation(thread.llmConversation, {
         maxMessages: MAX_CHAT_HISTORY * 2,
         keepImagesLastTurns: 2,
@@ -781,7 +779,7 @@ async function runAgentLoop({ thread, assistantMsg, cfg, apiKey }) {
         turn.toolCalls.every(
           (tc) =>
             !(typeof tc.name === 'string' && tc.name.startsWith('plugin__')) &&
-            isToolParallelSafe(tc.name, tc.args),
+            aiTools.isToolParallelSafe(tc.name, tc.args),
         );
 
       const stepEntries = turn.toolCalls.map((tc) => {
@@ -804,7 +802,7 @@ async function runAgentLoop({ thread, assistantMsg, cfg, apiKey }) {
           if (typeof tc.name === 'string' && tc.name.startsWith('plugin__')) {
             result = await require('./plugins').invokeAiTool(tc.name, tc.args);
           } else {
-            result = await executeTool(tc.name, tc.args, {
+            result = await aiTools.executeTool(tc.name, tc.args, {
               confirmActions: cfg.confirmActions,
             });
           }
@@ -881,7 +879,7 @@ async function runAgentLoop({ thread, assistantMsg, cfg, apiKey }) {
             role: 'tool',
             toolCallId: tc.id,
             name: tc.name,
-            content: sanitizeToolResultForLlm(result),
+            content: aiTools.sanitizeToolResultForLlm(result),
           });
         }
       }
@@ -1211,7 +1209,7 @@ function renameThread(id, title) {
 }
 
 async function captureFrameForComposer(mode = 'viewport') {
-  const shot = await captureCurrentFrame({ mode, maxWidth: 1200, quality: 80 });
+  const shot = await getAiTools().captureCurrentFrame({ mode, maxWidth: 1200, quality: 80 });
   if (!shot.ok) return shot;
   logger.info('ai-agent', 'composer frame captured', {
     mode: shot.mode,
@@ -1252,7 +1250,8 @@ async function confirmAction(confirmId) {
 
   try {
     const startedAt = Date.now();
-    const res = await executeConfirmation(pending);
+    const aiTools = getAiTools();
+    const res = await aiTools.executeConfirmation(pending);
     pendingConfirmations.delete(confirmId);
     if (!res?.ok) {
       msg.confirmation.status = 'error';
@@ -1271,7 +1270,7 @@ async function confirmAction(confirmId) {
 
     if (pending.kind === 'plugin_install' && res.record) {
       if (res.record.enabled) {
-        const runtime = await verifyInstalledPluginRuntime(res.record.id, { startedAt });
+        const runtime = await aiTools.verifyInstalledPluginRuntime(res.record.id, { startedAt });
         if (runtime.lastError || !runtime.active) {
           const reason = runtime.lastError || 'не удалось активировать плагин';
           msg.confirmation.status = 'error';

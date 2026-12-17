@@ -19,6 +19,9 @@ const logger = require('./logger');
 
 const oauthPopups = new WeakSet();
 const documentPipContents = new WeakSet();
+const pluginHostContents = new WeakSet();
+const PLUGIN_IFRAME_URL_RE =
+  /^octo-plugin:\/\/octo--host\/__plugin\/[a-zA-Z0-9._-]+\/__octo_host\.html$/;
 
 function registerOAuthPopup(wc) {
   if (wc && !wc.isDestroyed()) oauthPopups.add(wc);
@@ -26,6 +29,10 @@ function registerOAuthPopup(wc) {
 
 function registerDocumentPip(wc) {
   if (wc && !wc.isDestroyed()) documentPipContents.add(wc);
+}
+
+function registerPluginHost(wc) {
+  if (wc && !wc.isDestroyed()) pluginHostContents.add(wc);
 }
 
 function forwardToMainView(url) {
@@ -146,6 +153,11 @@ function installWebContentsGuards() {
         openExternal(url);
         return;
       }
+      if (pluginHostContents.has(wc)) {
+        if (!isMainFrameNav(wc, event, isMainFrame) && PLUGIN_IFRAME_URL_RE.test(url || '')) {
+          return;
+        }
+      }
       logger.warn('hardening', 'will-navigate blocked on shell/aux/plugin', {
         url: logger.sanitizeUrl(url),
       });
@@ -185,4 +197,9 @@ function installWebContentsGuards() {
   });
 }
 
-module.exports = { installWebContentsGuards, registerOAuthPopup, registerDocumentPip };
+module.exports = {
+  installWebContentsGuards,
+  registerOAuthPopup,
+  registerDocumentPip,
+  registerPluginHost,
+};

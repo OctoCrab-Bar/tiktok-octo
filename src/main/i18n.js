@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { BrowserWindow } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
-const { readState, writeState } = require('./store');
+const { readStateField, writeState } = require('./store');
 const { APP_LANGUAGES, findAppLanguage } = require('./language-catalog');
 
 /**
@@ -22,12 +22,16 @@ const { APP_LANGUAGES, findAppLanguage } = require('./language-catalog');
 
 const LOCALES_DIR = path.join(__dirname, 'locales');
 
+const RESULT_CACHE_LIMIT = 2048;
+const CACHE_MAX_KEY_LEN = 512;
+
 let current = 'ru';
 let dictionary = null;
 let compiled = null;
 let fallbackCompiled = null;
 let onChange = null;
 const cache = new Map();
+const resultCache = new Map();
 
 function loadDictionary(code) {
   if (code === 'ru') return {};
@@ -53,14 +57,23 @@ function compile(dict) {
   for (const [source, value] of Object.entries(dict)) {
     if (typeof value !== 'string') continue;
     if (/\{\d+\}/.test(source)) {
-      const literal = source.replace(/\{\d+\}/g, '');
+      const parts = source.split(/\{\d+\}/);
+      const lead = parts[0];
+      const trail = parts[parts.length - 1];
+      const anchors = parts.filter((part) => part.length >= 2);
+      const literalLen = parts.reduce((sum, part) => sum + part.length, 0);
       patterns.push({
         regex: new RegExp(
           `^${escapeRegExp(source).replace(/\\\{(\d+)\\\}/g, '([\\s\\S]+?)')}$`,
           's',
         ),
         value,
-        weight: literal.length,
+        weight: literalLen,
+        lead,
+        trail,
+        anchors,
+        minLen: literalLen + (parts.length - 1),
+        order: 0,
       });
     } else {
       exact.set(source, value);
@@ -68,7 +81,36 @@ function compile(dict) {
   }
 
   patterns.sort((left, right) => right.weight - left.weight);
-  return { exact, patterns };
+  const byPrefix2 = new Map();
+  const unindexed = [];
+  for (let i = 0; i < patterns.length; i += 1) {
+    const pattern = patterns[i];
+    pattern.order = i;
+    if (pattern.lead.length >= 2) {
+      const key = pattern.lead.slice(0, 2);
+      let bucket = byPrefix2.get(key);
+      if (!bucket) {
+        bucket = [];
+        byPrefix2.set(key, bucket);
+      }
+      bucket.push(pattern);
+    } else {
+      unindexed.push(pattern);
+    }
+  }
+  return { exact, patterns, byPrefix2, unindexed };
+}
+
+function matchPattern(pattern, source) {
+  if (source.length < pattern.minLen) return null;
+  if (pattern.lead && !source.startsWith(pattern.lead)) return null;
+  if (pattern.trail && !source.endsWith(pattern.trail)) return null;
+  for (let i = 0; i < pattern.anchors.length; i += 1) {
+    if (!source.includes(pattern.anchors[i])) return null;
+  }
+  const match = source.match(pattern.regex);
+  if (!match) return null;
+  return pattern.value.replace(/\{(\d+)\}/g, (_all, index) => match[Number(index) + 1] ?? '');
 }
 
 function translateWith(source, compiledDict) {
@@ -76,10 +118,19 @@ function translateWith(source, compiledDict) {
   const exact = compiledDict.exact.get(source);
   if (exact !== undefined) return exact;
 
-  for (const pattern of compiledDict.patterns) {
-    const match = source.match(pattern.regex);
-    if (!match) continue;
-    return pattern.value.replace(/\{(\d+)\}/g, (_all, index) => match[Number(index) + 1] ?? '');
+  const prefixed = source.length >= 2 ? compiledDict.byPrefix2.get(source.slice(0, 2)) : null;
+  const unindexed = compiledDict.unindexed;
+  let i = 0;
+  let j = 0;
+  const pLen = prefixed ? prefixed.length : 0;
+  const uLen = unindexed.length;
+  while (i < pLen || j < uLen) {
+    const pattern =
+      i < pLen && (j >= uLen || prefixed[i].order < unindexed[j].order)
+        ? prefixed[i++]
+        : unindexed[j++];
+    const hit = matchPattern(pattern, source);
+    if (hit !== null) return hit;
   }
   return null;
 }
@@ -98,6 +149,9 @@ function protectBrand(source, value) {
 /** Перевести строку интерфейса. Для русского возвращает исходник. */
 function t(source) {
   if (typeof source !== 'string' || !source || current === 'ru') return source;
+  if (source.length <= CACHE_MAX_KEY_LEN && resultCache.has(source)) {
+    return resultCache.get(source);
+  }
   if (!compiled) compiled = compile(dictionary || {});
 
   const lookup = (text) => {
@@ -115,8 +169,14 @@ function t(source) {
       value = lines.join('\n');
     }
   }
-  if (value === null) return source;
-  return protectBrand(source, value);
+  const resolved = value === null ? source : protectBrand(source, value);
+  if (source.length <= CACHE_MAX_KEY_LEN) {
+    if (resultCache.size >= RESULT_CACHE_LIMIT) {
+      resultCache.delete(resultCache.keys().next().value);
+    }
+    resultCache.set(source, resolved);
+  }
+  return resolved;
 }
 
 /** Перевести подпись меню и подобные короткие строки без порчи данных. */
@@ -171,6 +231,7 @@ function setLanguage(id) {
   dictionary = loadDictionary(current);
   compiled = compile(dictionary);
   fallbackCompiled = current === 'en' || current === 'ru' ? null : compile(loadDictionary('en'));
+  resultCache.clear();
   writeState({ language: current });
   ctx.language = current;
 
@@ -183,10 +244,11 @@ function setLanguage(id) {
 
 /** Прочитать сохранённый язык до создания окон и меню. */
 function sync() {
-  current = findAppLanguage(readState().language).id;
+  current = findAppLanguage(readStateField('language')).id;
   dictionary = loadDictionary(current);
   compiled = compile(dictionary);
   fallbackCompiled = current === 'en' || current === 'ru' ? null : compile(loadDictionary('en'));
+  resultCache.clear();
   ctx.language = current;
 }
 

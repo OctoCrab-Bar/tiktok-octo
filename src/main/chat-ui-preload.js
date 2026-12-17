@@ -76,11 +76,37 @@ contextBridge.exposeInMainWorld('octoChat', {
   saveStickerUrl(url) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'saveStickerUrl', { url });
   },
+  searchStickers(query) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'searchStickers', { query });
+  },
+  sendOfficialSticker(sticker) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'sendOfficialSticker', { sticker });
+  },
   loadOlder() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'loadOlder');
   },
   refresh() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'refresh');
+  },
+
+  renamePet(conversationId, name) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'renamePet', { conversationId, name });
+  },
+  getPetWardrobe(conversationId) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'getPetWardrobe', { conversationId });
+  },
+  setPetOutfit(conversationId, equipped, appearanceLevel) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'setPetOutfit', {
+      conversationId,
+      equipped,
+      appearanceLevel,
+    });
+  },
+  getPetSpineAssets(level) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'getPetSpineAssets', { level: level || 1 });
+  },
+  refreshPetInfo(conversationId) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'refreshPetInfo', { conversationId });
   },
   openUrl(url) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'openUrl', { url });
@@ -90,6 +116,15 @@ contextBridge.exposeInMainWorld('octoChat', {
   },
   toggleDock() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'toggleDock');
+  },
+  resizeStart(p) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'resizeStart', p);
+  },
+  resizeTo(p) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'resizeTo', p);
+  },
+  resizeEnd(p) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'resizeEnd', p);
   },
   close() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'close');

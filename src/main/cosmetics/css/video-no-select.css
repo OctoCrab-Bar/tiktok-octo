@@ -1,0 +1,82 @@
+video,
+xg-video-container,
+[class*='DivBasicPlayerWrapper'],
+[class*='DivVideoWrapper'],
+[class*='DivPlayerContainer'],
+[class*='DivVideoPlayer'],
+[class*='PlayerWrapper'],
+[class*='xgplayer'],
+[class*='PlayOverlay'],
+[class*='VideoMask'],
+[class*='ClickArea'],
+[class*='DivLivePlayer'],
+[class*='LivePlayer'],
+[data-octo-md3-surface='video-stage'],
+[data-octo-md3-surface='player-controls'],
+[data-octo-md3-surface='player-controls-wrap'],
+[data-octo-md3-surface='player-seekbar'],
+[class*='DivVideoControlBottom'],
+[class*='DivPlayerControls'],
+[class*='DivBottomControls'],
+[class*='DivMediaControl'],
+[class*='DivControlBottom'],
+:where(div:not([id='app']):not([id='root']):has(> video)) {
+  user-select: none !important;
+  -webkit-user-select: none !important;
+}
+
+video,
+[class*='DivBasicPlayerWrapper'] img,
+[class*='DivVideoWrapper'] img,
+[data-octo-md3-surface='video-stage'] img,
+:where(div:not([id='app']):not([id='root']):has(> video)) > img {
+  -webkit-user-drag: none !important;
+}
+
+video::selection,
+[class*='DivBasicPlayerWrapper']::selection,
+[class*='DivVideoWrapper']::selection,
+[class*='xgplayer']::selection,
+[class*='PlayOverlay']::selection,
+[class*='VideoMask']::selection,
+[class*='ClickArea']::selection,
+[data-octo-md3-surface='video-stage']::selection {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+
+:is(
+    input,
+    textarea,
+    [contenteditable=''],
+    [contenteditable='true'],
+    [contenteditable='plaintext-only'],
+    [data-e2e='video-desc'],
+    [data-e2e='browse-video-desc'],
+    [data-e2e='video-author-uniqueid'],
+    [data-e2e='browse-username'],
+    [data-e2e='browse-music'],
+    [data-e2e*='comment-level'],
+    [class*='DivVideoInfo'],
+    [class*='DivDescription'],
+    [class*='DivCommentList'],
+    [class*='DivCommentItem']
+  ):not(button):not([role='button']),
+:is(
+    [data-e2e='video-desc'],
+    [data-e2e='browse-video-desc'],
+    [data-e2e='video-author-uniqueid'],
+    [data-e2e='browse-username'],
+    [data-e2e='browse-music'],
+    [data-e2e*='comment-level'],
+    [class*='DivVideoInfo'],
+    [class*='DivDescription'],
+    [class*='DivCommentList'],
+    [class*='DivCommentItem']
+  )
+  :where(span, p, a, strong, div, h1, h2, h3, h4):not(button):not([role='button']):not(
+    [class*='Button' i]
+  ) {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+}

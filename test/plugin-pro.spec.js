@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Глобальные возможности плагинов (v2):
@@ -439,11 +440,7 @@ test('прокачанные API плагинов: загрузки, page:networ
       'полоса заголовка',
     );
     const siteWin = await waitForWindow(app, (w) => w.url() === pageUrl, 'сайт');
-    const hostWin = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.pro/'),
-      'хост плагина',
-    );
+    const hostWin = await waitForPluginHost(app, 'app.octo.pro', { label: 'хост плагина' });
     await expect.poll(() => siteWin.evaluate(() => document.readyState === 'complete')).toBe(true);
 
     let seq = 0;

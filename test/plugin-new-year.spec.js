@@ -8,6 +8,7 @@ const { test, expect, _electron: electron } = require('@playwright/test');
 const { createOctoMock } = require('../plugins/sdk/octo-mock.js');
 const { validateManifest } = require('../src/main/plugins/manifest');
 const { sanitizeSpec } = require('../src/main/plugins/atmosphere');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Плагин «Новогодний интерфейс» и расширение API `ui:atmosphere` + `page:css` targets:
@@ -267,11 +268,7 @@ test('плагин «Новогодний интерфейс»: снег и те
       'страница сайта',
     );
     await expect.poll(() => site.evaluate(() => document.readyState === 'complete')).toBe(true);
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.new-year/'),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.new-year', { label: 'хост плагина' });
 
     // 1. Canvas и гирлянда работают одновременно и на сайте, и в оболочке (верхняя полоса/панели).
     await expect

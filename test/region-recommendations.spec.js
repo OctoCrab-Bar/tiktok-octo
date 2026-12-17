@@ -147,7 +147,13 @@ test('поиск в списке стран, заголовки/cookies и ад�
     });
 
     await expect
-      .poll(async () => site.evaluate(() => window.__octoObserved || null))
+      .poll(async () => {
+        try {
+          return await site.evaluate(() => window.__octoObserved || null);
+        } catch {
+          return null;
+        }
+      })
       .toMatchObject({
         parsedRegion: 'JP',
         parsedPriority: 'JP',

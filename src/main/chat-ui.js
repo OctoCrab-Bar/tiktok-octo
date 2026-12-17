@@ -9,6 +9,7 @@
  * скрытого `ctx.chatView`.
  */
 
+const fs = require('node:fs');
 const path = require('node:path');
 const { ipcMain, WebContentsView } = require('electron');
 const { ctx } = require('./app-context');
@@ -21,6 +22,35 @@ const logger = require('./logger');
 let ipcInstalled = false;
 let viewReady = false;
 let pendingSnapshot = null;
+
+const petSpineAssetsCache = new Map();
+
+function readPetSpineAssets(level) {
+  const numeric = Number(level);
+  const lv = Number.isInteger(numeric) && numeric >= 1 && numeric <= 9 ? numeric : 1;
+  if (petSpineAssetsCache.has(lv)) return petSpineAssetsCache.get(lv);
+  let result = null;
+  try {
+    const dir = path.join(__dirname, '..', 'renderer', 'pet-assets', `lv${lv}`);
+    const json = JSON.parse(fs.readFileSync(path.join(dir, `lv${lv}.json`), 'utf8'));
+    const atlasText = fs.readFileSync(path.join(dir, `lv${lv}.atlas`), 'utf8');
+    const png = fs.readFileSync(path.join(dir, `lv${lv}.png`));
+    result = {
+      json,
+      atlasText,
+      pngDataUrl: `data:image/png;base64,${png.toString('base64')}`,
+    };
+  } catch (err) {
+    logger.warn('chat-ui', 'pet spine assets unavailable', {
+      level: lv,
+      message: String(err?.message || err),
+    });
+    if (lv !== 1) return readPetSpineAssets(1);
+    return null;
+  }
+  petSpineAssetsCache.set(lv, result);
+  return result;
+}
 
 function isCustomChatSender(sender) {
   return Boolean(
@@ -114,6 +144,20 @@ function installIpc() {
     const dialogs = require('./dialogs');
 
     switch (action) {
+      case 'renamePet':
+        return require('./streak-pets').renamePet(payload?.conversationId, payload?.name);
+      case 'getPetWardrobe':
+        return require('./streak-pets').getPetWardrobe(payload?.conversationId);
+      case 'refreshPetInfo':
+        return require('./streak-pets').refreshPetInfo(payload?.conversationId);
+      case 'setPetOutfit':
+        return require('./streak-pets').setPetOutfit(
+          payload?.conversationId,
+          payload?.equipped,
+          payload?.appearanceLevel,
+        );
+      case 'getPetSpineAssets':
+        return readPetSpineAssets(payload?.level);
       case 'select':
         return chatBridge.selectConversation(payload);
       case 'sendText':
@@ -154,6 +198,13 @@ function installIpc() {
         pushSnapshot(chatBridge.getSnapshot());
         return res;
       }
+      case 'searchStickers':
+        return stickers.searchOfficialStickers(String(payload?.query || ''));
+      case 'sendOfficialSticker': {
+        const res = await stickers.sendOfficialSticker(payload?.sticker ?? payload?.url ?? '');
+        chatBridge.refresh().catch(() => {});
+        return res;
+      }
       case 'loadOlder':
         return chatBridge.loadOlder();
       case 'refresh':
@@ -162,6 +213,9 @@ function installIpc() {
         const rawUrl = typeof payload?.url === 'string' ? payload.url.trim() : '';
         if (!rawUrl) return { ok: false };
         if (isTikTokUrl(rawUrl)) {
+          // Из полного Octo-чата ссылка уводит в ленту/вкладку: чат остаётся
+          // открытой мини-панелью сбоку, иначе цель не будет видна.
+          if (ctx.chatFull && typeof chat.setFullMode === 'function') chat.setFullMode(false);
           try {
             const tabs = require('./tabs');
             if (ctx.feedTabs && tabs?.open) {
@@ -190,6 +244,15 @@ function installIpc() {
       case 'toggleDock':
         chat.toggleDock();
         return { ok: true };
+      case 'resizeStart':
+        chat.beginWidthDrag?.(payload);
+        return { ok: true };
+      case 'resizeTo':
+        chat.setWidth(payload?.width);
+        return { ok: true };
+      case 'resizeEnd':
+        chat.endWidthDrag?.(payload);
+        return { ok: true };
       case 'close':
         chat.close();
         return { ok: true };
@@ -211,15 +274,17 @@ function installIpc() {
   });
 }
 
-function ensureView() {
+function ensureView({ hidden = false } = {}) {
   installIpc();
   if (ctx.customChatView && !ctx.customChatView.webContents.isDestroyed()) {
     try {
       if (ctx.win && !ctx.win.isDestroyed()) {
+        if (hidden) ctx.customChatView.setVisible(false);
         const children = ctx.win.contentView.children || [];
         if (!children.includes(ctx.customChatView)) {
           ctx.win.contentView.addChildView(ctx.customChatView);
         }
+        if (hidden) ctx.customChatView.setVisible(false);
       }
     } catch {
       /* окно закрывается */
@@ -232,7 +297,7 @@ function ensureView() {
   }
 
   viewReady = false;
-  logger.info('chat-ui', 'creating custom chat WebContentsView');
+  logger.info('chat-ui', 'creating custom chat WebContentsView', { hidden });
   const view = new WebContentsView({
     webPreferences: {
       preload: path.join(__dirname, 'chat-ui-preload.js'),
@@ -243,8 +308,22 @@ function ensureView() {
     },
   });
 
+  if (hidden) {
+    try {
+      view.setVisible(false);
+    } catch {
+      /* ignore */
+    }
+  }
   ctx.customChatView = view;
   ctx.win.contentView.addChildView(view);
+  if (hidden) {
+    try {
+      view.setVisible(false);
+    } catch {
+      /* ignore */
+    }
+  }
   view.setBackgroundColor(cosmetics.pageBackgroundColor());
 
   const wc = view.webContents;

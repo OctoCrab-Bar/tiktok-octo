@@ -306,6 +306,13 @@ export async function handleSuccessfulPayment(env, user, message) {
   user.state = null;
   await saveUser(env.BOT_KV, user);
 
+  if (order.kind === 'standard') {
+    const autoRes = await approveOrder(env, order.id, null, { auto: true });
+    if (autoRes.ok) {
+      return true;
+    }
+  }
+
   await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
     blocks: [
       richTitle('check', '✅', `Оплата получена — заказ #${order.id}`),
@@ -347,9 +354,12 @@ function actorDisplayName(actor) {
   return `ID ${actor.userId}`;
 }
 
-export async function approveOrder(env, orderId, actor) {
+export async function approveOrder(env, orderId, actor = null, options = {}) {
   const kv = env.BOT_KV;
   const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const isAuto = Boolean(options.auto);
+  const skipBuyerMessage = Boolean(options.skipBuyerMessage);
+  const actorInfo = actor || { userId: 'system', firstName: 'Автовыдача' };
   const order = await getOrder(kv, orderId);
 
   if (!order) {
@@ -430,22 +440,28 @@ export async function approveOrder(env, orderId, actor) {
 
   order.status = 'approved';
   order.approvedAt = Date.now();
-  order.reviewedBy = { userId: String(actor.userId), name: actorDisplayName(actor) };
+  order.reviewedBy = isAuto
+    ? { userId: 'system', name: 'Автовыдача' }
+    : { userId: String(actorInfo.userId), name: actorDisplayName(actorInfo) };
   order.commitUrl = grantRes.commitUrl;
   order.publishedImagePath = uploadedImagePath;
   await saveOrder(kv, order);
-  await incrementStaffKpi(kv, actor.userId, 'ordersReviewed');
+  if (!isAuto && actorInfo.userId) {
+    await incrementStaffKpi(kv, actorInfo.userId, 'ordersReviewed');
+  }
 
   await appendAuditLog(kv, {
-    actorId: actor.userId,
-    actorName: actorDisplayName(actor),
-    action: `Одобрил заказ #${order.id}`,
+    actorId: isAuto ? 'system' : actorInfo.userId,
+    actorName: isAuto ? 'Автовыдача' : actorDisplayName(actorInfo),
+    action: isAuto ? `Автовыдача заказа #${order.id}` : `Одобрил заказ #${order.id}`,
     target: `@${order.handle}`,
     details: order.kind === 'custom' ? order.title : 'Поддержал проект',
   });
 
-  const updatedView = renderModerationOrderCard(order);
-  await updateTrackedStaffCards(env, `order:${order.id}`, updatedView.rich_message);
+  if (!isAuto) {
+    const updatedView = renderModerationOrderCard(order);
+    await updateTrackedStaffCards(env, `order:${order.id}`, updatedView.rich_message);
+  }
 
   if (order.isGift) {
     const recipientId = await findUserIdByTikTokHandle(kv, order.handle);
@@ -485,40 +501,57 @@ export async function approveOrder(env, orderId, actor) {
     }
   }
 
-  await sendRichMessage(env.BOT_TOKEN, order.buyerId, {
-    blocks: [
-      richTitle('check', '✅', `Значок по заказу #${order.id} опубликован!`),
-      {
-        type: 'paragraph',
-        text: [
+  if (!skipBuyerMessage) {
+    const buyerTitle = isAuto
+      ? `Оплата получена — значок выдан!`
+      : `Значок по заказу #${order.id} опубликован!`;
+    const buyerText = isAuto
+      ? [
+          `Спасибо! Оплачено `,
+          { type: 'bold', text: `${order.stars} ⭐` },
+          `. Значок «Поддержал проект» для `,
+          { type: 'code', text: `@${order.handle}` },
+          ` сразу добавлен в `,
+          { type: 'code', text: 'badges.json' },
+          ` и скоро появится у всех пользователей TikTok Octo.`,
+        ]
+      : [
           `Модератор одобрил ваш заказ. Значок для `,
           { type: 'code', text: `@${order.handle}` },
           ` уже добавлен в `,
           { type: 'code', text: 'badges.json' },
           ` и скоро появится у всех пользователей TikTok Octo.`,
-        ],
-      },
-      richButtonsRow([
-        ...(order.commitUrl
-          ? [
-              {
-                text: 'Открыть на GitHub',
-                icon: 'code',
-                fallback: '💻',
-                url: order.commitUrl,
-                style: 'primary',
-              },
-            ]
-          : []),
+        ];
+
+    await sendRichMessage(env.BOT_TOKEN, order.buyerId, {
+      blocks: [
+        richTitle('check', '✅', buyerTitle),
         {
-          text: 'На главную',
-          icon: 'home',
-          fallback: '🏠',
-          callback_data: 'menu:home',
+          type: 'paragraph',
+          text: buyerText,
         },
-      ]),
-    ],
-  }).catch(() => {});
+        richButtonsRow([
+          ...(order.commitUrl
+            ? [
+                {
+                  text: 'Открыть на GitHub',
+                  icon: 'code',
+                  fallback: '💻',
+                  url: order.commitUrl,
+                  style: 'primary',
+                },
+              ]
+            : []),
+          {
+            text: 'На главную',
+            icon: 'home',
+            fallback: '🏠',
+            callback_data: 'menu:home',
+          },
+        ]),
+      ],
+    }).catch(() => {});
+  }
 
   return { ok: true, order };
 }

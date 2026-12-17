@@ -106,12 +106,48 @@ test('кастомное левое меню навигации: поиск, р�
       .toBe('https://www.tiktok.com/explore');
     await expect(page.locator('[data-sidenav="explore"]')).toHaveClass(/is-current/);
 
-    // Нативное меню TikTok на загруженной странице полностью скрыто.
+    // Нативное меню TikTok на загруженной странице полностью скрыто, а при потере CSS самовосстанавливается.
     await expect
       .poll(() =>
         site.evaluate(() => getComputedStyle(document.getElementById('nativeSideNav')).display),
       )
       .toBe('none');
+
+    const selfHealOk = await app.evaluate(
+      async ({ BrowserWindow }, cosmeticsPath) => {
+        const req =
+          process.mainModule?.require ||
+          process.getBuiltinModule('module').createRequire(cosmeticsPath);
+        const cosmetics = req(cosmeticsPath);
+        const win = BrowserWindow.getAllWindows().find((w) =>
+          w.webContents.getURL().endsWith('/index.html'),
+        );
+        const wc = win.contentView.children[0].webContents;
+        const expected = cosmetics.cssStamp();
+        const actual = await wc.executeJavaScript(
+          'getComputedStyle(document.documentElement).getPropertyValue("--octo-css-stamp").trim()',
+        );
+        let reapplied = false;
+        const origInsert = wc.insertCSS.bind(wc);
+        wc.insertCSS = (...args) => {
+          reapplied = true;
+          return origInsert(...args);
+        };
+        await wc.executeJavaScript(
+          'document.documentElement.style.setProperty("--octo-css-stamp", "stale")',
+        );
+        cosmetics.schedule(10, wc, { force: true });
+        await new Promise((resolve) => setTimeout(resolve, 160));
+        await wc.executeJavaScript(
+          'document.documentElement.style.removeProperty("--octo-css-stamp")',
+        );
+        wc.insertCSS = origInsert;
+        return { expected, actual, reapplied };
+      },
+      path.join(__dirname, '..', 'src', 'main', 'cosmetics'),
+    );
+    expect(selfHealOk.actual).toBe(selfHealOk.expected);
+    expect(selfHealOk.reapplied).toBe(true);
 
     // Счётчик непрочитанных из заголовка страницы отражается на пункте «Сообщения».
     await expect(page.locator('#sideNavUnread')).toHaveText('5');
@@ -131,12 +167,27 @@ test('кастомное левое меню навигации: поиск, р�
       .poll(async () => (await viewBounds(app))?.url)
       .toBe('https://www.tiktok.com/search?q=cats');
 
-    // 3. «Сообщения» в меню открывают полный экран, а кнопка сверху — сбоку.
+    // 3. «Сообщения» в меню открывают полный Octo-чат (и закрываются повторным кликом),
+    // а кнопка сверху — мини-панель сбоку; URL /messages и /inbox также подсвечивают пункт.
     await page.locator('[data-sidenav="messages"]').click();
-    await expect
-      .poll(async () => (await viewBounds(app))?.url)
-      .toBe('https://www.tiktok.com/messages');
     await expect(page.locator('[data-sidenav="messages"]')).toHaveClass(/is-current/);
+    await expect
+      .poll(() =>
+        app.evaluate(
+          (_electron, ctxPath) => {
+            const req =
+              process.mainModule?.require ||
+              process.getBuiltinModule('module').createRequire(ctxPath);
+            const { ctx } = req(ctxPath);
+            return { open: Boolean(ctx.chatOpen), full: Boolean(ctx.chatFull) };
+          },
+          path.join(__dirname, '..', 'src', 'main', 'app-context'),
+        ),
+      )
+      .toEqual({ open: true, full: true });
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('[data-sidenav="messages"]').click();
     await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
 
     await site.evaluate(() => window.history.pushState({}, '', '/business-suite/messages'));
@@ -155,8 +206,16 @@ test('кастомное левое меню навигации: поиск, р�
     await page.click('#btnChat');
     await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'false');
 
-    // 4. Косметика скрывает «Трансляция» и «Мини-сериалы» в кастомном меню.
+    // 3.1. Пункт «Настройки TikTok» в боковом меню ведёт на /setting, дубль Octo-настроек скрыт пока видна шапка.
+    await expect(page.locator('#btnSideNavOctoSettings')).toBeHidden();
     await page.locator('[data-sidenav="settings"]').click();
+    await expect
+      .poll(async () => (await viewBounds(app))?.url)
+      .toBe('https://www.tiktok.com/setting');
+    await expect(page.locator('[data-sidenav="settings"]')).toHaveClass(/is-current/);
+
+    // 4. Косметика скрывает «Трансляция» и «Мини-сериалы» в кастомном меню.
+    await page.click('#btnPanel');
     await expect(page.locator('#panel')).toBeVisible();
     await page.locator('[data-cat-head="cosmetics"]').click();
     await page.locator('#panelCosmetics [data-cosmetic="hide-live-nav"]').click();

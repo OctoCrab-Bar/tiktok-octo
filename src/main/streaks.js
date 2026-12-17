@@ -3,9 +3,8 @@
 /**
  * Наблюдатель и кэш огоньков (DM Streaks).
  *
- * Работает строго read-only: не делает сетевых запросов к приватному API
- * TikTok и не считает дни «от себя». Сохраняет только данные серий, которые
- * сервер TikTok сам передал в открытую веб-сессию.
+ * Сохраняет серверные счётчики из веб-сессии BytedIM и время последней
+ * полной проверки входящих команд. Не хранит содержимое сообщений.
  */
 
 const crypto = require('node:crypto');
@@ -16,10 +15,17 @@ const { app, clipboard, ipcMain } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { isTikTokUrl } = require('./shared');
 const {
+  addTipShape,
   computeStreakStatus,
   extractPeerUid,
   extractStreakFromObject,
+  mergeStreakRecord,
+  nextStreakDeadline,
+  normalizeStatusVersion,
+  sameStreakRecord,
   sanitizeDiagnosticReport,
+  summarizeHeader,
+  summarizeLive,
 } = require('./streak-core');
 const logger = require('./logger');
 
@@ -32,6 +38,10 @@ const records = new Map();
 let ipcInstalled = false;
 let initialized = false;
 let lastSelfUid = '';
+let inboxSync = null;
+let statusTimer;
+let scanLogTimer;
+let latestScan;
 
 function filePath() {
   return path.join(app.getPath('userData'), FILE_NAME);
@@ -54,11 +64,13 @@ function normalizeStoredRecord(raw, selfUid = '') {
     .slice(0, 64);
   if (!conversationId && !peerUid) return null;
 
-  const counter = Math.max(0, Math.round(Number(raw.counter) || 0));
+  const counter = Number(raw.counter ?? 0);
+  if (!Number.isSafeInteger(counter) || counter < 0 || counter > 50000) return null;
   const level = Math.max(0, Math.round(Number(raw.level) || 0));
   const startedAt = Number(raw.startedAt) || 0;
   const restorableBefore = Number(raw.restorableBefore) || 0;
-  const remainRestore = Math.max(0, Math.round(Number(raw.remainRestore) || 0));
+  const remainRestore =
+    raw.remainRestore == null ? null : Math.max(0, Math.trunc(Number(raw.remainRestore) || 0));
   const tzOffset = Number(raw.tzOffset) || 0;
   const cmdType = Math.round(Number(raw.cmdType) || 0);
   const active = Boolean(raw.active && cmdType !== 2 && counter > 0);
@@ -78,8 +90,12 @@ function normalizeStoredRecord(raw, selfUid = '') {
     conversationId,
     peerUid,
     counter,
+    ...(cmdType === 2 && !counter && raw.missingCounter ? { missingCounter: true } : {}),
     level,
     startedAt,
+    activeStart: Number(raw.activeStart) || 0,
+    activeBefore: Number(raw.activeBefore) || 0,
+    endAt: Number(raw.endAt) || 0,
     restorableBefore,
     remainRestore,
     users,
@@ -87,6 +103,8 @@ function normalizeStoredRecord(raw, selfUid = '') {
     cmdType,
     active,
     source: String(raw.source || 'im').slice(0, 32),
+    statusVersion: normalizeStatusVersion(raw.statusVersion),
+    eventAt: Number(raw.eventAt) || 0,
     updatedAt: Number(raw.updatedAt) || Date.now(),
   };
 }
@@ -120,16 +138,37 @@ function buildStateSummary(selfUid = lastSelfUid) {
   return {
     count,
     atRiskCount,
-    items: list.slice(0, 200),
+    items: list.filter(
+      (item, index) => index < 200 || item.status.active || item.status.restorable,
+    ),
   };
 }
 
 function syncContext() {
   ctx.streaks = buildStateSummary(lastSelfUid);
+  clearTimeout(statusTimer);
+  // Сроки меняются даже без входящего сообщения, в том числе после загрузки кэша.
+  const now = Date.now();
+  let next = Infinity;
+  for (const r of records.values()) {
+    next = Math.min(next, nextStreakDeadline(r, now));
+  }
+  if (Number.isFinite(next)) {
+    statusTimer = setTimeout(
+      () => {
+        syncContext();
+        pushState();
+        require('./chat-bridge').notifyAuxChanged?.();
+      },
+      Math.min(next - now, 2147483647),
+    );
+    statusTimer.unref?.();
+  }
 }
 
 function readFromDisk() {
   records.clear();
+  inboxSync = null;
   try {
     const parsed = JSON.parse(fs.readFileSync(filePath(), 'utf8'));
     const list = Array.isArray(parsed?.items) ? parsed.items : [];
@@ -139,6 +178,16 @@ function readFromDisk() {
       if (key) records.set(key, rec);
     }
     trimToLimit();
+    const sync = parsed?.inboxSync;
+    if (
+      records.size === list.length &&
+      typeof sync?.selfUid === 'string' &&
+      Number.isSafeInteger(sync.at) &&
+      sync.at > 0 &&
+      sync.at <= Date.now()
+    ) {
+      inboxSync = { selfUid: sync.selfUid, at: sync.at };
+    }
   } catch {
     /* файла ещё нет или он повреждён */
   }
@@ -152,7 +201,7 @@ function writeToDisk() {
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(
       tmp,
-      JSON.stringify({ version: 1, items: Array.from(records.values()) }, null, 2),
+      JSON.stringify({ version: 1, items: Array.from(records.values()), inboxSync }, null, 2),
       'utf8',
     );
     fs.renameSync(tmp, target);
@@ -167,6 +216,40 @@ function writeToDisk() {
 }
 
 function mergePayload(payload) {
+  if (payload && !Array.isArray(payload) && payload.diag && typeof payload.diag === 'object') {
+    const clean = sanitizeDiagnosticReport({
+      ...payload.diag,
+      cachedCount: records.size,
+      activeCount: ctx.streaks?.count || 0,
+    });
+    // Сохраняем последний снимок за интервал, в том числе после поздней загрузки чатов.
+    latestScan = {
+      hasBytedIM: clean.hasBytedIM,
+      src: clean.bytedIMSource,
+      convSrc: clean.convListSource,
+      convs: clean.conversationCount,
+      mmMsgs: clean.mmMsgCount,
+      storage: { idb: clean.idbCount, stores: clean.idbStores.length, convs: clean.idbConvCount },
+      tips: clean.streakTipCount,
+      tipChats: clean.streakTipChats,
+      live: summarizeLive([clean]),
+      extracted: clean.extractedCount,
+      fresh: clean.freshExtractedCount,
+      stale: clean.staleRejected,
+      active: clean.activeCount,
+      schema: { subTypes: clean.statusSubTypes.length, extKeys: clean.streakExtKeys.length },
+      web: { matchedRows: clean.matchedRows, ...clean.header },
+      err: clean.lastError,
+    };
+    if (!scanLogTimer) {
+      scanLogTimer = setTimeout(() => {
+        scanLogTimer = null;
+        logger.info('streaks', 'scan', latestScan);
+      }, 1000);
+      scanLogTimer.unref();
+    }
+  }
+  const prevSelfUid = lastSelfUid;
   const selfUid =
     payload && !Array.isArray(payload) && typeof payload.selfUid === 'string'
       ? payload.selfUid.trim().slice(0, 64)
@@ -182,33 +265,66 @@ function mergePayload(payload) {
         : [];
 
   let changed = false;
+  if (lastSelfUid && lastSelfUid !== prevSelfUid && records.size > 0) {
+    for (const [key, existing] of records.entries()) {
+      const refreshed = normalizeStoredRecord(existing, lastSelfUid);
+      if (refreshed && refreshed.peerUid !== existing.peerUid) {
+        records.set(key, refreshed);
+      }
+    }
+    changed = true;
+  }
   for (const raw of rawList) {
     const candidate =
       raw && typeof raw === 'object' && ('counter' in raw || 'active' in raw)
         ? normalizeStoredRecord(raw, lastSelfUid)
         : extractStreakFromObject(raw, raw?.conversationId, lastSelfUid);
-    const rec = normalizeStoredRecord(candidate, lastSelfUid);
-    const key = recordKey(rec);
+    const incoming = normalizeStoredRecord(candidate, lastSelfUid);
+    const key = recordKey(incoming);
     if (!key) continue;
 
-    const prev = records.get(key);
-    if (prev && (prev.updatedAt || 0) > (rec.updatedAt || 0) && rec.cmdType !== 2) {
-      continue;
-    }
+    // Страница получила пару ID после первого события. Переносим и локальную
+    // запись до сравнения версий, даже если новый пакет окажется устаревшим.
+    const short = raw?.previousConversationId;
     if (
-      !prev ||
-      prev.counter !== rec.counter ||
-      prev.level !== rec.level ||
-      prev.active !== rec.active ||
-      prev.cmdType !== rec.cmdType ||
-      prev.peerUid !== rec.peerUid ||
-      JSON.stringify(prev.users) !== JSON.stringify(rec.users)
+      typeof short === 'string' &&
+      short.length <= 160 &&
+      !/^\d+:\d+:\d+:\d+$/.test(short) &&
+      /^\d+:\d+:\d+:\d+$/.test(incoming.conversationId)
     ) {
-      changed = true;
+      const prior = records.get(`conv:${short}`);
+      if (prior) {
+        const moved = normalizeStoredRecord(
+          { ...prior, conversationId: incoming.conversationId },
+          lastSelfUid,
+        );
+        const merged = mergeStreakRecord(records.get(key), moved);
+        if (merged) records.set(key, merged);
+        records.delete(`conv:${short}`);
+        changed = true;
+      }
     }
-    records.set(key, rec);
+    const prev = records.get(key);
+    const rec = mergeStreakRecord(prev, incoming);
+    if (!rec) continue;
+    if (!sameStreakRecord(prev, rec)) {
+      changed = true;
+      records.set(key, rec);
+    }
   }
 
+  // Позицию сохраняем вместе с данными только после получения всех страниц.
+  const at = payload?.inboxSyncedAt;
+  if (
+    selfUid &&
+    Number.isSafeInteger(at) &&
+    at > 0 &&
+    at <= Date.now() &&
+    (inboxSync?.selfUid !== selfUid || at > inboxSync.at)
+  ) {
+    inboxSync = { selfUid, at };
+    if (!changed) writeToDisk();
+  }
   if (changed) {
     trimToLimit();
     writeToDisk();
@@ -234,9 +350,15 @@ function mergePayload(payload) {
 }
 
 function isAuthorizedSender(sender) {
-  return Boolean(
-    sender && (sender === ctx.view?.webContents || sender === ctx.chatView?.webContents),
-  );
+  if (!sender) return false;
+  if (sender === ctx.view?.webContents || sender === ctx.chatView?.webContents) return true;
+  try {
+    const tabWcs = require('./tabs').allWebContents?.();
+    if (Array.isArray(tabWcs) && tabWcs.includes(sender)) return true;
+  } catch {
+    /* tabs ещё не инициализирован */
+  }
+  return false;
 }
 
 function getBridgeTokenForSender(sender) {
@@ -278,14 +400,29 @@ function getSnapshot() {
 }
 
 function resolveChatWebContents() {
-  if (ctx.chatOpen && ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
-    return ctx.chatView.webContents;
+  const { isChatPageUrl, hasChatSubframe } = require('./chat-enhancements');
+  if (ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
+    const chatWc = ctx.chatView.webContents;
+    const chatUrl = chatWc.getURL() || '';
+    if (ctx.chatOpen || isChatPageUrl(chatUrl) || hasChatSubframe(chatWc)) {
+      return chatWc;
+    }
   }
   const wc = ctx.view && !ctx.view.webContents.isDestroyed() ? ctx.view.webContents : null;
-  if (!wc) return null;
-  const { isChatPageUrl, hasChatSubframe } = require('./chat-enhancements');
-  const url = wc.getURL() || '';
-  if (isChatPageUrl(url) || hasChatSubframe(wc)) return wc;
+  if (wc) {
+    const url = wc.getURL() || '';
+    if (isChatPageUrl(url) || hasChatSubframe(wc)) return wc;
+  }
+  try {
+    const tabWcs = require('./tabs').allWebContents?.() || [];
+    for (const tabWc of tabWcs) {
+      if (!tabWc || tabWc.isDestroyed()) continue;
+      const url = tabWc.getURL() || '';
+      if (isChatPageUrl(url) || hasChatSubframe(tabWc)) return tabWc;
+    }
+  } catch {
+    /* tabs ещё не инициализирован */
+  }
   return null;
 }
 
@@ -329,21 +466,27 @@ async function diagnose() {
   const diagExpr =
     'window.__octoChatEnhance && typeof window.__octoChatEnhance.diagnoseStreaks === "function" ? window.__octoChatEnhance.diagnoseStreaks() : null';
 
-  let frameReports = [];
-  try {
-    frameReports = await Promise.race([
-      Promise.all(
-        frames.map((frame) => frame.executeJavaScript(diagExpr, false).catch(() => null)),
-      ),
-      new Promise((resolve) => setTimeout(() => resolve([]), DIAG_TIMEOUT_MS).unref?.()),
-    ]);
-  } catch (err) {
-    logger.warn('streaks', 'diagnose execute failed', err?.message);
-  }
-
-  const valid = (Array.isArray(frameReports) ? frameReports : []).filter(
-    (r) => r && typeof r === 'object',
+  // У всех фреймов общий срок, но медленный iframe не отменяет готовые ответы.
+  const timeout = Symbol('timeout');
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(timeout), DIAG_TIMEOUT_MS);
+    timer.unref?.();
+  });
+  let framesFailed = 0;
+  const frameReports = await Promise.all(
+    frames.map(async (frame) => {
+      try {
+        return await Promise.race([frame.executeJavaScript(diagExpr, false), deadline]);
+      } catch {
+        framesFailed += 1;
+        return null;
+      }
+    }),
   );
+  clearTimeout(timer);
+  const framesTimedOut = frameReports.filter((r) => r === timeout).length;
+  const valid = frameReports.filter((r) => r && typeof r === 'object');
   const extKeys = new Set();
   const convKeys = new Set();
   const convExtKeys = new Set();
@@ -368,9 +511,10 @@ async function diagnose() {
   let mmMsgCount = 0;
   let mmReportedCount = 0;
   let matchedRows = 0;
-  let lastError = '';
+  let lastError = framesTimedOut ? 'FrameTimeout' : framesFailed ? 'FrameError' : '';
+  if (!valid.length && !lastError) lastError = 'NoChatObserver';
   let streakTipCount = 0;
-  let livePacketsSeen = 0;
+  let streakTipChats = 0;
   let extractedCount = 0;
 
   for (const r of valid) {
@@ -405,7 +549,7 @@ async function diagnose() {
     }
     extractedCount = Math.max(extractedCount, Number(r.extractedCount) || 0);
     streakTipCount += Math.max(0, Number(r.streakTipCount) || 0);
-    livePacketsSeen += Math.max(0, Number(r.livePacketsSeen) || 0);
+    streakTipChats = Math.max(streakTipChats, Number(r.streakTipChats) || 0);
     if (Array.isArray(r.streakExtKeys)) {
       for (const k of r.streakExtKeys) extKeys.add(k);
     }
@@ -433,9 +577,9 @@ async function diagnose() {
     if (Array.isArray(r.tipShapes)) {
       for (const s of r.tipShapes) {
         const sig = JSON.stringify(s);
-        if (!seenTipSigs.has(sig) && tipShapes.length < 8) {
+        if (!seenTipSigs.has(sig)) {
           seenTipSigs.add(sig);
-          tipShapes.push(s);
+          addTipShape(tipShapes, s);
         }
       }
     }
@@ -450,8 +594,12 @@ async function diagnose() {
     }
   }
 
+  const rows = require('./chat-bridge').getSnapshot().conversations || [];
+  const activeRows = rows.filter((c) => c.streak?.active);
   const report = sanitizeDiagnosticReport({
     framesScanned: valid.length,
+    framesTimedOut,
+    framesFailed,
     hasBytedIM,
     bytedIMSource,
     convListSource,
@@ -466,6 +614,7 @@ async function diagnose() {
     mmMsgTypes: Array.from(mmMsgTypes),
     lsKeys: Array.from(lsKeys),
     matchedRows,
+    header: summarizeHeader(valid),
     lastError,
     imKeys: Array.from(imKeys),
     convKeys: Array.from(convKeys),
@@ -474,8 +623,16 @@ async function diagnose() {
     statusSubTypes: Array.from(statusSubTypes),
     streakExtKeys: Array.from(extKeys),
     streakTipCount,
-    livePacketsSeen,
+    streakTipChats,
+    ...summarizeLive(valid),
     extractedCount,
+    freshExtractedCount: Math.max(0, ...valid.map((r) => Number(r.freshExtractedCount) || 0)),
+    staleRejected: valid.reduce((n, r) => n + (Number(r.staleRejected) || 0), 0),
+    idbPending: valid.some((r) => r.idbPending),
+    mmPending: valid.some((r) => r.mmPending),
+    matchedByConv: activeRows.filter((c) => c.streakMatch === 'conversation').length,
+    matchedByPeer: activeRows.filter((c) => c.streakMatch === 'peer').length,
+    unmatchedActive: (ctx.streaks?.count || 0) - activeRows.length,
     tipShapes,
     samples,
     cachedCount: records.size,
@@ -483,18 +640,23 @@ async function diagnose() {
   });
 
   logger.info('streaks', 'diagnose', report);
+  let suffix = 'Отчёт скопирован в буфер';
   try {
     clipboard.writeText(JSON.stringify(report, null, 2));
   } catch {
-    /* буфер обмена недоступен */
+    suffix = 'Не удалось скопировать отчёт';
   }
 
-  const found = Math.max(report.activeCount, report.extractedCount);
-  if (found > 0) {
-    toast(`Огоньки: найдено ${found}. Отчёт скопирован в буфер`);
-  } else {
-    toast('Огоньки: сервер не передал данные серий. Отчёт скопирован в буфер');
-  }
+  // extractedCount включает и завершённые серии. Активные считаем после слияния.
+  let result = 'веб-чат ещё не передал счётчики серий';
+  if (report.activeCount) result = `активных серий — ${report.activeCount}`;
+  else if (report.extractedCount || report.cachedCount) result = 'активные серии не подтверждены';
+  else if (report.mmPending) result = 'проверка истории ещё идёт';
+  else if (report.streakTipCount) result = 'есть уведомления о сериях, но нет текущих счётчиков';
+  else if (!report.hasBytedIM || !report.conversationCount) result = 'данные чата ещё не загружены';
+  const issue = /Timeout/.test(lastError) ? 'истекло время ожидания' : 'неполная проверка';
+  const status = lastError ? (valid.length ? `${result}, ${issue}` : issue) : result;
+  toast(`Огоньки: ${status}. ${suffix}`);
   return { ok: true, report };
 }
 
@@ -503,6 +665,8 @@ module.exports = {
   getBridgeToken,
   getBridgeTokenForSender,
   getSnapshot,
+  getInboxSync: () => inboxSync,
   diagnose,
   mergePayload,
+  isAuthorizedSender,
 };

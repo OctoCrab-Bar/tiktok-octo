@@ -1,0 +1,102 @@
+/* --- Живые переопределения компонентов оболочки ------------------------- */
+
+.is-comp-hidden,
+.is-group-empty {
+  display: none !important;
+}
+
+.has-custom-border {
+  border-width: var(--octo-comp-border-w, 1px) !important;
+  border-style: var(--octo-comp-border-s, solid) !important;
+}
+
+@keyframes octoCompPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+[data-octo-hover] {
+  transition:
+    transform 0.2s var(--md-spring-spatial-fast),
+    box-shadow 0.2s var(--md-spring-effects-fast),
+    filter 0.2s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease);
+}
+
+[data-octo-hover='lift']:hover,
+[data-octo-hover='lift'].is-preview-hover {
+  transform: translateY(-2px);
+}
+
+[data-octo-hover='scale']:hover,
+[data-octo-hover='scale'].is-preview-hover {
+  transform: scale(1.07);
+}
+
+[data-octo-hover='glow']:hover,
+[data-octo-hover='glow'].is-preview-hover {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--md-primary) 70%, transparent) !important;
+  filter: brightness(1.08);
+}
+
+[data-octo-hover='pulse']:hover,
+[data-octo-hover='pulse'].is-preview-hover {
+  animation: octoCompPulse 0.9s var(--md-spring-spatial-fast) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-octo-hover='pulse']:hover,
+  [data-octo-hover='pulse'].is-preview-hover {
+    animation: none;
+  }
+}
+
+.has-custom-icon > svg,
+.brand.has-custom-icon > .brand-mark,
+.page-pill.has-custom-icon > .pill-icon,
+.palette-search.has-custom-icon > .palette-icon,
+.panel-search.has-custom-icon > .panel-search-icon,
+.app-sidenav-icon.has-custom-icon > svg,
+.panel-cat-icon.has-custom-icon > svg,
+.octo-winbar-brand.has-custom-icon > .octo-winbar-icon,
+.panel-brand.has-custom-icon > img,
+.has-custom-icon > .octo-btn-native-emoji {
+  display: none !important;
+}
+
+.octo-custom-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  line-height: 1;
+}
+
+.octo-custom-icon svg,
+.octo-custom-icon--img {
+  width: var(--octo-comp-icon-size, 17px);
+  height: var(--octo-comp-icon-size, 17px);
+  object-fit: contain;
+}
+
+.brand .octo-custom-icon svg,
+.brand .octo-custom-icon--img {
+  width: var(--octo-comp-icon-size, 26px);
+  height: var(--octo-comp-icon-size, 26px);
+  border-radius: 6px;
+}
+
+.octo-custom-icon--emoji {
+  font-size: var(--octo-comp-icon-size, 15px);
+}
+
+.brand-custom-label {
+  font-size: inherit;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}

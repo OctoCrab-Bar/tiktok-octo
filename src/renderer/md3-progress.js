@@ -15,6 +15,17 @@
   let visibilityBound = false;
   let cachedRootColors = null;
 
+  const OBSERVED_ROOT_ATTRS = [
+    'data-theme',
+    'data-palette',
+    'data-amoled',
+    'data-rainbow',
+    'data-low-spec',
+    'style',
+    'dir',
+  ];
+  const lastRootAttrs = new Map();
+
   function isLowSpec() {
     return document.documentElement?.dataset.lowSpec === 'true';
   }
@@ -45,25 +56,34 @@
     ) {
       return;
     }
-    themeObserver = new window.MutationObserver(() => {
-      invalidateThemeCache();
+    const root = document.documentElement;
+    for (const attr of OBSERVED_ROOT_ATTRS) {
+      lastRootAttrs.set(attr, root.getAttribute(attr));
+    }
+    themeObserver = new window.MutationObserver((mutations) => {
+      let anyChanged = false;
+      let themeChanged = false;
+      for (const mutation of mutations) {
+        const attr = mutation.attributeName;
+        if (!attr || !lastRootAttrs.has(attr)) continue;
+        const nextVal = root.getAttribute(attr);
+        if (nextVal !== lastRootAttrs.get(attr)) {
+          lastRootAttrs.set(attr, nextVal);
+          anyChanged = true;
+          if (attr !== 'data-low-spec') themeChanged = true;
+        }
+      }
+      if (!anyChanged) return;
+      if (themeChanged) invalidateThemeCache();
       for (const entry of liveProgressBars) {
         if (isElementVisible(entry.host, entry.allowZeroOpacity())) {
           entry.schedule();
         }
       }
     });
-    themeObserver.observe(document.documentElement, {
+    themeObserver.observe(root, {
       attributes: true,
-      attributeFilter: [
-        'data-theme',
-        'data-palette',
-        'data-amoled',
-        'data-rainbow',
-        'data-low-spec',
-        'style',
-        'dir',
-      ],
+      attributeFilter: OBSERVED_ROOT_ATTRS,
     });
   }
 
@@ -105,7 +125,7 @@
     return host.getClientRects().length > 0;
   }
 
-  function syncCanvasSize(canvas, host, sizeCache) {
+  function syncCanvasSize(canvas, host, sizeCache, lowSpec = false) {
     let width = sizeCache ? sizeCache.width : 0;
     let height = sizeCache ? sizeCache.height : 0;
     if (!width || !height) {
@@ -118,21 +138,22 @@
       }
     }
     if (!width || !height) return null;
-    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+    const dpr = Math.min(lowSpec ? 1.5 : 2, Math.max(1, window.devicePixelRatio || 1));
     const targetW = Math.round(width * dpr);
     const targetH = Math.round(height * dpr);
     if (canvas.width !== targetW || canvas.height !== targetH) {
       canvas.width = targetW;
       canvas.height = targetH;
     }
-    const ctx = canvas.getContext('2d');
+    const ctx = (sizeCache && sizeCache.ctx) || canvas.getContext('2d');
     if (!ctx) return null;
+    if (sizeCache && !sizeCache.ctx) sizeCache.ctx = ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
     return { ctx, width, height };
   }
 
-  function strokeSineWave(ctx, x1, x2, midY, amp, wavelength, phase) {
+  function strokeSineWave(ctx, x1, x2, midY, amp, wavelength, phase, step = 1.5) {
     if (x2 <= x1 + 0.25) return;
     ctx.beginPath();
     if (amp <= 0.08) {
@@ -141,7 +162,6 @@
       ctx.stroke();
       return;
     }
-    const step = 1.5;
     const twoPiOverLambda = (Math.PI * 2) / wavelength;
     const yAt = (x) => midY + amp * Math.sin((x - phase) * twoPiOverLambda);
     ctx.moveTo(x1, yAt(x1));
@@ -209,24 +229,37 @@
       displayedAmp: 0,
       phase: 0,
       cycleStart: window.performance.now(),
-      lastTime: window.performance.now(),
+      lastTime: 0,
+      lastVisible: true,
+      visDirty: true,
       rafId: 0,
       destroyed: false,
-      sizeCache: { width: 0, height: 0 },
+      sizeCache: { width: 0, height: 0, ctx: null },
       cachedRtl: null,
     };
 
     const draw = (now) => {
       state.rafId = 0;
       if (state.destroyed || document.visibilityState === 'hidden') return;
+      if (!host.isConnected || host.hidden || host.closest('[hidden]')) return;
 
-      const dt = Math.min(0.05, Math.max(0, (now - state.lastTime) / 1000));
+      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+      const lowSpec = isLowSpec();
+
+      if (state.visDirty) {
+        state.visDirty = false;
+        state.lastVisible = isElementVisible(host, state.active);
+      }
+      if (!state.lastVisible) {
+        state.lastTime = 0;
+        return;
+      }
+
+      const dt =
+        state.lastTime > 0 ? Math.min(0.05, Math.max(0, (now - state.lastTime) / 1000)) : 0;
       state.lastTime = now;
 
-      const visible = isElementVisible(host, state.active);
-      if (!visible) return;
-
-      const frame = syncCanvasSize(canvas, host, state.sizeCache);
+      const frame = syncCanvasSize(canvas, host, state.sizeCache, lowSpec);
       if (!frame) return;
 
       const { ctx, width, height } = frame;
@@ -235,10 +268,9 @@
       }
       const isRtl = state.cachedRtl;
       const { active: activeColor, track: trackColor } = readThemeColors(host);
-      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches) || isLowSpec();
 
       const strokeW = Math.min(state.strokeWidth, Math.max(2, height * 0.45));
-      const maxAmp = Math.min(state.amplitude, Math.max(0, (height - strokeW - 1.5) / 2));
+      const maxAmp = Math.min(state.amplitude, Math.max(0, (height - strokeW - 0.6) / 2));
       const pad = strokeW / 2 + 1.5;
       const usable = Math.max(0, width - pad * 2);
       const midY = height / 2;
@@ -281,9 +313,12 @@
         ctx.scale(-1, 1);
       }
 
+      const waveStep = lowSpec ? 2 : 1.5;
+
       if (state.mode === 'indeterminate') {
         const cycleDuration = 1850;
-        const cycleT = reduced ? 0.35 : ((now - state.cycleStart) % cycleDuration) / cycleDuration;
+        const cycleElapsed = Math.max(0, now - state.cycleStart);
+        const cycleT = reduced ? 0.35 : (cycleElapsed % cycleDuration) / cycleDuration;
         const rawSegs = indeterminateSegments(cycleT);
         const segs = rawSegs
           .map(([a, b]) => [pad + usable * clamp01(a), pad + usable * clamp01(b)])
@@ -310,7 +345,16 @@
         // Активные волновые отрезки.
         ctx.strokeStyle = activeColor;
         for (const [x1, x2] of segs) {
-          strokeSineWave(ctx, x1, x2, midY, state.displayedAmp, state.wavelength, state.phase);
+          strokeSineWave(
+            ctx,
+            x1,
+            x2,
+            midY,
+            state.displayedAmp,
+            state.wavelength,
+            state.phase,
+            waveStep,
+          );
         }
       } else {
         const v = clamp01(state.displayedValue);
@@ -337,6 +381,7 @@
             state.displayedAmp,
             state.wavelength,
             state.phase,
+            waveStep,
           );
         }
       }
@@ -351,12 +396,15 @@
 
       if (needsMoreFrames) {
         state.rafId = window.requestAnimationFrame(draw);
+      } else {
+        state.lastTime = 0;
       }
     };
 
     const schedule = () => {
-      if (state.destroyed || state.rafId) return;
-      state.lastTime = window.performance.now();
+      if (state.destroyed) return;
+      state.visDirty = true;
+      if (state.rafId) return;
       state.rafId = window.requestAnimationFrame(draw);
     };
 
@@ -391,22 +439,50 @@
     const api = {
       set(patch = {}) {
         if (state.destroyed) return;
+        let changed = false;
         if (patch.mode === 'indeterminate' || patch.mode === 'determinate') {
-          if (patch.mode !== state.mode && patch.mode === 'indeterminate') {
-            state.cycleStart = window.performance.now();
+          if (patch.mode !== state.mode) {
+            if (patch.mode === 'indeterminate') {
+              state.cycleStart = window.performance.now();
+            }
+            state.mode = patch.mode;
+            changed = true;
           }
-          state.mode = patch.mode;
         }
-        if (patch.value !== undefined) state.value = clamp01(patch.value);
+        if (patch.value !== undefined) {
+          const nextValue = clamp01(patch.value);
+          if (nextValue !== state.value) {
+            state.value = nextValue;
+            changed = true;
+          }
+        }
         if (patch.active !== undefined) {
-          if (patch.active && !state.active && state.mode === 'indeterminate') {
-            state.cycleStart = window.performance.now();
+          const nextActive = Boolean(patch.active);
+          if (nextActive !== state.active) {
+            if (nextActive && state.mode === 'indeterminate') {
+              state.cycleStart = window.performance.now();
+            }
+            state.active = nextActive;
+            changed = true;
           }
-          state.active = Boolean(patch.active);
         }
-        if (patch.showTrack !== undefined) state.showTrack = Boolean(patch.showTrack);
-        if (patch.showDot !== undefined) state.showDot = Boolean(patch.showDot);
-        schedule();
+        if (patch.showTrack !== undefined) {
+          const nextTrack = Boolean(patch.showTrack);
+          if (nextTrack !== state.showTrack) {
+            state.showTrack = nextTrack;
+            changed = true;
+          }
+        }
+        if (patch.showDot !== undefined) {
+          const nextDot = Boolean(patch.showDot);
+          if (nextDot !== state.showDot) {
+            state.showDot = nextDot;
+            changed = true;
+          }
+        }
+        if (changed || (state.active && !state.rafId)) {
+          schedule();
+        }
       },
       refresh: schedule,
       destroy() {
@@ -440,31 +516,39 @@
     const state = {
       strokeWidth: Number(initial.strokeWidth) || 5,
       startTime: window.performance.now(),
+      lastVisible: true,
+      visDirty: true,
       rafId: 0,
       destroyed: false,
-      sizeCache: { width: 0, height: 0 },
+      sizeCache: { width: 0, height: 0, ctx: null },
     };
 
     const draw = (now) => {
       state.rafId = 0;
       if (state.destroyed || document.visibilityState === 'hidden') return;
-      if (!isElementVisible(host, true)) return;
+      if (!host.isConnected || host.hidden || host.closest('[hidden]')) return;
+      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches);
+      const lowSpec = isLowSpec();
+      if (state.visDirty) {
+        state.visDirty = false;
+        state.lastVisible = isElementVisible(host, true);
+      }
+      if (!state.lastVisible) return;
 
-      const frame = syncCanvasSize(canvas, host, state.sizeCache);
+      const frame = syncCanvasSize(canvas, host, state.sizeCache, lowSpec);
       if (!frame) return;
 
       const { ctx, width, height } = frame;
       const { active: activeColor, track: trackColor } = readThemeColors(host);
-      const reduced = Boolean(reducedMotionQuery && reducedMotionQuery.matches) || isLowSpec();
 
       const strokeW = Math.min(state.strokeWidth, Math.max(2, Math.min(width, height) * 0.1));
       const baseRadius = Math.max(4, Math.min(width, height) / 2 - strokeW / 2 - 2);
-      const amp = Math.min(2.2, baseRadius * 0.055);
+      const amp = reduced ? 0 : Math.min(2.2, baseRadius * 0.055);
       const radius = Math.max(4, baseRadius - amp);
       const cx = width / 2;
       const cy = height / 2;
 
-      const elapsed = reduced ? 0 : (now - state.startTime) / 1000;
+      const elapsed = reduced ? 0 : Math.max(0, (now - state.startTime) / 1000);
       const breathPhase = (elapsed * 0.68) % 1;
       const sweep = reduced
         ? Math.PI * 0.65
@@ -490,19 +574,24 @@
         ctx.stroke();
       }
 
-      // Активная волновая дуга MD3 Expressive с плавным затуханием амплитуды у концов.
-      const steps = Math.max(24, Math.ceil((sweep * radius) / 2.2));
+      // Активная волновая дуга MD3 Expressive.
       ctx.strokeStyle = activeColor;
       ctx.beginPath();
-      for (let i = 0; i <= steps; i += 1) {
-        const u = i / steps;
-        const angle = baseRot + sweep * u;
-        const edgeFade = smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u);
-        const r = radius + amp * edgeFade * Math.sin(angle * waves - wavePhase);
-        const x = cx + r * Math.cos(angle);
-        const y = cy + r * Math.sin(angle);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      if (amp <= 0) {
+        ctx.arc(cx, cy, radius, baseRot, baseRot + sweep);
+      } else {
+        const stepPx = lowSpec ? 2 : 1.5;
+        const steps = Math.max(32, Math.ceil((sweep * radius) / stepPx));
+        for (let i = 0; i <= steps; i += 1) {
+          const u = i / steps;
+          const angle = baseRot + sweep * u;
+          const edgeFade = smoothstep(0, 0.14, u) * smoothstep(1, 0.86, u);
+          const r = radius + amp * edgeFade * Math.sin(angle * waves - wavePhase);
+          const x = cx + r * Math.cos(angle);
+          const y = cy + r * Math.sin(angle);
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
       }
       ctx.stroke();
 
@@ -512,7 +601,9 @@
     };
 
     const schedule = () => {
-      if (state.destroyed || state.rafId) return;
+      if (state.destroyed) return;
+      state.visDirty = true;
+      if (state.rafId) return;
       state.rafId = window.requestAnimationFrame(draw);
     };
 

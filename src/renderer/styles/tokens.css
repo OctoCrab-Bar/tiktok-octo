@@ -1,0 +1,231 @@
+:root[data-rainbow='true'] * {
+  transition-property: transform, opacity, border-radius, width, height !important;
+}
+
+:root[data-rainbow='true'] .titlebar,
+:root[data-rainbow='true'] .pipbar,
+:root[data-rainbow='true'] .baronly {
+  background: var(--bar-top);
+}
+
+:root[data-rainbow='true'] .panel,
+:root[data-rainbow='true'] .palette-backdrop {
+  backdrop-filter: none !important;
+}
+
+:root[data-low-spec='true'] *,
+:root[data-low-spec='true'] *::before,
+:root[data-low-spec='true'] *::after {
+  transition-duration: 0.001ms !important;
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+:root[data-low-spec='true'] .loading-logo {
+  animation: loading-logo-spin 2.4s linear infinite !important;
+}
+
+:root[data-low-spec='true'] .loading-halo {
+  animation: loading-halo-pulse 2.6s ease-in-out infinite !important;
+}
+
+:root[data-low-spec='true'] .page-pill.is-loading .status-dot {
+  animation: pulse 1s ease-in-out infinite !important;
+}
+
+:root[data-low-spec='true'] .bypass-progress.is-indeterminate .bypass-progress-fill {
+  animation: bypass-progress-slide 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+}
+
+:root[data-low-spec='true'][dir='rtl'] .bypass-progress.is-indeterminate .bypass-progress-fill {
+  animation-name: bypass-progress-slide-rtl !important;
+}
+
+:root[data-low-spec='true'] .bypass-status-card.is-busy .bypass-status-dot {
+  animation: bypass-dot-pulse 1.1s ease-in-out infinite !important;
+}
+
+:root[data-low-spec='true'] .panel-dialog,
+:root[data-low-spec='true'] .palette-card,
+:root[data-low-spec='true'] .popover {
+  box-shadow: none !important;
+}
+
+:root[data-rainbow='true'] .panel {
+  background: var(--md-scrim);
+}
+
+/* ---------------------------------------------------------------------------
+   TikTok Octo — оформление собственного интерфейса.
+   Контент сайта живёт в отдельном WebContentsView под этим «хромом»,
+   поэтому вся разметка здесь — только полоса заголовка и панель поиска.
+   --------------------------------------------------------------------------- */
+
+:root {
+  /* Material Design 3 Expressive: тёмная палитра с акцентами #3e3854 / #8c84a9 / #ddd2e0. */
+  --md-primary: #8c84a9;
+  --md-on-primary: #171422;
+  --md-primary-container: #3e3854;
+  --md-on-primary-container: #ddd2e0;
+  --md-secondary: #c5bddb;
+  --md-on-secondary: #1f1b2e;
+  --md-secondary-container: #564e70;
+  --md-on-secondary-container: #ddd2e0;
+  --md-tertiary: #ddd2e0;
+  --md-on-tertiary: #252035;
+  --md-tertiary-container: #4c4566;
+  --md-on-tertiary-container: #ddd2e0;
+  --md-error: #f2b8b5;
+  --md-on-error: #601410;
+  --md-error-container: #8c1d18;
+  --md-on-error-container: #f9dedc;
+  --md-surface-dim: #13101c;
+  --md-surface: #191624;
+  --md-surface-container-lowest: #120f1a;
+  --md-surface-container-low: #211d30;
+  --md-surface-container: #2b263d;
+  --md-surface-container-high: #3e3854;
+  --md-surface-container-highest: #4c4566;
+  --md-on-surface: #ddd2e0;
+  --md-on-surface-variant: #b8aec8;
+  --md-outline: #8c84a9;
+  --md-outline-variant: #47405e;
+  --md-inverse-surface: #ddd2e0;
+  --md-inverse-on-surface: #252035;
+  --md-state-hover: rgba(140, 132, 169, 0.16);
+  --md-state-pressed: rgba(140, 132, 169, 0.24);
+  --md-scrim: rgba(14, 12, 22, 0.78);
+  --md-elev-1: 0 2px 8px rgba(8, 6, 16, 0.34);
+  --md-elev-2: 0 8px 24px rgba(8, 6, 16, 0.44);
+  --md-elev-3: 0 20px 56px rgba(8, 6, 16, 0.56);
+  --md-status-ok-bg: rgba(56, 178, 108, 0.16);
+  --md-status-ok-fg: #8be2aa;
+  --md-status-ok-border: rgba(56, 178, 108, 0.32);
+  --md-status-warn-bg: rgba(242, 184, 75, 0.16);
+  --md-status-warn-fg: #ffd37a;
+  --md-status-warn-border: rgba(242, 184, 75, 0.32);
+
+  /* Официальные кривые физики пружин MD3 Expressive (Spatial + Effects). */
+  --md-ease-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-ease-expressive: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+  --md-spring-spatial-fast: cubic-bezier(0.42, 1.67, 0.21, 0.9);
+  --md-spring-spatial-default: cubic-bezier(0.38, 1.21, 0.22, 1);
+  --md-spring-effects-fast: cubic-bezier(0.31, 0.94, 0.34, 1);
+  --md-spring-effects-default: cubic-bezier(0.34, 0.8, 0.34, 1);
+  --md-dur-short: 140ms;
+  --md-dur-medium: 240ms;
+  --md-dur-long: 380ms;
+
+  /* Шкала скруглений и типографики MD3 Expressive. */
+  --md-type-headline: 28px;
+  --md-type-title: 17px;
+  --md-type-body: 14px;
+  --md-type-label: 12px;
+  --md-shape-xs: 4px;
+  --md-shape-sm: 8px;
+  --md-shape-md: 12px;
+  --md-shape-lg: 20px;
+  /* Внешние края сгруппированных списков (настройки, клавиши, библиотека). */
+  --md-shape-group: 20px;
+  --md-shape-xl: 28px;
+  --md-shape-pill: 24px;
+  --md-shape-full: 9999px;
+  --md-shape-ease: var(--md-ease-emphasized);
+  --md-scheme: dark;
+  --slider-gap-bg: var(--md-surface-container);
+
+  --bg: var(--md-surface);
+  --bar-top: var(--md-surface-container-low);
+  --bar-bottom: var(--md-surface-container-low);
+  --fg: var(--md-on-surface);
+  --muted: var(--md-on-surface-variant);
+  --muted-strong: var(--md-on-surface-variant);
+  --hover: var(--md-state-hover);
+  --line: var(--md-outline-variant);
+  --field: var(--md-surface-container-high);
+  --bar-h: 52px;
+  --radius: 14px;
+  --ui-font-fallback:
+    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans', 'Noto Sans CJK JP', 'Noto Sans CJK KR', 'Hiragino Sans', 'Yu Gothic UI',
+    'Malgun Gothic', 'Noto Naskh Arabic', 'Noto Sans Thai', 'Noto Sans Devanagari', sans-serif;
+  --ui-font: 'Onest', var(--ui-font-fallback);
+}
+
+:root[data-theme='light'] {
+  --md-primary: #564d74;
+  --md-on-primary: #f6f1f8;
+  --md-primary-container: #ddd2e0;
+  --md-on-primary-container: #282338;
+  --md-secondary: #564d74;
+  --md-on-secondary: #f6f1f8;
+  --md-secondary-container: #e4dbe9;
+  --md-on-secondary-container: #2c263d;
+  --md-tertiary: #3e3854;
+  --md-on-tertiary: #ddd2e0;
+  --md-tertiary-container: #d4c9dc;
+  --md-on-tertiary-container: #282338;
+  --md-error: #b3261e;
+  --md-on-error: #ffffff;
+  --md-error-container: #f9dedc;
+  --md-on-error-container: #410e0b;
+  --md-surface-dim: #ddd2e0;
+  --md-surface: #f6f1f8;
+  --md-surface-container-lowest: #ffffff;
+  --md-surface-container-low: #efe9f3;
+  --md-surface-container: #e9e1ee;
+  --md-surface-container-high: #e2d8e8;
+  --md-surface-container-highest: #ddd2e0;
+  --md-on-surface: #282338;
+  --md-on-surface-variant: #524a6b;
+  --md-outline: #7b7296;
+  --md-outline-variant: #c7bdd3;
+  --md-inverse-surface: #3e3854;
+  --md-inverse-on-surface: #f6f1f8;
+  --md-state-hover: rgba(62, 56, 84, 0.08);
+  --md-state-pressed: rgba(62, 56, 84, 0.14);
+  --md-scrim: rgba(40, 35, 56, 0.44);
+  --md-elev-1: 0 1px 4px rgba(40, 35, 56, 0.1);
+  --md-elev-2: 0 6px 18px rgba(40, 35, 56, 0.14);
+  --md-elev-3: 0 18px 44px rgba(40, 35, 56, 0.22);
+  --md-status-ok-bg: rgba(27, 118, 66, 0.12);
+  --md-status-ok-fg: #145c32;
+  --md-status-ok-border: rgba(27, 118, 66, 0.28);
+  --md-status-warn-bg: rgba(176, 108, 0, 0.12);
+  --md-status-warn-fg: #7a4900;
+  --md-status-warn-border: rgba(176, 108, 0, 0.28);
+  --md-scheme: light;
+}
+
+:root[data-theme='dark'][data-amoled='true'] .titlebar {
+  background: var(--md-surface);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .panel {
+  background: var(--md-scrim);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .settings-content {
+  background: var(--md-surface);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .offline-screen {
+  background: var(--md-surface);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .loading-screen {
+  background: var(--md-surface);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .offline-screen::before {
+  opacity: 0.14;
+}
+
+:root[data-theme='dark'][data-amoled='true'] .welcome {
+  background: var(--md-surface-dim);
+}
+
+:root[data-theme='dark'][data-amoled='true'] .welcome::before,
+:root[data-theme='dark'][data-amoled='true'] .welcome::after {
+  opacity: 0.12;
+}

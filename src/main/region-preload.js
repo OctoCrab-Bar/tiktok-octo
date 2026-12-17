@@ -119,9 +119,22 @@ function installRegion(config) {
         return `GMT${sign}${hh}${mm}`;
       };
 
+      const offsetCache = new Map();
+      const cachedOffsetMin = (date) => {
+        const time = date.getTime();
+        if (Number.isNaN(time)) return NaN;
+        const bucket = Math.floor(time / 900000);
+        if (offsetCache.has(bucket)) return offsetCache.get(bucket);
+        const info = zonedParts(date, false);
+        if (!info) return NaN;
+        if (offsetCache.size >= 32) offsetCache.clear();
+        offsetCache.set(bucket, info.offsetMin);
+        return info.offsetMin;
+      };
+
       Date.prototype.getTimezoneOffset = function () {
-        const info = zonedParts(this, false);
-        return info ? -info.offsetMin : NaN;
+        const off = cachedOffsetMin(this);
+        return Number.isNaN(off) ? NaN : -off;
       };
       Date.prototype.toDateString = function () {
         const info = zonedParts(this, false);
@@ -366,10 +379,17 @@ function installChatLinks() {
   const CHAT_LINK_NAV_CONTAINER =
     'header, [role="banner"], nav, [role="navigation"], [id*="nav" i], [id*="header" i], [class*="SideNav" i], [class*="NavBar" i], [class*="TopNav" i], [class*="Header" i], aside';
   const CHAT_LINK_IGNORE_SELECTOR =
-    '[data-e2e="message-button"], [data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
+    '[data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
   const hrefOf = (target) => {
     if (!(target instanceof window.Element)) return null;
     if (target.closest(CHAT_LINK_IGNORE_SELECTOR)) return null;
+    // Кнопка «Сообщение» в профиле должна открывать Octo-чат, а не /messages на всё окно.
+    const msgBtn = target.closest('[data-e2e="message-button"]');
+    if (msgBtn) {
+      const a2 = msgBtn.closest('a[href]');
+      const h2 = a2 ? a2.href : '';
+      return isMessages(h2) ? h2 : 'https://www.tiktok.com/messages';
+    }
     let anchor = target.closest('a[href]');
     let href = anchor ? anchor.href : '';
     if (!isMessages(href)) {
@@ -444,7 +464,8 @@ function installChatLinks() {
 
     clearTimeout(pending);
     if (event.detail > 1) {
-      ipcRenderer.send('octo:chat-open', { url: href, full: true });
+      // Двойной клик больше не открывает отдельное окно: всегда мини-панель Octo.
+      ipcRenderer.send('octo:chat-open', { url: href, full: false });
       pending = null;
       return;
     }
@@ -834,7 +855,350 @@ if (config && config.locale && isTikTok && !isAuthPage) {
   });
 }
 
+function installSmoothScrollDefer() {
+  if (window.__octoIoDefer || typeof window.IntersectionObserver !== 'function') return;
+  const OrigIO = window.IntersectionObserver;
+  const origProto = OrigIO.prototype;
+  const origObserve = origProto && origProto.observe;
+  const origDisconnect = origProto && origProto.disconnect;
+  const origUnobserve = origProto && origProto.unobserve;
+  const origTakeRecords = origProto && origProto.takeRecords;
+  if (
+    typeof origObserve !== 'function' ||
+    typeof origDisconnect !== 'function' ||
+    typeof origUnobserve !== 'function'
+  ) {
+    return;
+  }
+
+  const IDLE_FLUSH_MS = 110;
+  const MAX_DEFER_MS = 500;
+  const MAX_ANIM_DEFER_MS = 700;
+  const NON_FEED_SEL =
+    '[data-e2e*="comment"], [class*="CommentList"], [class*="DivComment"], [class*="CommentContainer"], [class*="SideNav"], [class*="Drawer"], [role="menu"], [role="listbox"], aside';
+  const FEED_IO_SEL =
+    '[data-e2e="recommend-list-item-container"], [data-e2e="feed-item"], [data-e2e="search-card-video"], [class*="ArticleItemContainer"], [class*="DivItemContainerV2"], [class*="DivBasicPlayerWrapper"], [class*="DivVideoWrapper"], [class*="DivColumnItem"], [class*="column-item-video"], article[data-scroll-index]';
+
+  const stateByIo = new WeakMap();
+  const deferredStates = new Set();
+  const beforeFlushListeners = new Set();
+  const stats = {
+    deferredBatches: 0,
+    flushedBatches: 0,
+    coalescedEntries: 0,
+    maxWaitMs: 0,
+  };
+
+  let scrolling = false;
+  let animActive = false;
+  let landingScheduled = false;
+  let idleTimer = 0;
+  let capTimer = 0;
+  let landingRaf = 0;
+  let landingTimer = 0;
+  let deferStartedAt = 0;
+
+  const isNonFeedNode = (el) =>
+    Boolean(el && typeof el.closest === 'function' && el.closest(NON_FEED_SEL));
+
+  const isFeedScroller = (target) => {
+    if (!target) return false;
+    if (
+      target === window ||
+      target === document ||
+      target === document.documentElement ||
+      target === document.body ||
+      target === document.scrollingElement
+    ) {
+      return true;
+    }
+    if (target.nodeType !== 1 || isNonFeedNode(target)) return false;
+    return (target.scrollHeight || 0) > (target.clientHeight || 0) + 100;
+  };
+
+  const isFeedIoTarget = (entry) => {
+    const el = entry && entry.target;
+    if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) {
+      return false;
+    }
+    if (isNonFeedNode(el)) return false;
+    if (typeof el.matches === 'function' && el.matches(FEED_IO_SEL)) return true;
+    const parent = el.parentElement;
+    if (parent && typeof parent.matches === 'function' && parent.matches(FEED_IO_SEL)) {
+      return true;
+    }
+    const br = entry.boundingClientRect;
+    return Boolean(br && br.height >= 300);
+  };
+
+  const cancelLanding = () => {
+    if (landingRaf && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(landingRaf);
+    }
+    landingRaf = 0;
+    if (landingTimer) clearTimeout(landingTimer);
+    landingTimer = 0;
+    landingScheduled = false;
+  };
+
+  const cancelTimers = () => {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = 0;
+    if (capTimer) clearTimeout(capTimer);
+    capTimer = 0;
+    cancelLanding();
+  };
+
+  const mergePending = (state, entries) => {
+    const merged = new Map(state.pending);
+    state.pending.clear();
+    deferredStates.delete(state);
+    if (Array.isArray(entries)) {
+      for (let i = 0; i < entries.length; i += 1) {
+        const e = entries[i];
+        if (e && e.target) merged.set(e.target, e);
+      }
+    }
+    return Array.from(merged.values());
+  };
+
+  const getNow = () => (window.performance ? window.performance.now() : Date.now());
+
+  const flushAll = () => {
+    scrolling = false;
+    animActive = false;
+    cancelTimers();
+    if (deferredStates.size === 0) {
+      deferStartedAt = 0;
+      return;
+    }
+    if (deferStartedAt) {
+      const waited = Math.round(getNow() - deferStartedAt);
+      if (waited > stats.maxWaitMs) stats.maxWaitMs = waited;
+      deferStartedAt = 0;
+    }
+    for (const fn of Array.from(beforeFlushListeners)) {
+      try {
+        fn();
+      } catch {
+        /* listener cleanup ignored */
+      }
+    }
+    const states = Array.from(deferredStates);
+    deferredStates.clear();
+    for (let i = 0; i < states.length; i += 1) {
+      const st = states[i];
+      if (!st || st.disconnected || st.pending.size === 0) continue;
+      const entries = Array.from(st.pending.values());
+      st.pending.clear();
+      stats.flushedBatches += 1;
+      try {
+        st.cb.call(st.io, entries, st.io);
+      } catch {
+        /* observer callback errors stay isolated */
+      }
+    }
+  };
+
+  const scheduleLandingFlush = () => {
+    if (landingScheduled) return;
+    if (deferredStates.size === 0) {
+      scrolling = false;
+      cancelTimers();
+      return;
+    }
+    landingScheduled = true;
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = 0;
+    }
+    if (
+      document.visibilityState === 'hidden' ||
+      typeof window.requestAnimationFrame !== 'function'
+    ) {
+      landingTimer = setTimeout(flushAll, 0);
+      return;
+    }
+    landingRaf = window.requestAnimationFrame(() => {
+      landingRaf = 0;
+      landingTimer = setTimeout(flushAll, 0);
+    });
+  };
+
+  window.addEventListener(
+    'scroll',
+    (e) => {
+      if (!isFeedScroller(e && e.target)) return;
+      scrolling = true;
+      if (landingScheduled) cancelLanding();
+      if (animActive) return;
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(flushAll, IDLE_FLUSH_MS);
+    },
+    { capture: true, passive: true },
+  );
+
+  window.addEventListener(
+    'scrollend',
+    (e) => {
+      if (animActive) return;
+      if (!isFeedScroller(e && e.target)) return;
+      scheduleLandingFlush();
+    },
+    { capture: true, passive: true },
+  );
+
+  window.addEventListener(
+    'wheel',
+    (e) => {
+      const h = window.__octoSmoothScroll;
+      if (h && typeof h.handleWheel === 'function') h.handleWheel(e);
+    },
+    { capture: true, passive: false },
+  );
+
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      const h = window.__octoSmoothScroll;
+      if (h && typeof h.handleKeyDown === 'function') h.handleKeyDown(e);
+    },
+    { capture: true },
+  );
+
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.visibilityState === 'hidden' && deferredStates.size > 0) flushAll();
+      },
+      { passive: true },
+    );
+  }
+
+  origProto.observe = function (target, options) {
+    const st = stateByIo.get(this);
+    if (st) st.disconnected = false;
+    return origObserve.call(this, target, options);
+  };
+
+  origProto.disconnect = function () {
+    const st = stateByIo.get(this);
+    if (st) {
+      st.disconnected = true;
+      st.pending.clear();
+      deferredStates.delete(st);
+    }
+    return origDisconnect.call(this);
+  };
+
+  origProto.unobserve = function (target) {
+    const st = stateByIo.get(this);
+    if (st) {
+      st.pending.delete(target);
+      if (st.pending.size === 0) deferredStates.delete(st);
+    }
+    return origUnobserve.call(this, target);
+  };
+
+  if (typeof origTakeRecords === 'function') {
+    origProto.takeRecords = function () {
+      const nativeRecs = origTakeRecords.call(this) || [];
+      const st = stateByIo.get(this);
+      if (!st || st.pending.size === 0) return nativeRecs;
+      return mergePending(st, nativeRecs);
+    };
+  }
+
+  function OctoIntersectionObserver(callback, options) {
+    if (typeof callback !== 'function' || (options && options.__octoNoDefer)) {
+      return new OrigIO(callback, options);
+    }
+    const state = { cb: callback, io: null, pending: new Map(), disconnected: false };
+    const io = new OrigIO((entries, observer) => {
+      if (state.disconnected) return;
+      if (
+        scrolling &&
+        Array.isArray(entries) &&
+        entries.length > 0 &&
+        entries.some(isFeedIoTarget)
+      ) {
+        for (let i = 0; i < entries.length; i += 1) {
+          const entry = entries[i];
+          if (!entry || !entry.target) continue;
+          if (state.pending.has(entry.target)) stats.coalescedEntries += 1;
+          state.pending.set(entry.target, entry);
+        }
+        deferredStates.add(state);
+        stats.deferredBatches += 1;
+        if (!deferStartedAt) deferStartedAt = getNow();
+        if (!capTimer) capTimer = setTimeout(flushAll, MAX_DEFER_MS);
+        return;
+      }
+      const delivered = state.pending.size > 0 ? mergePending(state, entries) : entries;
+      callback.call(observer, delivered, observer);
+    }, options);
+    state.io = io;
+    stateByIo.set(io, state);
+    return io;
+  }
+
+  OctoIntersectionObserver.prototype = origProto;
+  window.IntersectionObserver = OctoIntersectionObserver;
+
+  window.__octoIoDefer = {
+    hasPreloadInput: true,
+    isDeferring() {
+      return Boolean(animActive || (scrolling && deferredStates.size > 0));
+    },
+    hasPending() {
+      return deferredStates.size > 0;
+    },
+    beginAnim() {
+      animActive = true;
+      scrolling = true;
+      cancelLanding();
+      if (idleTimer) {
+        clearTimeout(idleTimer);
+        idleTimer = 0;
+      }
+      if (capTimer) clearTimeout(capTimer);
+      capTimer = setTimeout(flushAll, MAX_ANIM_DEFER_MS);
+    },
+    endAnim() {
+      if (!animActive) return;
+      animActive = false;
+      if (deferredStates.size > 0) {
+        scheduleLandingFlush();
+      } else {
+        scrolling = false;
+        cancelTimers();
+      }
+    },
+    flushNow() {
+      flushAll();
+    },
+    onBeforeFlush(fn) {
+      if (typeof fn !== 'function') return () => {};
+      beforeFlushListeners.add(fn);
+      return () => beforeFlushListeners.delete(fn);
+    },
+    stats() {
+      return {
+        deferredBatches: stats.deferredBatches,
+        flushedBatches: stats.flushedBatches,
+        coalescedEntries: stats.coalescedEntries,
+        maxWaitMs: stats.maxWaitMs,
+        pendingObservers: deferredStates.size,
+      };
+    },
+  };
+}
+
 if ((isTikTok || isE2eLocal) && !isAuthPage) {
+  webFrame.executeJavaScript(`(${installSmoothScrollDefer.toString()})()`).catch(() => {
+    /* страница уже ушла — сглаживание скролла не нужно */
+  });
   const patchScript = `(${installUniversalDataPatch.toString()})(${JSON.stringify(
     config?.country || '',
   )})`;
@@ -852,6 +1216,21 @@ if ((isTikTok || isE2eLocal) && !isAuthPage) {
       event.stopImmediatePropagation();
       event.stopPropagation();
       ipcRenderer.send('octo:streak-update', detail.payload);
+    },
+    { capture: true },
+  );
+
+  // Аналогичный мост для состояния Серийчика. Отдельный канал не влияет
+  // на обычные огоньки и не передаёт тексты сообщений.
+  window.addEventListener(
+    '__octo_pet',
+    (event) => {
+      const detail = event && event.detail;
+      if (!detail || detail.octoPet !== true) return;
+      if (!chatBridgeInfo.token || detail.token !== chatBridgeInfo.token) return;
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+      ipcRenderer.send('octo:streak-pet-update', detail.payload);
     },
     { capture: true },
   );
@@ -1014,3 +1393,11 @@ window.addEventListener(
   },
   { capture: true },
 );
+
+ipcRenderer.on('octo:trim-memory', () => {
+  try {
+    webFrame.clearCache();
+  } catch {
+    /* ignore */
+  }
+});

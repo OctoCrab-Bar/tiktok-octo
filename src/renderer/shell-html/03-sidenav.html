@@ -1,0 +1,364 @@
+    <aside class="app-sidenav" id="appSideNav" aria-label="Навигация">
+      <div class="app-sidenav-head">
+        <div class="app-sidenav-brand">
+          <img class="app-sidenav-logo" src="assets/octo-logo-mark.png" alt="" draggable="false" />
+          <span class="app-sidenav-brand-text" data-i18n-skip>tt-octo</span>
+        </div>
+        <button
+          type="button"
+          class="app-sidenav-toggle"
+          id="btnSideNavToggle"
+          title="Свернуть меню"
+          aria-label="Свернуть меню"
+          aria-expanded="true"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M9 4v16" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="app-sidenav-search" id="sideNavSearchBar">
+        <button
+          type="button"
+          class="app-sidenav-search-trigger"
+          id="btnSideNavSearch"
+          title="Поиск"
+          aria-label="Поиск"
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="9" cy="9" r="5.2" />
+            <path d="m13 13 4 4" />
+          </svg>
+        </button>
+        <input
+          id="sideNavSearch"
+          class="app-sidenav-search-input"
+          type="search"
+          placeholder="Поиск…"
+          spellcheck="false"
+          autocomplete="off"
+          aria-label="Поиск"
+        />
+        <button
+          type="button"
+          class="app-sidenav-search-clear"
+          id="btnSideNavSearchClear"
+          title="Очистить поиск"
+          aria-label="Очистить поиск"
+          hidden
+        >
+          <svg
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+          >
+            <path d="M6 6l8 8M14 6l-8 8" />
+          </svg>
+        </button>
+      </div>
+
+      <nav class="app-sidenav-nav" id="appSideNavList" aria-label="Навигация">
+        <div class="app-sidenav-indicator" id="appSideNavIndicator" aria-hidden="true"></div>
+
+        <p class="app-sidenav-group" data-sidenav-group="feed">Лента</p>
+        <button type="button" class="app-sidenav-item" data-sidenav="foryou" title="Рекомендации">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path
+                class="ico-fill"
+                d="M5 9.5 12 3.5l7 6V20a1 1 0 0 1-1 1h-4v-6h-4v6H6a1 1 0 0 1-1-1z"
+              />
+              <path d="M3 10.5 12 3l9 7.5" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Рекомендации</span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="explore" title="Смотреть">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle class="ico-fill" cx="12" cy="12" r="9" />
+              <polygon
+                class="ico-fill--solid"
+                points="15.6 8.4 13.8 13.8 8.4 15.6 10.2 10.2 15.6 8.4"
+              />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Смотреть</span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="following" title="Подписки">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle class="ico-fill" cx="9.5" cy="7.5" r="3.5" />
+              <path class="ico-fill" d="M3 19.5c0-3.2 2.9-5 6.5-5s6.5 1.8 6.5 5z" />
+              <path d="m16.5 11.5 1.8 1.8 3.2-3.6" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Подписки</span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="friends" title="Друзья">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle class="ico-fill" cx="8.5" cy="7.5" r="3.2" />
+              <path class="ico-fill" d="M2.5 19.5c0-3 2.7-4.8 6-4.8s6 1.8 6 4.8z" />
+              <circle class="ico-fill" cx="16.2" cy="8.5" r="2.5" />
+              <path d="M16.5 14.8c2.6.3 4.8 1.8 4.8 4.4" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Друзья</span>
+        </button>
+        <button
+          type="button"
+          class="app-sidenav-item"
+          data-sidenav="short-drama"
+          title="Мини-сериалы"
+        >
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect class="ico-fill" x="3" y="4.5" width="18" height="15" rx="2.5" />
+              <path d="M7.5 4.5v15M16.5 4.5v15M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Мини-сериалы</span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="live" title="Трансляция">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle class="ico-fill--solid" cx="12" cy="12" r="2.2" />
+              <path d="M8.5 8.5a5 5 0 0 0 0 7" />
+              <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+              <path d="M5.6 5.6a9 9 0 0 0 0 12.8" />
+              <path d="M18.4 5.6a9 9 0 0 1 0 12.8" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Трансляция</span>
+        </button>
+
+        <p class="app-sidenav-group" data-sidenav-group="account">Аккаунт</p>
+        <button type="button" class="app-sidenav-item" data-sidenav="messages" title="Сообщения">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path class="ico-fill" d="M21 4 14 21l-4-6-6-4z" />
+              <path d="M21 4 10 15" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Сообщения</span>
+          <span class="app-sidenav-badge" id="sideNavUnread" data-i18n-skip hidden></span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="upload" title="Загрузить">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect class="ico-fill" x="3.5" y="3.5" width="17" height="17" rx="4" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Загрузить</span>
+        </button>
+        <button type="button" class="app-sidenav-item" data-sidenav="profile" title="Профиль">
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle class="ico-fill" cx="12" cy="12" r="9" />
+              <circle class="ico-fill--solid" cx="12" cy="9.5" r="2.8" />
+              <path d="M6.8 18.4a6.2 6.2 0 0 1 10.4 0" />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Профиль</span>
+        </button>
+        <button
+          type="button"
+          class="app-sidenav-item"
+          data-sidenav="settings"
+          title="Настройки TikTok"
+        >
+          <span class="app-sidenav-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <circle cx="12" cy="12" r="3" />
+              <path
+                class="ico-fill"
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"
+              />
+            </svg>
+          </span>
+          <span class="app-sidenav-label">Настройки TikTok</span>
+        </button>
+      </nav>
+      <div class="app-sidenav-foot" id="appSideNavFoot">
+        <button
+          type="button"
+          class="app-sidenav-quick app-sidenav-quick--wide"
+          data-sidenav-quick="palette"
+          title="Палитра команд"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <polyline points="4 17 10 11 4 5" />
+            <line x1="12" y1="19" x2="20" y2="19" />
+          </svg>
+          <span class="app-sidenav-quick-label">Палитра команд</span>
+          <kbd class="app-sidenav-quick-kbd" data-i18n-skip>Ctrl+K</kbd>
+        </button>
+        <div class="app-sidenav-quick-row">
+          <button
+            type="button"
+            class="app-sidenav-quick"
+            data-sidenav-quick="plugins"
+            title="Плагины"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path
+                d="M14.5 3.5a2.2 2.2 0 0 1 2.2 2.2V7h2.8a1.5 1.5 0 0 1 1.5 1.5v2.8h-1.3a2.2 2.2 0 0 0 0 4.4H21v2.8a1.5 1.5 0 0 1-1.5 1.5h-2.8v-1.3a2.2 2.2 0 0 0-4.4 0V20H9.5A1.5 1.5 0 0 1 8 18.5v-2.8H6.7a2.2 2.2 0 0 1 0-4.4H8V8.5A1.5 1.5 0 0 1 9.5 7h2.8V5.7a2.2 2.2 0 0 1 2.2-2.2z"
+              />
+            </svg>
+            <span class="app-sidenav-quick-label">Плагины</span>
+          </button>
+          <button
+            type="button"
+            class="app-sidenav-quick"
+            data-sidenav-quick="downloadManager"
+            title="Загрузки"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 4v11" />
+              <path d="m7.5 10.5 4.5 4.5 4.5-4.5" />
+              <path d="M5 19.5h14" />
+            </svg>
+            <span class="app-sidenav-quick-label">Загрузки</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          class="app-sidenav-quick app-sidenav-quick--wide app-sidenav-quick--bottom"
+          id="btnSideNavOctoSettings"
+          data-sidenav-quick="panel"
+          title="Настройки TikTok Octo"
+          hidden
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"
+            />
+          </svg>
+          <span class="app-sidenav-quick-label">Настройки TikTok Octo</span>
+        </button>
+      </div>
+    </aside>

@@ -26,13 +26,35 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
     if (!node || !node.isConnected) return false;
     if (typeof node.checkVisibility === 'function') {
       try {
-        return Boolean(node.checkVisibility({ opacityProperty: true, visibilityProperty: true }));
+        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          return false;
+        }
       } catch {
         /* fallback к getComputedStyle ниже */
       }
     }
     const style = getComputedStyle(node);
-    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const op = parseFloat(style.opacity);
+    return Number.isNaN(op) || op > 0.01;
+  };
+  const isVideoVisible = (video) => {
+    if (isNodeVisible(video)) return true;
+    if (!video || !video.isConnected) return false;
+    const style = getComputedStyle(video);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const parent = video.parentElement;
+    if (!parent || !parent.children) return false;
+    for (let i = 0; i < parent.children.length; i += 1) {
+      const child = parent.children[i];
+      if (child === video || String(child.tagName || '').toUpperCase() !== 'TT-VOD-SR-WRAP') {
+        continue;
+      }
+      if (!isNodeVisible(child)) continue;
+      const srRect = child.getBoundingClientRect();
+      if (srRect.width > 40 && srRect.height > 40) return true;
+    }
+    return false;
   };
   let activeModal = null;
   let bestModalArea = 0;
@@ -58,7 +80,7 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
     const h = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, 0));
     const area = w * h;
     if (area > 0) {
-      if (isNodeVisible(video)) onScreenItems.push({ video, area });
+      if (isVideoVisible(video)) onScreenItems.push({ video, area });
     } else if (allowFallback) {
       offScreenCandidates.push(video);
     }
@@ -69,7 +91,7 @@ const ACTIVE_VIDEO_FN_SRC = `(videos, allowFallback = false) => {
     return onScreen.find((video) => !video.paused && !video.ended) || onScreen[0];
   }
   if (!allowFallback) return null;
-  const list = offScreenCandidates.filter((video) => isNodeVisible(video));
+  const list = offScreenCandidates.filter((video) => isVideoVisible(video));
   return list.find((video) => !video.paused && !video.ended) || list[0] || (!activeModal && [...videos][0]) || null;
 }`;
 
@@ -287,21 +309,43 @@ const PAGE_SCRIPT = `(() => {
 
   const videos = () => [...document.querySelectorAll('video')];
 
-  const visibleRect = (video) => {
-    if (!video || !video.isConnected) return null;
-    const rect = video.getBoundingClientRect();
-    if (rect.width <= 80 || rect.height <= 80) return null;
-    if (typeof video.checkVisibility === 'function') {
+  const isShownNode = (node) => {
+    if (!node || !node.isConnected) return false;
+    if (typeof node.checkVisibility === 'function') {
       try {
-        return video.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? rect : null;
+        if (!node.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          return false;
+        }
       } catch {
         /* fallback к getComputedStyle ниже */
       }
     }
+    const style = getComputedStyle(node);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    const op = parseFloat(style.opacity);
+    return Number.isNaN(op) || op > 0.01;
+  };
+
+  const visibleRect = (video) => {
+    if (!video || !video.isConnected) return null;
+    const rect = video.getBoundingClientRect();
+    if (rect.width <= 80 || rect.height <= 80) return null;
+    if (isShownNode(video)) return rect;
     const style = getComputedStyle(video);
-    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0'
-      ? rect
-      : null;
+    if (style.display === 'none' || style.visibility === 'hidden') return null;
+    const parent = video.parentElement;
+    if (parent && parent.children) {
+      for (let i = 0; i < parent.children.length; i += 1) {
+        const child = parent.children[i];
+        if (child === video || String(child.tagName || '').toUpperCase() !== 'TT-VOD-SR-WRAP') {
+          continue;
+        }
+        if (!isShownNode(child)) continue;
+        const srRect = child.getBoundingClientRect();
+        if (srRect.width > 80 && srRect.height > 80) return rect;
+      }
+    }
+    return null;
   };
 
   const visible = (video) => Boolean(visibleRect(video));

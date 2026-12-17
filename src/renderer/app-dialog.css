@@ -20,14 +20,6 @@
   background: var(--md-scrim, rgba(10, 8, 16, 0.56));
 }
 
-:root[data-low-spec='true'] *,
-:root[data-low-spec='true'] *::before,
-:root[data-low-spec='true'] *::after {
-  transition-duration: 0.001ms !important;
-  animation-duration: 0.001ms !important;
-  animation-iteration-count: 1 !important;
-}
-
 :root[data-low-spec='true'] .app-dialog-card {
   box-shadow: none !important;
 }
@@ -282,35 +274,6 @@ body.dialog-standalone .app-dialog-close {
 
 .app-dialog-body:empty {
   display: none;
-}
-
-.app-dialog-body::-webkit-scrollbar,
-.app-dialog-code-view::-webkit-scrollbar,
-.app-dialog-code-tabs::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.app-dialog-body::-webkit-scrollbar-track,
-.app-dialog-body::-webkit-scrollbar-corner,
-.app-dialog-code-view::-webkit-scrollbar-track,
-.app-dialog-code-view::-webkit-scrollbar-corner,
-.app-dialog-code-tabs::-webkit-scrollbar-track,
-.app-dialog-code-tabs::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-.app-dialog-body::-webkit-scrollbar-thumb,
-.app-dialog-code-view::-webkit-scrollbar-thumb,
-.app-dialog-code-tabs::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--md-outline-variant, #47405e) 85%, transparent);
-}
-
-.app-dialog-body::-webkit-scrollbar-thumb:hover,
-.app-dialog-code-view::-webkit-scrollbar-thumb:hover,
-.app-dialog-code-tabs::-webkit-scrollbar-thumb:hover {
-  background: var(--md-outline, #8c84a9);
 }
 
 .app-dialog-detail {

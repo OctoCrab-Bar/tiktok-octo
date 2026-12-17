@@ -45,7 +45,7 @@ shortcuts that make sense.
 Pre-built packages for all platforms are published on the
 [GitHub Releases page](https://github.com/octomood/tiktok-octo/releases/latest):
 
-- **Linux** — `AppImage` (`x86_64`) and `.deb` (`amd64`). When running from
+- **Linux** — `AppImage` (`x86_64`), `.deb` (`amd64`) and `.rpm` (`x86_64`). When running from
   `AppImage`, **Settings → Application** has an **Install in applications**
   button that copies the binary to `~/.local/bin`, installs icons, adds an app
   menu entry and registers the `tiktok-octo://` handler without `sudo`.
@@ -78,22 +78,22 @@ The repository also includes packaging manifests for manual Linux builds:
 
 ### Shell, Player & Viewing
 
-|                                               |                                                                                                                                                                                                                                                                                                                |
-| :-------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **🪟&nbsp; 52 px tonal title bar**            | Back / forward / reload / home, live page pill with unread count, quick playback &amp; tool groups, Settings pill and window controls. Dragging and double-click to maximise come for free.                                                                                                                    |
-| **🔐&nbsp; Real login &amp; profiles**        | Persistent `persist:octo-tiktok` session on disk plus isolated **Account profiles** — create and switch between accounts without restarting. Google, Apple, Facebook, X, VK, Kakao and LINE OAuth windows open on top of the app.                                                                              |
-| **🔎&nbsp; Find &amp; unified omnibox**       | <kbd>Ctrl</kbd>+<kbd>F</kbd> opens a compact tonal bar with a `1/3` counter (the page shifts down instead of being covered); <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the omnibox across commands, open tabs, watch history, bookmarks, creator notes, `@profiles` and TikTok search (`Shift+Enter` opens in a tab). |
-| **🗂️&nbsp; Mini-tabs ("Keep feed alive")**    | Creator profiles, search and TikTok Studio opened from the feed (plus middle-click, <kbd>Ctrl</kbd>+click and "Open in tab") open in lightweight tabs while keeping the feed at the exact same video and scroll position; toggle in **Settings → Page → Keep feed alive**.                                     |
-| **🎬&nbsp; PiP &amp; Floating player**        | Built-in always-on-top mini player (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) with auto-advance, scrub bar and adaptive sizing, plus support for TikTok's native **Floating player** (Document PiP) in a separate window that keeps playing when minimized.                                               |
-| **📌&nbsp; Always on top, tray &amp; launch** | Keep the feed above your work (survives restarts), hide or close to tray, start minimized and launch on system startup.                                                                                                                                                                                        |
-| **🔇&nbsp; Sound &amp; equalizer**            | Instant mute with a click, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> or media keys, 0–200 % volume slider for `<video>` and `<audio>`, audio output picker, speech/music equalizer, volume normalization (compressor) and mono mode for one earbud.                                                        |
-| **⏯️&nbsp; Frame step &amp; A–B loop**        | Step frame-by-frame while paused (<kbd>,</kbd> / <kbd>.</kbd> or panel buttons), loop an A–B segment and keep playback speed locked between videos.                                                                                                                                                            |
-| **🖼️&nbsp; Picture &amp; captions**           | Brightness, contrast, warm tone, sharpness and fit/fill. Captions toggle via the site's own button, while size, background and outline update without touching account settings.                                                                                                                               |
-| **🎞️&nbsp; Video quality**                    | Real stream resolution and bitrate plus HEVC support. On Linux, experimental VA-API hardware decoding in **Player** enables H.265 HD after a restart on supported GPUs.                                                                                                                                        |
-| **⏱️&nbsp; Sleep, focus &amp; ambient**       | Sleep timer (15/30/60 min, end of video or N videos with fade-out), idle auto-pause + `powerSaveBlocker`, **Focus mode** (15/25/50/90 min + breaks) and distraction-free **Ambient** mode on a second monitor.                                                                                                 |
-| **🚫&nbsp; Filters &amp; ad skip**            | Content filters by words, hashtags, authors, post types (**LIVE streams**, **photo carousels**) and video duration thresholds (shorter/longer than selected limits), plus optional **ad skipping** in the feed and PiP with a counter in **Settings → Viewing → Ads** (disabled by default).                   |
-| **🔳&nbsp; QR &amp; bar-only remote**         | Local offline QR code for the current video, plus **Bar only** mode — a compact remote without showing the page (title, play/pause, volume, PiP).                                                                                                                                                              |
-| **⌨️&nbsp; Keyboard, menu &amp; zoom**        | Player shortcuts (`J`/`L`, `K`/`Space`, `0–9`, `S`, `?`), arrow/wheel switching in fullscreen, remappable shortcut profiles, context menu with spellcheck and separate zoom sliders in **Settings → Page → Zoom**: interface scale (75–175 %) and video/page zoom (50–300 %).                                  |
+|                                               |                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| :-------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **🪟&nbsp; 52 px tonal title bar**            | Back / forward / reload / home, live page pill with unread count, quick playback &amp; tool groups, Settings pill and window controls. Dragging and double-click to maximise come for free.                                                                                                                                                                                                                                                                      |
+| **🔐&nbsp; Real login &amp; profiles**        | Persistent `persist:octo-tiktok` session on disk plus isolated **Account profiles** — create and switch between accounts without restarting. Google, Apple, Facebook, X, VK, Kakao and LINE OAuth windows open on top of the app.                                                                                                                                                                                                                                |
+| **🔎&nbsp; Find &amp; unified omnibox**       | <kbd>Ctrl</kbd>+<kbd>F</kbd> opens a compact tonal bar with a `1/3` counter (the page shifts down instead of being covered); <kbd>Ctrl</kbd>+<kbd>K</kbd> opens the omnibox across commands, open tabs, watch history, bookmarks, creator notes, `@profiles` and TikTok search (`Shift+Enter` opens in a tab).                                                                                                                                                   |
+| **🗂️&nbsp; Mini-tabs ("Keep feed alive")**    | Creator profiles, search and TikTok Studio opened from the feed (plus middle-click, <kbd>Ctrl</kbd>+click and "Open in tab") open in lightweight tabs while keeping the feed at the exact same video and scroll position; toggle in **Settings → Page → Keep feed alive**.                                                                                                                                                                                       |
+| **🎬&nbsp; PiP &amp; Floating player**        | Built-in mini player (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) with always-on-top pin (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>), hideable control bar for pure-video view (<kbd>F9</kbd> or bar button, peeks on top-edge hover), auto-advance, mouse wheel and vertical swipe switching, scrub bar and adaptive sizing, plus support for TikTok's native **Floating player** (Document PiP) in a separate window that keeps playing when minimized. |
+| **📌&nbsp; Always on top, tray &amp; launch** | Keep the feed above your work (survives restarts), hide or close to tray, start minimized and launch on system startup.                                                                                                                                                                                                                                                                                                                                          |
+| **🔇&nbsp; Sound &amp; equalizer**            | Instant mute with a click, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>M</kbd> or media keys, 0–200 % volume slider for `<video>` and `<audio>`, audio output picker, speech/music equalizer, volume normalization (compressor) and mono mode for one earbud.                                                                                                                                                                                                          |
+| **⏯️&nbsp; Frame step &amp; A–B loop**        | Step frame-by-frame while paused (<kbd>,</kbd> / <kbd>.</kbd> or panel buttons), loop an A–B segment and keep playback speed locked between videos.                                                                                                                                                                                                                                                                                                              |
+| **🖼️&nbsp; Picture &amp; captions**           | Brightness, contrast, warm tone, sharpness, GPU sharpness boost (WebGL upscaling and adaptive RCAS sharpening) and fit/fill. Captions toggle via the site's own button, while size, background and outline update without touching account settings.                                                                                                                                                                                                             |
+| **🎞️&nbsp; Video quality**                    | Real stream resolution and bitrate plus HEVC support. On Linux, experimental VA-API hardware decoding in **Player** enables H.265 HD after a restart on supported GPUs.                                                                                                                                                                                                                                                                                          |
+| **⏱️&nbsp; Sleep, focus &amp; ambient**       | Sleep timer (15/30/60 min, end of video or N videos with fade-out), idle auto-pause + `powerSaveBlocker`, **Focus mode** (15/25/50/90 min + breaks) and distraction-free **Ambient** mode on a second monitor.                                                                                                                                                                                                                                                   |
+| **🚫&nbsp; Filters &amp; ad skip**            | Content filters by words, hashtags, authors, post types (**LIVE streams**, **photo carousels**) and video duration thresholds (shorter/longer than selected limits), plus optional **ad skipping** in the feed and PiP with a counter in **Settings → Viewing → Ads** (disabled by default).                                                                                                                                                                     |
+| **🔳&nbsp; QR &amp; bar-only remote**         | Local offline QR code for the current video, plus **Bar only** mode — a compact remote without showing the page (title, play/pause, volume, PiP).                                                                                                                                                                                                                                                                                                                |
+| **⌨️&nbsp; Keyboard, menu &amp; zoom**        | Player shortcuts (`J`/`L`, `K`/`Space`, `0–9`, `S`, `?`), arrow/wheel switching in fullscreen, remappable shortcut profiles, context menu with spellcheck and separate zoom sliders in **Settings → Page → Zoom**: interface scale (75–175 %) and video/page zoom (50–300 %).                                                                                                                                                                                    |
 
 ### Chat, Library & Media
 
@@ -122,7 +122,9 @@ The repository also includes packaging manifests for manual Linux builds:
 
 ### Settings & Find
 
-The **Settings** overlay opens from the title-bar pill, sidebar item or with
+The **Settings** overlay opens from the title-bar pill (or from the bottom sidebar
+button when the title bar is hidden with <kbd>F9</kbd>, while **TikTok settings**
+in the sidebar opens TikTok's own account settings) or with
 <kbd>Ctrl</kbd>+<kbd>,</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>)
 over the feed: grouped sections live in the left rail (auto-collapsing on narrow
 windows), setting cards sit on the right, and header search filters every
@@ -152,11 +154,30 @@ recommendation feed adapts to the selected country even when the site UI
 language or proxy location differs, and can route the session through a proxy
 you provide.
 
-On first launch an MD3 **setup wizard** opens: pick the interface language, flip
-the “Use a proxy” switch, enable the experimental DPI bypass, or choose
-**DNS (DoH) for bypass**. You can skip it and reopen it later from the Region
-section or the command palette.
+On first launch an MD3 **setup wizard** opens: pick the interface language,
+enable the built-in RU bypass (**VLESS + Reality**), or flip the “Use a proxy”
+switch. You can skip it and reopen it later from the Region section or the command
+palette.
 
+- **Built-in bypass (RU)** — runs a local SOCKS5 tunnel used only by TikTok Octo
+  without touching system-wide networking (`sing-box` is downloaded on demand with
+  SHA-256 verification, live MB/speed progress, and instant cancel):
+  - **RU bypass (VLESS Reality, free)** — one-click mode that fetches fresh
+    community VLESS + Reality nodes and uses native `sing-box` `urltest` to pick
+    a fast live server that reaches TikTok. Limitation: nodes are public
+    community relays (HTTPS to TikTok stays end-to-end encrypted, but exit nodes
+    see SNI domains) — for maximum privacy and stability, paste your own key or
+    subscription.
+  - **Cloudflare WARP (free)** — one-click automatic registration via `sing-box`
+    with local AmneziaWG junk pre-packets before WireGuard handshakes and
+    endpoint/port rotation. Limitation: some ISPs block Cloudflare ranges
+    entirely — use “RU bypass” or your own key in that case.
+  - **Keys & subscriptions** — paste `vless://` (including Reality),
+    `trojan://`, `ss://`, `hy2://`, `vmess://`, `tuic://`, `wg://` links or an
+    HTTPS subscription URL with **automatic best-node selection** (`urltest`),
+    manual switching, and list refresh. Keys and secrets are encrypted via the OS
+    keystore when available and are never included in settings exports, backups,
+    or logs.
 - Presets: 230 countries and territories worldwide (with instant search in the
   dropdown and continent submenus in the tray, plus “View → Region” on macOS).
 - The proxy field accepts `socks5://host:port`, `http://host:port` and
@@ -180,20 +201,20 @@ section or the command palette.
   by name: if TikTok is unreachable by IP or restricted for your region, you need
   a proxy or VPN.
 - **DNS (DoH) for bypass** (under **Experimental** and in the first-launch
-  wizard) — choose a DoH resolver
-  inside the local TLS-fragmenting tunnel: `dns.malw.link (SNI proxy)`, its
-  `Cloudflare Gateway` mirror, `Comss.one DNS`, `AdGuard DNS`, `Quad9 DNS`,
-  `Google DNS (8.8.8.8)`, `Cloudflare DNS (1.1.1.1)`, or a custom HTTPS DoH
-  address. Off by default: `dns.malw.link` routes `www.tiktok.com` through a
-  third-party SNI proxy; enabling any preset disables your custom proxy.
+  wizard) — choose a DoH resolver over the local tunnel:
+  `dns.malw.link (SNI proxy)`, its `Cloudflare Gateway` mirror, `Comss.one DNS`,
+  `AdGuard DNS`, `Quad9 DNS`, `Google DNS (8.8.8.8)`, `Cloudflare DNS (1.1.1.1)`,
+  or a custom HTTPS DoH address. Off by default: `dns.malw.link` routes TikTok
+  infrastructure domains through a third-party SNI proxy without splitting TLS
+  records (unless DPI bypass is enabled separately); enabling any preset disables
+  custom proxy and built-in bypass.
 - **Check external IP** and **Connection test** run through the active session
-  and proxy/DPI mode, showing latency and the IP/country TikTok sees.
+  and bypass/proxy mode, showing latency and the IP/country TikTok sees.
 - **Reset site data** removes TikTok cookies, HTTP/asset cache and storage after a
   confirmation. You will have to sign in again, and the site re-detects the
   region from the current IP. To clear only cached static assets without signing out, delete **TikTok assets cache** under **Privacy**.
-- **The preset alone does not change your IP.** Without a proxy or a system-wide
-  VPN, the site still sees your real address; the app bundles no proxy list and
-  no VPN.
+- **The preset alone does not change your IP.** Without built-in bypass, a proxy
+  or a system-wide VPN, the site still sees your real address.
 
 ## Language
 
@@ -452,7 +473,7 @@ npm run dev      # run with page logs
 ## Build & release
 
 ```bash
-npm run dist:linux   # AppImage + deb
+npm run dist:linux   # AppImage + deb + rpm
 npm run dist:win     # NSIS installer + portable
 npm run dist:mac     # dmg + zip
 ```
@@ -652,7 +673,11 @@ Small things that took actual work:
   it needs a GPU and driver with VA-API, and if frames freeze, turn it back off.
   On Windows and macOS the system decoder works without this setting.
   Sharpness emphasises the edges of the received frame; it does not raise the
-  resolution.
+  resolution. The **"Sharpness boost"** switch in **Picture** runs GPU upscaling
+  and adaptive sharpening via WebGL (like AMD FSR), though it cannot invent detail
+  missing from the compressed stream, requires hardware WebGL and only applies to
+  videos whose frames the browser allows reading (`blob:` or CORS); restricted
+  videos stay as is.
 - **Captions and the publish date** depend on TikTok's markup: the app looks for
   the caption button by signals on the page (without them captions are not
   toggled blindly), and reads the publish date from markup, card metadata or

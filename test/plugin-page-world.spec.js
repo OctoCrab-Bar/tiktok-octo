@@ -5,6 +5,7 @@ const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * octo.page.run в живом Electron:
@@ -129,11 +130,7 @@ test('page.run: CSP мира и замки останавливают обход
     );
     const sitePage = await waitForWindow(app, (candidate) => candidate.url() === home, 'сайт');
     await expect.poll(() => sitePage.evaluate(() => document.readyState === 'complete')).toBe(true);
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith(`octo-plugin://${PLUGIN.id}/`),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, PLUGIN.id, { label: 'хост плагина' });
 
     const probe = async (name, code) => {
       const attr = `data-probe-${name.toLowerCase()}`;

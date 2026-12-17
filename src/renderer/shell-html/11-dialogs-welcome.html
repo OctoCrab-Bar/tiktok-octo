@@ -1,0 +1,287 @@
+    <div class="palette" id="palette" hidden>
+      <div class="palette-backdrop" aria-hidden="true"></div>
+      <div class="palette-card" role="dialog" aria-modal="true" aria-label="Палитра команд">
+        <div class="palette-search">
+          <svg
+            class="palette-icon"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.7"
+            stroke-linecap="round"
+            aria-hidden="true"
+          >
+            <circle cx="9" cy="9" r="5.2" />
+            <path d="m13 13 4 4" />
+          </svg>
+          <input
+            id="paletteInput"
+            class="palette-input"
+            type="text"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-controls="paletteList"
+            aria-expanded="false"
+            placeholder="Команда, @автор, история или закладка…"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label="Поиск команды"
+          />
+          <kbd class="palette-esc">Esc</kbd>
+        </div>
+        <div class="palette-list" id="paletteList" role="listbox" aria-label="Команды"></div>
+        <div class="palette-foot">
+          <span>↑↓ выбрать</span>
+          <span>Enter выполнить</span>
+          <span>Shift+Enter во вкладке</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="plugin-dialog" id="pluginDialog" hidden>
+      <div class="palette-backdrop" id="pluginDialogBackdrop" aria-hidden="true"></div>
+      <div
+        class="plugin-dialog-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pluginDialogTitle"
+      >
+        <div class="plugin-dialog-head">
+          <span class="plugin-dialog-eyebrow" id="pluginDialogSource"></span>
+          <h2 class="plugin-dialog-title" id="pluginDialogTitle"></h2>
+          <p class="plugin-dialog-message" id="pluginDialogMessage" hidden></p>
+        </div>
+        <div class="plugin-dialog-body" id="pluginDialogBody">
+          <input
+            id="pluginDialogInput"
+            class="panel-input plugin-dialog-input"
+            type="text"
+            spellcheck="false"
+            autocomplete="off"
+            hidden
+          />
+          <div
+            class="palette-list plugin-dialog-list"
+            id="pluginDialogList"
+            role="listbox"
+            hidden
+          ></div>
+        </div>
+        <div class="plugin-dialog-actions" id="pluginDialogActions">
+          <button type="button" class="welcome-btn" id="pluginDialogCancel">Отмена</button>
+          <button type="button" class="primary welcome-btn" id="pluginDialogConfirm">ОК</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="app-dialog" id="appDialog" hidden>
+      <div class="app-dialog-backdrop" id="appDialogBackdrop" aria-hidden="true"></div>
+      <div class="app-dialog-card" role="dialog" aria-modal="true" aria-labelledby="appDialogTitle">
+        <header class="app-dialog-head">
+          <div class="app-dialog-badge" id="appDialogBadge" aria-hidden="true"></div>
+          <div class="app-dialog-head-copy">
+            <span class="app-dialog-eyebrow" id="appDialogEyebrow" hidden></span>
+            <h2 class="app-dialog-title" id="appDialogTitle"></h2>
+          </div>
+          <button
+            type="button"
+            class="app-dialog-close"
+            id="appDialogClose"
+            title="Закрыть"
+            aria-label="Закрыть"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+            >
+              <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+            </svg>
+          </button>
+        </header>
+        <div class="app-dialog-body" id="appDialogBody"></div>
+        <footer class="app-dialog-actions" id="appDialogActions"></footer>
+      </div>
+    </div>
+
+    <div class="loading-screen" id="loadingScreen" aria-hidden="true" hidden>
+      <div class="loading-stage">
+        <div class="loading-halo"></div>
+        <div class="loading-ring"></div>
+        <img
+          class="loading-logo"
+          src="assets/octo-logo-mark.png"
+          alt=""
+          width="60"
+          height="60"
+          draggable="false"
+        />
+      </div>
+    </div>
+
+    <div class="offline-screen" id="offlineScreen" role="alert" aria-live="assertive" hidden>
+      <div class="offline-card">
+        <div class="offline-icon-wrap" aria-hidden="true">
+          <svg
+            class="offline-icon"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M2.5 8.5a15 15 0 0 1 19 0" />
+            <path d="M5.5 12a10.5 10.5 0 0 1 13 0" />
+            <path d="M8.5 15.5a6 6 0 0 1 7 0" />
+            <path d="M12 19h.01" />
+            <path d="m3 3 18 18" />
+          </svg>
+        </div>
+        <h2>Нет соединения</h2>
+        <p>TikTok не загрузился. Проверьте интернет или прокси и попробуйте снова.</p>
+        <button type="button" class="primary" data-cmd="retryLoad">Повторить загрузку</button>
+      </div>
+    </div>
+
+    <div
+      class="welcome"
+      id="welcome"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="welcomeTitle"
+      hidden
+    >
+      <div class="welcome-card">
+        <div class="welcome-head">
+          <div class="welcome-logo-wrap">
+            <img
+              class="welcome-logo"
+              src="assets/octo-logo-mark.png"
+              alt=""
+              width="40"
+              height="40"
+            />
+          </div>
+          <div class="welcome-head-copy">
+            <h2 id="welcomeTitle">Добро пожаловать в TikTok Octo</h2>
+            <p class="welcome-note">
+              Выберите язык интерфейса. Прокси нужен, только если TikTok не открывается без него.
+            </p>
+          </div>
+        </div>
+
+        <div class="welcome-section">
+          <label class="welcome-field-label" for="welcomeLanguage">Язык интерфейса</label>
+          <select
+            id="welcomeLanguage"
+            class="panel-select panel-select--wide"
+            aria-label="Язык интерфейса"
+          ></select>
+        </div>
+
+        <div class="welcome-section">
+          <div class="welcome-toggle-row">
+            <div class="welcome-toggle-copy">
+              <span class="welcome-toggle-label" id="welcomeWarpLabel"
+                >Встроенный обход РФ (бесплатно)</span
+              >
+              <span class="welcome-toggle-sub" id="welcomeWarpSub"
+                >Меняет IP только для TikTok Octo через бесплатный VLESS+Reality (публичный узел
+                подбирается автоматически; движок sing-box скачается при первом включении).</span
+              >
+            </div>
+            <button
+              type="button"
+              class="panel-row welcome-toggle"
+              id="welcomeWarpToggle"
+              role="switch"
+              aria-checked="false"
+              aria-labelledby="welcomeWarpLabel"
+            >
+              <span class="switch" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="panel-note" id="welcomeWarpStatus" data-i18n-skip hidden></p>
+          <div class="bypass-progress" id="welcomeWarpProgress" hidden>
+            <div class="bypass-progress-fill" id="welcomeWarpProgressFill"></div>
+          </div>
+
+          <div class="welcome-divider" aria-hidden="true"></div>
+
+          <div class="welcome-toggle-row">
+            <span class="welcome-toggle-label" id="welcomeProxyLabel">Использовать прокси</span>
+            <button
+              type="button"
+              class="panel-row welcome-toggle"
+              id="welcomeProxyToggle"
+              role="switch"
+              aria-checked="false"
+              aria-labelledby="welcomeProxyLabel"
+            >
+              <span class="switch" aria-hidden="true"></span>
+            </button>
+          </div>
+
+          <div class="welcome-proxy" id="welcomeProxyFields" hidden>
+            <div class="panel-field">
+              <label class="panel-field-label" for="welcomeProxy">Адрес прокси</label>
+              <input
+                id="welcomeProxy"
+                class="panel-input"
+                type="text"
+                placeholder="socks5://127.0.0.1:1080"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="Адрес прокси"
+              />
+            </div>
+            <button type="button" class="panel-row welcome-discover" id="welcomeDiscover">
+              <span class="panel-row-label">Найти локальный прокси</span>
+            </button>
+            <p class="panel-note" id="welcomeScanState" aria-live="polite" hidden></p>
+            <select
+              id="welcomeFound"
+              class="panel-select panel-select--wide"
+              aria-label="Найденные прокси"
+              hidden
+            ></select>
+            <p class="panel-note" id="welcomeProxyHint">
+              Ищем клиент v2ray, Clash или Tor на портах localhost. Приложение ничего не скачивает
+              из сети.
+            </p>
+          </div>
+        </div>
+
+        <div class="welcome-actions">
+          <button type="button" class="welcome-btn" id="welcomeSkip">Пропустить</button>
+          <button type="button" class="primary welcome-btn" id="welcomeContinue">Продолжить</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="comp-picker-highlight" id="compPickerHighlight" hidden>
+      <span class="comp-picker-tag" id="compPickerTag" data-i18n-skip></span>
+    </div>
+    <div class="comp-picker-bar" id="compPickerBar" hidden>
+      <span class="comp-picker-status" id="compPickerStatus"
+        >Кликните на любой элемент · Alt+клик нажимает кнопку</span
+      >
+      <div class="comp-picker-actions">
+        <button type="button" class="panel-inline-btn" id="compPickerTogglePanel">
+          Скрыть панель
+        </button>
+        <button type="button" class="panel-inline-btn" id="compPickerCancel">Отмена (Esc)</button>
+      </div>
+    </div>
+
+    <div
+      class="chat-resize"
+      id="chatResize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Изменить ширину чата"
+      tabindex="0"
+      hidden
+    ></div>

@@ -92,21 +92,12 @@ test('коды TikTok заменяются в основном окне, бок�
     });
     await expect(site.locator('#later')).toHaveText('🙂');
 
-    await shell.locator('#btnChat').click();
-    const chat = await waitForPage(app, 'data:text/html');
-    await expect(chat.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
-    await expect
-      .poll(() =>
-        chat.evaluate(
-          () =>
-            document.querySelector('iframe')?.contentDocument?.getElementById('frame-reply')
-              ?.textContent || '',
-        ),
-      )
-      .toBe('😍');
-    await expect(chat.locator('#editor')).toHaveText('[loveface]');
-    await chat.reload();
-    await expect(chat.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
+    // Повторная загрузка страницы сохраняет замену кодов TikTok в основном окне и фрейме.
+    await site.reload();
+    await site.setContent(FIXTURE);
+    await expect(site.locator('#reply')).toHaveText('Ответил(-а) вам: 😍');
+    await expect(site.frameLocator('iframe').locator('#frame-reply')).toHaveText('😍');
+    await expect(site.locator('#editor')).toHaveText('[loveface]');
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

@@ -1,6 +1,6 @@
 /* ---------------------------------------------------------------------------
    Менеджер плагинов: Material Design 3 Expressive, компактная двухпанельная раскладка.
-   Разделяет с #panel токены темы из styles.css и поддерживает тёмную/светлую темы и RTL.
+   Разделяет с #panel токены темы из styles/tokens.css и поддерживает тёмную/светлую темы и RTL.
    --------------------------------------------------------------------------- */
 
 .panel--plugins .panel-dialog {
@@ -1458,38 +1458,6 @@
   width: 20px;
   height: 20px;
   transform: translateX(16px);
-}
-
-/* --- Тонкие тематические скроллбары --------------------------------------- */
-
-.plugins-list::-webkit-scrollbar,
-.plugin-detail-body::-webkit-scrollbar,
-.plugins-settings-view::-webkit-scrollbar,
-.panel--plugins .plugin-logs::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.plugins-list::-webkit-scrollbar-track,
-.plugin-detail-body::-webkit-scrollbar-track,
-.plugins-settings-view::-webkit-scrollbar-track,
-.panel--plugins .plugin-logs::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.plugins-list::-webkit-scrollbar-thumb,
-.plugin-detail-body::-webkit-scrollbar-thumb,
-.plugins-settings-view::-webkit-scrollbar-thumb,
-.panel--plugins .plugin-logs::-webkit-scrollbar-thumb {
-  border-radius: 9999px;
-  background: color-mix(in srgb, var(--md-outline-variant) 65%, transparent);
-}
-
-.plugins-list::-webkit-scrollbar-thumb:hover,
-.plugin-detail-body::-webkit-scrollbar-thumb:hover,
-.plugins-settings-view::-webkit-scrollbar-thumb:hover,
-.panel--plugins .plugin-logs::-webkit-scrollbar-thumb:hover {
-  background: var(--md-outline);
 }
 
 /* --- Компактный select (md3-select.js) ------------------------------------ */

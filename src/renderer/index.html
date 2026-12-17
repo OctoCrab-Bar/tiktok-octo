@@ -9,7 +9,18 @@
     <title>TikTok Octo</title>
     <link rel="icon" href="assets/octo-logo-mark.png" />
     <link rel="stylesheet" href="fonts.css" />
-    <link rel="stylesheet" href="styles.css" />
+    <link rel="stylesheet" href="styles/tokens.css" />
+    <link rel="stylesheet" href="styles/base.css" />
+    <link rel="stylesheet" href="styles/chrome.css" />
+    <link rel="stylesheet" href="styles/popovers.css" />
+    <link rel="stylesheet" href="styles/settings-layout.css" />
+    <link rel="stylesheet" href="styles/settings-controls.css" />
+    <link rel="stylesheet" href="styles/settings-widgets.css" />
+    <link rel="stylesheet" href="styles/sidenav.css" />
+    <link rel="stylesheet" href="styles/welcome.css" />
+    <link rel="stylesheet" href="styles/theme-editor.css" />
+    <link rel="stylesheet" href="styles/ui-custom-runtime.css" />
+    <link rel="stylesheet" href="styles/agent.css" />
     <link rel="stylesheet" href="md3-select.css" />
     <link rel="stylesheet" href="plugins.css" />
     <link rel="stylesheet" href="app-dialog.css" />
@@ -249,10 +260,51 @@
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-              <path d="M3 7.5V5a2 2 0 0 1 2-2h2.5" />
-              <path d="M17 7.5V5a2 2 0 0 0-2-2h-2.5" />
-              <path d="M3 12.5V15a2 2 0 0 0 2 2h2.5" />
-              <path d="M17 12.5V15a2 2 0 0 1-2 2h-2.5" />
+              <rect x="3" y="4.5" width="14" height="11" rx="2" />
+              <rect x="7" y="7" width="6" height="6" rx="1" stroke-dasharray="2 1.5" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn is-on"
+            id="btnPipTop"
+            title="Поверх всех окон в PiP (Ctrl+Shift+O)"
+            aria-label="Поверх всех окон в PiP"
+            aria-pressed="true"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M12 17v5" />
+              <path
+                d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"
+              />
+            </svg>
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnPipHideBar"
+            title="Скрыть полосу PiP (F9)"
+            aria-label="Скрыть полосу PiP"
+            aria-pressed="false"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="4" width="14" height="12" rx="2" />
+              <path d="M3 8h14" />
+              <path d="M10 14V10M8 12l2-2 2 2" />
             </svg>
           </button>
           <button
@@ -266,10 +318,12 @@
               viewBox="0 0 20 20"
               fill="none"
               stroke="currentColor"
-              stroke-width="1.7"
+              stroke-width="1.6"
               stroke-linecap="round"
+              stroke-linejoin="round"
             >
-              <path d="M5.8 5.8l8.4 8.4M14.2 5.8l-8.4 8.4" />
+              <rect x="3.5" y="4.5" width="13" height="11" rx="2" />
+              <path d="M12.5 11.5L7.5 8M7.5 8h3.2M7.5 8v3.2" />
             </svg>
           </button>
         </div>
@@ -492,29 +546,6 @@
         </div>
 
         <div class="tools" id="toolsGroup" aria-label="Инструменты">
-          <button
-            type="button"
-            class="icon-btn panel-toggle"
-            id="btnStickers"
-            title="Картинки в чат"
-            aria-label="Отправить картинку в чат"
-            aria-pressed="false"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="1.9"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z" />
-              <path d="M14 3v4a2 2 0 0 0 2 2h4" />
-              <path d="M8 13h.01M16 13h.01" stroke-width="2.4" />
-              <path d="M9.5 16.5c.8.8 1.6 1 2.5 1s1.7-.2 2.5-1" />
-            </svg>
-          </button>
-
           <button
             type="button"
             class="icon-btn panel-toggle"
@@ -1368,7 +1399,6 @@
         </button>
       </div>
     </div>
-
     <aside class="app-sidenav" id="appSideNav" aria-label="Навигация">
       <div class="app-sidenav-head">
         <div class="app-sidenav-brand">
@@ -1616,7 +1646,12 @@
           </span>
           <span class="app-sidenav-label">Профиль</span>
         </button>
-        <button type="button" class="app-sidenav-item" data-sidenav="settings" title="Настройки">
+        <button
+          type="button"
+          class="app-sidenav-item"
+          data-sidenav="settings"
+          title="Настройки TikTok"
+        >
           <span class="app-sidenav-icon" aria-hidden="true">
             <svg
               viewBox="0 0 24 24"
@@ -1633,7 +1668,7 @@
               />
             </svg>
           </span>
-          <span class="app-sidenav-label">Настройки</span>
+          <span class="app-sidenav-label">Настройки TikTok</span>
         </button>
       </nav>
       <div class="app-sidenav-foot" id="appSideNavFoot">
@@ -1702,6 +1737,30 @@
             <span class="app-sidenav-quick-label">Загрузки</span>
           </button>
         </div>
+        <button
+          type="button"
+          class="app-sidenav-quick app-sidenav-quick--wide app-sidenav-quick--bottom"
+          id="btnSideNavOctoSettings"
+          data-sidenav-quick="panel"
+          title="Настройки TikTok Octo"
+          hidden
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path
+              d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"
+            />
+          </svg>
+          <span class="app-sidenav-quick-label">Настройки TikTok Octo</span>
+        </button>
       </div>
     </aside>
 
@@ -1792,7 +1851,6 @@
           >
             Ничего не найдено
           </p>
-
           <section class="panel-cat" data-cat="page">
             <button
               type="button"
@@ -1872,21 +1930,6 @@
                 data-cmd="chatDock"
               >
                 <span class="panel-row-label">Чат поджимает ленту</span>
-                <span class="switch" aria-hidden="true"></span>
-              </button>
-              <button
-                type="button"
-                class="panel-row panel-row--hinted"
-                id="rowChatCustomUi"
-                role="switch"
-                aria-checked="true"
-                data-cmd="chatCustomUi"
-              >
-                <span class="panel-row-label">Кастомный интерфейс чата</span>
-                <span class="panel-row-sub"
-                  >Клиентский интерфейс поверх веб-движка; отключите, чтобы вернуть веб-чат
-                  TikTok</span
-                >
                 <span class="switch" aria-hidden="true"></span>
               </button>
               <button
@@ -2125,6 +2168,28 @@
                 data-cmd="pipAdaptive"
               >
                 <span class="panel-row-label">Адаптивный PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipOnTop"
+                role="switch"
+                aria-checked="true"
+                data-cmd="pipOnTop"
+              >
+                <span class="panel-row-label">Поверх окон в PiP</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowPipBarHidden"
+                role="switch"
+                aria-checked="false"
+                data-cmd="pipBarToggle"
+              >
+                <span class="panel-row-label">Скрывать полосу в PiP</span>
                 <span class="switch" aria-hidden="true"></span>
               </button>
               <button
@@ -2387,6 +2452,28 @@
                 На Linux включает системный декодер HEVC. Применяется после перезапуска; если кадры
                 замирают, выключите.
               </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowReelVeil"
+                role="switch"
+                aria-checked="true"
+                data-cmd="reelVeil"
+              >
+                <span class="panel-row-label">Затемнение при перелистывании</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowSmoothScroll"
+                role="switch"
+                aria-checked="true"
+                data-cmd="smoothScroll"
+              >
+                <span class="panel-row-label">Плавная прокрутка ленты</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
             </div>
           </section>
 
@@ -2595,6 +2682,21 @@
                   </button>
                 </span>
               </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowUpscale"
+                role="switch"
+                aria-checked="false"
+                data-player-toggle="upscale"
+              >
+                <span class="panel-row-label">Повышение чёткости</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <p class="panel-note" id="upscaleNote">
+                Апскейл и адаптивная резкость на видеокарте (как AMD FSR). Ползунок «Резкость»
+                задаёт силу.
+              </p>
               <button type="button" class="panel-row" data-cmd="pictureEnhance">
                 <span class="panel-row-label">Улучшить картинку</span>
               </button>
@@ -5194,9 +5296,130 @@
               </div>
               <p class="panel-note">
                 Подстраивает язык запросов, часовой пояс, геолокацию и регион ленты TikTok под
-                выбранную страну. Для смены IP и отвязки от истории аккаунта используйте прокси или
-                отдельный профиль.
+                выбранную страну. Для смены IP и отвязки от истории аккаунта используйте встроенный
+                обход, прокси или отдельный профиль.
               </p>
+              <h3 class="panel-subhead">Встроенный обход (РФ)</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassRf"
+                role="switch"
+                aria-checked="false"
+                data-cmd="bypassRfToggle"
+              >
+                <span class="panel-row-label">Обход РФ (VLESS Reality, бесплатно)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassWarp"
+                role="switch"
+                aria-checked="false"
+                data-cmd="bypassWarpToggle"
+              >
+                <span class="panel-row-label">Cloudflare WARP (бесплатно)</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="bypass-status-card" id="bypassStatusCard" hidden>
+                <div class="bypass-status-head">
+                  <span class="bypass-status-dot" aria-hidden="true"></span>
+                  <span class="bypass-status-text" id="bypassStatusLine" data-i18n-skip></span>
+                  <span class="bypass-status-meta" id="bypassStatusMeta" data-i18n-skip></span>
+                </div>
+                <div
+                  class="bypass-progress"
+                  id="bypassProgressTrack"
+                  role="progressbar"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  aria-valuenow="0"
+                  hidden
+                >
+                  <div class="bypass-progress-fill" id="bypassProgressFill"></div>
+                </div>
+              </div>
+              <div class="panel-field">
+                <label class="panel-field-label" for="bypassUriInput">
+                  Ключ или подписка (VLESS / Trojan / SS / Hy2)
+                </label>
+                <input
+                  id="bypassUriInput"
+                  class="panel-input"
+                  type="text"
+                  placeholder="vless://... или https://... подписка"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label="Ключ или подписка для обхода"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" data-cmd="bypassApplyInput">
+                    Подключить
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassRfRefresh"
+                    data-cmd="bypassRfRefresh"
+                    hidden
+                  >
+                    Другой узел РФ
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassWarpRotate"
+                    data-cmd="bypassWarpRotate"
+                    hidden
+                  >
+                    Сменить узел WARP
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassRefreshSub"
+                    data-cmd="bypassRefreshSub"
+                    hidden
+                  >
+                    Обновить подписку
+                  </button>
+                  <button
+                    type="button"
+                    class="panel-mini"
+                    id="btnBypassDisable"
+                    data-cmd="bypassDisable"
+                    hidden
+                  >
+                    Выключить
+                  </button>
+                </div>
+              </div>
+              <div class="panel-row panel-row--static" id="bypassNodeRow" hidden>
+                <label class="panel-row-label" for="bypassNodeSelect">Узел обхода</label>
+                <select
+                  id="bypassNodeSelect"
+                  class="panel-select"
+                  aria-label="Узел обхода"
+                ></select>
+              </div>
+              <p class="panel-note" id="bypassStateNote">
+                Меняет внешний IP только для TikTok Octo через sing-box (скачивается по запросу с
+                проверкой SHA-256). Бесплатный обход РФ сам выбирает живой публичный узел
+                VLESS+Reality; HTTPS до TikTok шифруется, но для максимальной приватности и скорости
+                вставьте свой ключ или подписку.
+              </p>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowBypassRemoveEngine"
+                data-cmd="bypassRemoveEngine"
+                hidden
+              >
+                <span class="panel-row-label">Удалить движок обхода</span>
+                <span class="panel-value" id="bypassEngineVersion" data-i18n-skip></span>
+              </button>
+              <h3 class="panel-subhead">Свой прокси и локальный DPI</h3>
               <div class="panel-field">
                 <label class="panel-field-label" for="regionProxy">Прокси для смены IP</label>
                 <input
@@ -6150,7 +6373,6 @@
         </div>
       </div>
     </div>
-
     <div
       class="panel panel--plugins"
       id="pluginsPanel"
@@ -6764,6 +6986,34 @@
 
         <div class="welcome-section">
           <div class="welcome-toggle-row">
+            <div class="welcome-toggle-copy">
+              <span class="welcome-toggle-label" id="welcomeWarpLabel"
+                >Встроенный обход РФ (бесплатно)</span
+              >
+              <span class="welcome-toggle-sub" id="welcomeWarpSub"
+                >Меняет IP только для TikTok Octo через бесплатный VLESS+Reality (публичный узел
+                подбирается автоматически; движок sing-box скачается при первом включении).</span
+              >
+            </div>
+            <button
+              type="button"
+              class="panel-row welcome-toggle"
+              id="welcomeWarpToggle"
+              role="switch"
+              aria-checked="false"
+              aria-labelledby="welcomeWarpLabel"
+            >
+              <span class="switch" aria-hidden="true"></span>
+            </button>
+          </div>
+          <p class="panel-note" id="welcomeWarpStatus" data-i18n-skip hidden></p>
+          <div class="bypass-progress" id="welcomeWarpProgress" hidden>
+            <div class="bypass-progress-fill" id="welcomeWarpProgressFill"></div>
+          </div>
+
+          <div class="welcome-divider" aria-hidden="true"></div>
+
+          <div class="welcome-toggle-row">
             <span class="welcome-toggle-label" id="welcomeProxyLabel">Использовать прокси</span>
             <button
               type="button"
@@ -6805,65 +7055,6 @@
               из сети.
             </p>
           </div>
-
-          <div class="welcome-divider" aria-hidden="true"></div>
-
-          <div class="welcome-toggle-row">
-            <div class="welcome-toggle-copy">
-              <span class="welcome-toggle-label" id="welcomeDpiLabel"
-                >Обход DPI (экспериментально)</span
-              >
-              <span class="welcome-toggle-sub" id="welcomeDpiSub"
-                >Не помогает обойти ограничения для пользователей из РФ — нужен прокси или
-                VPN.</span
-              >
-            </div>
-            <button
-              type="button"
-              class="panel-row welcome-toggle"
-              id="welcomeDpiToggle"
-              role="switch"
-              aria-checked="false"
-              aria-labelledby="welcomeDpiLabel"
-            >
-              <span class="switch" aria-hidden="true"></span>
-            </button>
-          </div>
-          <p class="panel-note welcome-dpi-note" id="welcomeDpiNote" hidden>
-            Без прокси и VPN: фрагментирует TLS и шифрует DNS. Помогает не всегда и не снимает
-            ограничения TikTok для пользователей из РФ.
-          </p>
-
-          <div class="welcome-divider" aria-hidden="true"></div>
-
-          <label class="welcome-field-label" for="welcomeDnsPreset">DNS (DoH) для обхода</label>
-          <select
-            id="welcomeDnsPreset"
-            class="panel-select panel-select--wide"
-            aria-label="DNS (DoH) для обхода"
-          ></select>
-          <div class="welcome-proxy" id="welcomeDnsCustomBox" hidden>
-            <div class="panel-field">
-              <label class="panel-field-label" for="welcomeDnsCustomInput">
-                Свой DoH-адрес (HTTPS)
-              </label>
-              <input
-                id="welcomeDnsCustomInput"
-                class="panel-input"
-                type="text"
-                placeholder="https://dns.example.com/dns-query"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label="Свой DoH-адрес"
-              />
-            </div>
-          </div>
-          <p class="welcome-toggle-sub welcome-dns-note" id="welcomeDnsNote">
-            Экспериментально: включает локальный туннель с фрагментацией TLS и разрешает домены
-            через выбранный DoH. Серверы dns.malw.link используют сторонний SNI-прокси для
-            www.tiktok.com; если один DNS не сработает, переключитесь на другой или укажите свой.
-            Выключает свой прокси.
-          </p>
         </div>
 
         <div class="welcome-actions">
@@ -6906,8 +7097,18 @@
     <script src="plugins.js"></script>
     <script src="app-dialog.js"></script>
     <script src="ui-custom-core.js"></script>
-    <script src="ui-custom.js"></script>
+    <script src="ui-custom/01-topbar.js"></script>
+    <script src="ui-custom/02-presets.js"></script>
+    <script src="ui-custom/03-picker-bind.js"></script>
+    <script src="ui-custom/04-render.js"></script>
     <script src="md3-progress.js"></script>
-    <script src="titlebar.js"></script>
+    <script src="shell/01-state.js"></script>
+    <script src="shell/02-agent.js"></script>
+    <script src="shell/03-theme.js"></script>
+    <script src="shell/04-palette.js"></script>
+    <script src="shell/05-chrome-nav.js"></script>
+    <script src="shell/06-popovers.js"></script>
+    <script src="shell/07-settings.js"></script>
+    <script src="shell/08-bootstrap.js"></script>
   </body>
 </html>

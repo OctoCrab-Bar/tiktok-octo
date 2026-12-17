@@ -68,9 +68,22 @@ test('store: кэш в памяти изолирует копии и сбрас�
     fs.writeFileSync(file, JSON.stringify({ language: 'de', nested: { flag: false, list: [9] } }));
     expect(store.readState()).toEqual({ language: 'de', nested: { flag: false, list: [9] } });
 
+    // readStateField: примитивы, значение по умолчанию и изоляция вложенных объектов.
+    expect(store.readStateField('language')).toBe('de');
+    expect(store.readStateField('missing', 'fallback')).toBe('fallback');
+    const nestedCopy = store.readStateField('nested');
+    nestedCopy.flag = true;
+    nestedCopy.list.push(42);
+    expect(store.readStateField('nested')).toEqual({ flag: false, list: [9] });
+
+    // Внешняя запись сбрасывает кэш и для readStateField().
+    fs.writeFileSync(file, JSON.stringify({ language: 'fr', nested: { flag: true, list: [7] } }));
+    expect(store.readStateField('language')).toBe('fr');
+
     // replaceState обновляет и диск, и кэш.
     store.replaceState({ restored: true });
     expect(store.readState()).toEqual({ restored: true });
+    expect(store.readStateField('restored')).toBe(true);
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ restored: true });
   } finally {
     loaded.restore();

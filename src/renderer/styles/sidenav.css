@@ -1,0 +1,679 @@
+/* Полоска ширины чата: между чатом и лентой */
+.chat-resize {
+  position: fixed;
+  top: var(--chrome-h);
+  bottom: 0;
+  width: 12px;
+  z-index: 4;
+  cursor: col-resize;
+  background: transparent;
+  -webkit-app-region: no-drag;
+}
+
+.chat-resize:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+/* --- Кастомное левое меню навигации (как в настройках) --------------------- */
+
+.app-sidenav {
+  position: fixed;
+  top: var(--chrome-h, 52px);
+  bottom: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  overflow: hidden;
+  isolation: isolate;
+  border-right: 0;
+  background: var(--md-surface-container-low);
+  -webkit-app-region: no-drag;
+}
+
+.app-sidenav[hidden],
+body.is-ambient .app-sidenav,
+body.is-pip .app-sidenav,
+body.is-bar .app-sidenav {
+  display: none !important;
+}
+
+:root[data-theme='dark'][data-amoled='true'] .app-sidenav {
+  background: var(--md-surface);
+}
+
+.app-sidenav-head {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px 8px;
+}
+
+.app-sidenav-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-inline-start: 4px;
+}
+
+.app-sidenav-logo {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.app-sidenav-brand-text {
+  overflow: hidden;
+  color: var(--md-on-surface);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-sidenav-toggle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-pill);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    transform 0.22s var(--md-ease-emphasized);
+}
+
+.app-sidenav-toggle svg {
+  width: 19px;
+  height: 19px;
+}
+
+.app-sidenav-toggle:hover {
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.app-sidenav-toggle:active {
+  background: var(--md-state-pressed);
+  transform: scale(0.94);
+}
+
+.app-sidenav-search {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  margin: 2px 12px 6px;
+  padding: 0 8px 0 12px;
+  border: 0;
+  border-radius: var(--md-shape-full);
+  background: color-mix(in srgb, var(--md-surface-container-high) 82%, var(--md-surface-container));
+  transition: background 0.16s var(--md-spring-effects-fast);
+}
+
+.app-sidenav-search:focus-within {
+  background: color-mix(in srgb, var(--md-primary) 12%, var(--md-surface-container-highest));
+}
+
+.app-sidenav-search-trigger {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+
+.app-sidenav-search-trigger svg {
+  width: 16px;
+  height: 16px;
+}
+
+.app-sidenav-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--md-on-surface);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  cursor: text;
+}
+
+.app-sidenav-search-input::placeholder {
+  color: var(--md-on-surface-variant);
+}
+
+.app-sidenav-search-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.app-sidenav-search-input:focus,
+.app-sidenav-search-input:focus-visible {
+  outline: none;
+}
+
+.app-sidenav-search-clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+
+.app-sidenav-search-clear[hidden] {
+  display: none;
+}
+
+.app-sidenav-search-clear svg {
+  width: 14px;
+  height: 14px;
+}
+
+.app-sidenav-search-clear:hover {
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.app-sidenav-nav {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 12px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 16px), transparent 100%);
+}
+
+.app-sidenav-nav::-webkit-scrollbar {
+  width: 6px;
+}
+
+.app-sidenav-nav::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: transparent;
+}
+
+.app-sidenav-nav:is(:hover, :focus-within)::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--md-outline-variant) 85%, transparent);
+}
+
+.app-sidenav-nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-sidenav-indicator {
+  position: absolute;
+  inset-inline: 12px;
+  top: 0;
+  height: 46px;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 0;
+  transition:
+    transform var(--ind-dur, 360ms) var(--md-spring-spatial-default),
+    height var(--md-dur-medium, 240ms) var(--md-ease-emphasized),
+    opacity 180ms var(--md-spring-effects-fast);
+}
+
+:root[data-theme='light'] .app-sidenav-indicator {
+  background: color-mix(in srgb, var(--md-secondary-container) 75%, var(--md-secondary));
+}
+
+.app-sidenav-group {
+  position: relative;
+  z-index: 1;
+  margin: 14px 10px 6px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 34%, transparent);
+  color: var(--md-primary);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.005em;
+  text-transform: none;
+  opacity: 1;
+  user-select: none;
+}
+
+.app-sidenav-group:first-of-type {
+  margin-top: 2px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.app-sidenav-item {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  height: 46px;
+  margin: 2px 0;
+  padding: 0 12px 0 7px;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: var(--md-shape-pill);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background 0.2s var(--md-ease-emphasized),
+    border-color 0.2s var(--md-ease-emphasized),
+    color 0.22s var(--md-ease-emphasized),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.22s var(--md-ease-emphasized);
+}
+
+.app-sidenav-item[hidden] {
+  display: none;
+}
+
+.app-sidenav-item:hover {
+  border-color: transparent;
+  background: var(--md-state-hover);
+  color: var(--md-on-surface);
+}
+
+.app-sidenav-item:active {
+  background: var(--md-state-pressed);
+  transform: scale(0.985);
+}
+
+.app-sidenav-item.is-current,
+.app-sidenav-item.is-current:hover {
+  border-color: transparent;
+  border-radius: var(--md-shape-pill);
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  font-weight: 600;
+}
+
+:root[data-theme='light'] .app-sidenav-item.is-current,
+:root[data-theme='light'] .app-sidenav-item.is-current:hover {
+  background: color-mix(in srgb, var(--md-secondary-container) 75%, var(--md-secondary));
+}
+
+.app-sidenav-nav.has-indicator .app-sidenav-item.is-current,
+.app-sidenav-nav.has-indicator .app-sidenav-item.is-current:hover {
+  background: transparent;
+}
+
+.app-sidenav-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.3s var(--md-spring-spatial-fast);
+}
+
+.app-sidenav-icon svg {
+  width: 18px;
+  height: 18px;
+  transition:
+    transform 0.32s var(--md-spring-spatial-fast),
+    stroke-width 0.18s var(--md-spring-effects-fast);
+}
+
+.app-sidenav-item:hover .app-sidenav-icon {
+  border-radius: 12px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+}
+
+.app-sidenav-item.is-current .app-sidenav-icon,
+.app-sidenav-item.is-current:hover .app-sidenav-icon {
+  border-radius: var(--md-shape-pill);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  transform: scale(1.04);
+}
+
+.app-sidenav-item.is-current .app-sidenav-icon svg {
+  stroke-width: 2.15;
+  transform: scale(1.04);
+}
+
+.app-sidenav-item.is-current .app-sidenav-icon svg .ico-fill {
+  fill: color-mix(in srgb, currentColor 26%, transparent);
+}
+
+.app-sidenav-item.is-current .app-sidenav-icon svg .ico-fill--solid {
+  fill: currentColor;
+}
+
+.app-sidenav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-sidenav-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--md-shape-full);
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.app-sidenav-badge[hidden] {
+  display: none;
+}
+
+.app-sidenav-toggle:focus-visible,
+.app-sidenav-search-trigger:focus-visible,
+.app-sidenav-search-clear:focus-visible,
+.app-sidenav-item:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+/* Свёрнутый режим (узкий рельс иконок) */
+.app-sidenav.is-collapsed {
+  width: 72px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-head {
+  justify-content: center;
+  padding: 12px 10px 8px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-brand,
+.app-sidenav.is-collapsed .app-sidenav-group,
+.app-sidenav.is-collapsed .app-sidenav-label,
+.app-sidenav.is-collapsed .app-sidenav-search-input,
+.app-sidenav.is-collapsed .app-sidenav-search-clear {
+  display: none;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-search {
+  width: 44px;
+  height: 44px;
+  margin: 2px auto 8px;
+  padding: 0;
+  justify-content: center;
+  border-radius: var(--md-shape-pill);
+}
+
+.app-sidenav.is-collapsed .app-sidenav-search-trigger {
+  width: 100%;
+  height: 100%;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-nav {
+  padding: 6px 10px 20px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-indicator {
+  inset-inline: 0;
+  width: 44px;
+  height: 44px;
+  margin-inline: auto;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-item {
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  margin-inline: auto;
+  justify-content: center;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-icon,
+.app-sidenav.is-collapsed .app-sidenav-item:hover .app-sidenav-icon,
+.app-sidenav.is-collapsed .app-sidenav-item.is-current .app-sidenav-icon,
+.app-sidenav.is-collapsed .app-sidenav-item.is-current:hover .app-sidenav-icon {
+  width: 22px;
+  height: 22px;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  transform: none;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-badge {
+  position: absolute;
+  top: 5px;
+  right: 7px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+}
+
+.app-sidenav-foot {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px 12px;
+}
+
+.app-sidenav-quick-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+}
+
+.app-sidenav-quick {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast),
+    color 0.16s var(--md-spring-effects-fast),
+    border-radius 0.24s var(--md-shape-ease),
+    transform 0.3s var(--md-spring-spatial-fast);
+}
+
+.app-sidenav-quick[hidden] {
+  display: none;
+}
+
+.app-sidenav-quick--wide {
+  justify-content: flex-start;
+  padding: 0 10px 0 12px;
+  border-start-start-radius: 18px;
+  border-start-end-radius: 18px;
+  border-end-start-radius: 4px;
+  border-end-end-radius: 4px;
+}
+
+.app-sidenav-quick--bottom {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  border-end-start-radius: 18px;
+  border-end-end-radius: 18px;
+}
+
+.app-sidenav-quick-row > .app-sidenav-quick:first-child {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  border-end-start-radius: 18px;
+  border-end-end-radius: 4px;
+}
+
+.app-sidenav-quick-row > .app-sidenav-quick:last-child {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  border-end-start-radius: 4px;
+  border-end-end-radius: 18px;
+}
+
+.app-sidenav-quick:hover {
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+}
+
+.app-sidenav-quick:active {
+  border-radius: 12px;
+  transform: scale(0.96);
+}
+
+.app-sidenav-quick:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+.app-sidenav-quick svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.app-sidenav-quick-label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.app-sidenav-quick-kbd {
+  margin-inline-start: auto;
+  flex: none;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-foot {
+  padding: 8px 10px 12px;
+  align-items: center;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick-row {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  align-items: center;
+  gap: 2px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick {
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  border-radius: 4px;
+  justify-content: center;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick--wide {
+  border-start-start-radius: 16px;
+  border-start-end-radius: 16px;
+  border-end-start-radius: 4px;
+  border-end-end-radius: 4px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick--bottom {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick-row > .app-sidenav-quick:first-child {
+  border-radius: 4px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick-row > .app-sidenav-quick:last-child {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  border-end-start-radius: 16px;
+  border-end-end-radius: 16px;
+}
+
+.app-sidenav.is-collapsed .app-sidenav-quick-label,
+.app-sidenav.is-collapsed .app-sidenav-quick-kbd {
+  display: none;
+}
+
+[dir='rtl'] .app-sidenav-label {
+  text-align: right;
+}
+
+.chat-resize:hover,
+body.is-resizing-chat .chat-resize {
+  background: color-mix(in srgb, var(--md-primary) 55%, transparent);
+}
+
+body.is-resizing-chat {
+  cursor: col-resize;
+  user-select: none;
+}

@@ -172,6 +172,14 @@ const DRAG_HTML = `<!doctype html>
         window.__events.attached = file
           ? { name: file.name, size: file.size, type: file.type }
           : null;
+        if (file) {
+          const preview = document.createElement('img');
+          preview.setAttribute('data-e2e', 'attachment-preview');
+          preview.width = 16;
+          preview.height = 16;
+          preview.src = URL.createObjectURL(file);
+          document.body.append(preview);
+        }
       });
       document.querySelector('.StyledSendButton').addEventListener('click', () => {
         window.__events.sent += 1;
@@ -391,7 +399,7 @@ function iframePage(content) {
 
 async function openStickers(page) {
   await expect(page.locator('#panelVersion')).toContainText('v');
-  await page.click('#btnStickers');
+  await page.evaluate(() => window.octo.cmd('stickerPanel'));
   await expect(page.locator('#stickerPopover')).toBeVisible();
   await expect(page.locator('#panel')).toBeHidden();
   await expect(page.locator('#stickerPopoverGrid .sticker-tile')).toHaveCount(1);

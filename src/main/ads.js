@@ -309,8 +309,14 @@ const PAGE_SCRIPT = `(() => {
     return true;
   }
 
+  let scrollingUntil = 0;
+  const onSwipe = () => {
+    scrollingUntil = Date.now() + 420;
+  };
+
   function tick() {
     if (!running || document.visibilityState === 'hidden') return;
+    if (Date.now() < Math.max(scrollingUntil, Number(window.__octoSwipeUntil) || 0)) return;
 
     const marker = fromSelector() || fromText();
     if (!marker) return;
@@ -344,6 +350,8 @@ const PAGE_SCRIPT = `(() => {
 
   function start() {
     running = true;
+    window.addEventListener('scroll', onSwipe, { passive: true, capture: true });
+    window.addEventListener('wheel', onSwipe, { passive: true, capture: true });
     if (timer) clearInterval(timer);
     timer = setInterval(tick, 1200);
     tick();
@@ -351,6 +359,8 @@ const PAGE_SCRIPT = `(() => {
 
   function stop() {
     running = false;
+    window.removeEventListener('scroll', onSwipe, { capture: true });
+    window.removeEventListener('wheel', onSwipe, { capture: true });
     if (timer) clearInterval(timer);
     timer = null;
     if (noticeTimer) clearTimeout(noticeTimer);

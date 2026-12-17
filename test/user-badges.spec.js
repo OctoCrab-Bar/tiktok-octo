@@ -66,6 +66,15 @@ const SITE_PAGE = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <title>TikTok Badges Test</title>
+    <style>
+      .profile-head-wrap,
+      [data-e2e='user-subtitle'] {
+        display: inline-flex;
+        align-items: center;
+        overflow: hidden;
+        height: 22px;
+      }
+    </style>
   </head>
   <body>
     <nav>
@@ -73,7 +82,9 @@ const SITE_PAGE = `<!doctype html>
     </nav>
     <header>
       <h1 data-e2e="user-title">Churros</h1>
-      <h2 data-e2e="user-subtitle">churros_dev</h2>
+      <div class="profile-head-wrap">
+        <h2 data-e2e="user-subtitle">churros_dev</h2>
+      </div>
     </header>
     <section id="comments">
       <div data-e2e="comment-username-1">
@@ -173,6 +184,20 @@ test('бейджи сообщества отображаются у ников �
     const badgeBg = await creatorBadge.evaluate((el) => getComputedStyle(el).backgroundColor);
     expect(badgeBg).toBe('rgba(0, 0, 0, 0)');
 
+    // Обёртки с overflow: hidden в профиле снимают обрезку, а при наведении значок реально увеличивается.
+    const hostOverflow = await site.evaluate(() => ({
+      wrap: getComputedStyle(document.querySelector('.profile-head-wrap')).overflow,
+      subtitle: getComputedStyle(document.querySelector('[data-e2e="user-subtitle"]')).overflow,
+    }));
+    expect(hostOverflow).toEqual({ wrap: 'visible', subtitle: 'visible' });
+    const restBox = await creatorBadge.boundingBox();
+    expect(restBox.width).toBeCloseTo(22, 0);
+    await creatorBadge.hover();
+    await expect
+      .poll(async () => (await creatorBadge.boundingBox()).width)
+      .toBeGreaterThanOrEqual(26);
+    await site.mouse.move(0, 0);
+
     // Навигационный пункт сайдбара не должен получать бейдж.
     await expect(site.locator('[data-e2e="nav-profile"] .octo-user-badge')).toHaveCount(0);
     await expect(site.locator('#ordinaryLink .octo-user-badge')).toHaveCount(0);
@@ -200,13 +225,22 @@ test('бейджи сообщества отображаются у ников �
     await expect(brokenBadge.locator('img')).toHaveCount(0);
     await expect(brokenBadge.locator('svg')).toHaveCount(1);
 
-    // Клик по бейджу создателя открывает компактный MD3-поповер сверху с ролью и описанием.
+    // Клик по бейджу создателя открывает увеличенную вертикальную MD3-карточку с крупным значком сверху и описанием под ним.
     await creatorBadge.click();
     const modal = site.locator('#octo-badge-modal');
     await expect(modal).toBeVisible();
     const box = await modal.boundingBox();
-    expect(box.width).toBeLessThanOrEqual(380);
-    expect(box.height).toBeLessThanOrEqual(280);
+    expect(box.width).toBeGreaterThanOrEqual(360);
+    expect(box.width).toBeLessThanOrEqual(420);
+    expect(box.height).toBeGreaterThanOrEqual(280);
+    expect(box.height).toBeLessThanOrEqual(480);
+    const emblemBox = await modal.locator('#octo-badge-modal-emblem').boundingBox();
+    const titleBox = await modal.locator('#octo-badge-modal-title').boundingBox();
+    const descBox = await modal.locator('#octo-badge-modal-desc').boundingBox();
+    expect(emblemBox.width).toBeGreaterThanOrEqual(140);
+    expect(emblemBox.height).toBeGreaterThanOrEqual(140);
+    expect(emblemBox.y + emblemBox.height).toBeLessThanOrEqual(titleBox.y + 4);
+    expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(descBox.y + 4);
     await expect(modal.locator('#octo-badge-modal-handle')).toHaveText('@churros_dev');
     await expect(modal.locator('#octo-badge-modal-title')).toHaveText('Создатель TikTok Octo');
     await expect(modal.locator('#octo-badge-modal-desc')).toContainText('TikTok Octo');
@@ -233,14 +267,16 @@ test('бейджи сообщества отображаются у ников �
     await modal.locator('#octo-badge-modal-close').click();
     await expect(modal).toHaveCount(0);
 
-    // Клик по кастомному бейджу с картинкой открывает модалку с <img> внутри эмблемы.
+    // Клик по кастомному бейджу с картинкой открывает модалку с крупной <img> внутри эмблемы.
     await customImageBadge.click();
     await expect(modal).toBeVisible();
     await expect(modal.locator('#octo-badge-modal-title')).toHaveText('Свой значок');
     await expect(modal.locator('#octo-badge-modal-desc')).toHaveText('Кастомная картинка');
-    await expect(
-      modal.locator('#octo-badge-modal-emblem-icon img.octo-badge-modal-img'),
-    ).toHaveAttribute('src', /^data:image\/png;base64,/);
+    const modalImg = modal.locator('#octo-badge-modal-emblem-icon img.octo-badge-modal-img');
+    await expect(modalImg).toHaveAttribute('src', /^data:image\/png;base64,/);
+    const imgBox = await modalImg.boundingBox();
+    expect(imgBox.width).toBeGreaterThanOrEqual(90);
+    expect(imgBox.height).toBeGreaterThanOrEqual(90);
     await site.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
 
@@ -285,6 +321,10 @@ test('бейджи сообщества отображаются у ников �
     // Переключатель в косметике убирает и возвращает бейджи.
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
     await expect(site.locator('.octo-user-badge')).toHaveCount(0);
+    const hiddenAgain = await site.evaluate(
+      () => getComputedStyle(document.querySelector('.profile-head-wrap')).overflow,
+    );
+    expect(hiddenAgain).toBe('hidden');
     await page.evaluate(() => window.octo.cmd('cosmetic', 'user-badges'));
     await expect(creatorBadges).toHaveCount(EXPECTED_CREATOR_COUNT);
     await expect(creatorBadge).toHaveCount(1);

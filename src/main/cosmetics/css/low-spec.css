@@ -1,0 +1,9 @@
+[data-octo-low-spec='1'] .octo-user-badge *,
+[data-octo-low-spec='1'] .octo-badge-svg * {
+  animation: none !important;
+  transition: none !important;
+}
+[data-octo-low-spec='1'] #octo-badge-modal,
+[data-octo-low-spec='1'] #octo-fs-nav button {
+  backdrop-filter: none !important;
+}

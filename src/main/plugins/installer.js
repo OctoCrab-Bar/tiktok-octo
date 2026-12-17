@@ -1,6 +1,7 @@
 'use strict';
 
-const { session, nativeImage } = require('electron');
+const { nativeImage } = require('electron');
+const { getInternalSession } = require('../internal-session');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -102,13 +103,8 @@ const MIME = {
   '.woff2': 'font/woff2',
 };
 
-let downloadSession = null;
-
 function getDownloadSession() {
-  if (downloadSession) return downloadSession;
-  downloadSession = session.fromPartition('octo-plugin-download', { cache: false });
-  downloadSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-  return downloadSession;
+  return getInternalSession();
 }
 
 function isDevMode() {

@@ -1,0 +1,579 @@
+          <section class="panel-cat" data-cat="notify">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catNotifyHead"
+              data-cat-head="notify"
+              aria-expanded="false"
+              aria-controls="catNotify"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path
+                    d="M5.4 8.4a4.6 4.6 0 0 1 9.2 0c0 3.2.8 4.4 1.6 5.2H3.8c.8-.8 1.6-2 1.6-5.2z"
+                  />
+                  <path d="M8.2 16a1.9 1.9 0 0 0 3.6 0" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Уведомления</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catNotify"
+              role="group"
+              aria-labelledby="catNotifyHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Оповещения</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowNotify"
+                role="switch"
+                aria-checked="false"
+                data-cmd="notifyToggle"
+              >
+                <span class="panel-row-label">Уведомления о сообщениях</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowNotifyQuiet"
+                role="switch"
+                aria-checked="true"
+                data-cmd="notifyQuiet"
+              >
+                <span class="panel-row-label">Не уведомлять в активном окне</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <h3 class="panel-subhead">Не беспокоить по расписанию</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowNotifyDnd"
+                role="switch"
+                aria-checked="false"
+                data-cmd="notifyDnd"
+              >
+                <span class="panel-row-label">Не беспокоить по расписанию</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="notifyFrom">С</label>
+                <input
+                  id="notifyFrom"
+                  class="panel-input panel-input--time"
+                  type="time"
+                  value="23:00"
+                  aria-label="Не беспокоить с"
+                />
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="notifyTo">До</label>
+                <input
+                  id="notifyTo"
+                  class="panel-input panel-input--time"
+                  type="time"
+                  value="08:00"
+                  aria-label="Не беспокоить до"
+                />
+              </div>
+              <p class="panel-note">
+                Тип уведомления по заголовку не определить: счётчик непрочитанных берётся из
+                заголовка страницы, без приватных запросов. Клик по уведомлению открывает
+                «Сообщения».
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="replies">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catRepliesHead"
+              data-cat-head="replies"
+              aria-expanded="false"
+              aria-controls="catReplies"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M3.4 5.6h13.2v8.2H8.6L5 17v-3.2H3.4z" />
+                  <path d="M6.6 8.4h6.8M6.6 10.8h4.4" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Быстрые ответы</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catReplies"
+              role="group"
+              aria-labelledby="catRepliesHead"
+              hidden
+            >
+              <div class="panel-field">
+                <label class="panel-field-label" for="repliesInput">
+                  Шаблоны — по одному в строке
+                </label>
+                <textarea
+                  id="repliesInput"
+                  class="panel-input panel-replies"
+                  rows="4"
+                  spellcheck="false"
+                  placeholder="/привет Привет! Чем помочь?"
+                  aria-label="Быстрые ответы"
+                ></textarea>
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" data-cmd="repliesSave">Сохранить</button>
+                </div>
+              </div>
+              <p class="panel-note">
+                Шаблоны появятся в палитре команд и вставятся в открытый диалог — отправлять их или
+                нет, решаете вы.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="library">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catLibraryHead"
+              data-cat-head="library"
+              aria-expanded="false"
+              aria-controls="catLibrary"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M5.4 3.2h9.2v13.6l-4.6-3-4.6 3z" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Библиотека</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catLibrary"
+              role="group"
+              aria-labelledby="catLibraryHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Закладки и очередь</h3>
+              <div class="panel-field-actions panel-field-actions--row">
+                <button type="button" class="panel-mini" data-cmd="libraryAdd">
+                  Сохранить ролик
+                </button>
+                <button type="button" class="panel-mini" data-cmd="libraryQueueAdd">
+                  В очередь
+                </button>
+              </div>
+              <div class="panel-field">
+                <input
+                  id="librarySearch"
+                  class="panel-input"
+                  type="search"
+                  placeholder="Поиск по названию, автору, заметке и тегам"
+                  aria-label="Поиск по библиотеке"
+                />
+              </div>
+              <div class="library-tags-bar" id="libraryTagsBar" hidden></div>
+              <div class="library-list" id="libraryList"></div>
+              <p class="panel-note" id="libraryEmpty">Пока пусто: сохраните ролик кнопкой выше.</p>
+              <button type="button" class="panel-row" data-cmd="libraryNext">
+                <span class="panel-row-label">Открыть первую из очереди</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="libraryQueueClear">
+                <span class="panel-row-label">Очистить очередь</span>
+              </button>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowLibraryAuto"
+                role="switch"
+                aria-checked="false"
+                data-cmd="libraryAuto"
+              >
+                <span class="panel-row-label">Автопереход по очереди</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="archiveExport">
+                <span class="panel-row-label">Экспорт архива (ZIP)</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="archiveImport">
+                <span class="panel-row-label">Импорт архива (ZIP, слияние)</span>
+              </button>
+              <div class="panel-field-actions panel-field-actions--row">
+                <button type="button" class="panel-mini" data-cmd="libraryExport" data-export="md">
+                  Экспорт Markdown
+                </button>
+                <button
+                  type="button"
+                  class="panel-mini"
+                  data-cmd="libraryExport"
+                  data-export="json"
+                >
+                  Экспорт JSON
+                </button>
+              </div>
+              <h3 class="panel-subhead">История просмотров</h3>
+              <div class="panel-field">
+                <label class="panel-field-label" for="historySearch">История просмотров</label>
+                <input
+                  id="historySearch"
+                  class="panel-input"
+                  type="search"
+                  placeholder="Поиск по истории просмотров"
+                  aria-label="Поиск по истории просмотров"
+                />
+              </div>
+              <div class="library-list" id="historyList"></div>
+              <p class="panel-note" id="historyEmpty">История просмотров пока пуста.</p>
+              <button type="button" class="panel-row" data-cmd="historyClear">
+                <span class="panel-row-label">Очистить историю просмотров</span>
+              </button>
+              <h3 class="panel-subhead">Заметки к авторам</h3>
+              <div class="panel-field">
+                <label class="panel-field-label" for="creatorAuthor">Заметки к авторам</label>
+                <input
+                  id="creatorAuthor"
+                  class="panel-input"
+                  type="text"
+                  placeholder="@author"
+                  aria-label="Автор TikTok"
+                />
+                <input
+                  id="creatorTags"
+                  class="panel-input"
+                  type="text"
+                  placeholder="Теги через запятую"
+                  aria-label="Теги автора"
+                />
+                <input
+                  id="creatorNote"
+                  class="panel-input"
+                  type="text"
+                  placeholder="Заметка об авторе"
+                  aria-label="Заметка об авторе"
+                />
+                <div class="panel-field-actions">
+                  <button type="button" class="panel-mini" id="btnCreatorSave">
+                    Сохранить заметку
+                  </button>
+                </div>
+              </div>
+              <div class="library-list" id="creatorNotesList"></div>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="stats">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catStatsHead"
+              data-cat-head="stats"
+              aria-expanded="false"
+              aria-controls="catStats"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M4 16V9M8 16V5M12 16v-4M16 16V7" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Статистика</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catStats"
+              role="group"
+              aria-labelledby="catStatsHead"
+              hidden
+            >
+              <div class="stats-grid">
+                <div class="stats-cell">
+                  <span class="stats-value" id="statsToday">0</span>
+                  <span class="stats-label">сегодня, мин</span>
+                </div>
+                <div class="stats-cell">
+                  <span class="stats-value" id="statsTodayVideos">0</span>
+                  <span class="stats-label">сегодня, роликов</span>
+                </div>
+                <div class="stats-cell">
+                  <span class="stats-value" id="statsWeek">0</span>
+                  <span class="stats-label">за неделю, мин</span>
+                </div>
+                <div class="stats-cell">
+                  <span class="stats-value" id="statsWeekVideos">0</span>
+                  <span class="stats-label">за неделю, роликов</span>
+                </div>
+              </div>
+              <p class="panel-field-label">Топ авторов за неделю</p>
+              <div class="library-list" id="statsAuthors"></div>
+              <p class="panel-note" id="statsEmpty">
+                Пока нечего показать: статистика начнётся, когда вы посмотрите ролик.
+              </p>
+              <button type="button" class="panel-row" data-cmd="statsReset">
+                <span class="panel-row-label">Сбросить статистику</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="focus">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catFocusHead"
+              data-cat-head="focus"
+              aria-expanded="false"
+              aria-controls="catFocus"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <circle cx="10" cy="11" r="6.2" />
+                  <path d="M10 7.6V11l2.4 1.6M7.6 2.8h4.8" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Фокус</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catFocus"
+              role="group"
+              aria-labelledby="catFocusHead"
+              hidden
+            >
+              <button
+                type="button"
+                class="panel-row"
+                id="rowFocus"
+                role="switch"
+                aria-checked="false"
+                data-cmd="focusToggle"
+              >
+                <span class="panel-row-label">Фокус-режим</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="focusMinutes">Просмотр без перерыва</label>
+                <select id="focusMinutes" class="panel-select" aria-label="Просмотр без перерыва">
+                  <option value="15">15 мин</option>
+                  <option value="25">25 мин</option>
+                  <option value="50">50 мин</option>
+                  <option value="90">90 мин</option>
+                </select>
+              </div>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="focusBreak">Перерыв</label>
+                <select id="focusBreak" class="panel-select" aria-label="Перерыв">
+                  <option value="3">3 мин</option>
+                  <option value="5">5 мин</option>
+                  <option value="10">10 мин</option>
+                </select>
+              </div>
+              <p class="panel-note">
+                Пока идёт фокус, приложение считает время просмотра. Когда лимит закончится, лента
+                затемнится и встанет на паузу на время перерыва. <kbd>Esc</kbd> выключает режим.
+              </p>
+            </div>
+          </section>
+
+          <section class="panel-cat" data-cat="downloads">
+            <button
+              type="button"
+              class="panel-cat-head"
+              id="catDownloadsHead"
+              data-cat-head="downloads"
+              aria-expanded="false"
+              aria-controls="catDownloads"
+            >
+              <span class="panel-cat-icon" aria-hidden="true">
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                >
+                  <path d="M10 3.4v8.2" />
+                  <path d="m6.7 8.4 3.3 3.3 3.3-3.3" />
+                  <path d="M4.2 13.4v1.4a1.7 1.7 0 0 0 1.7 1.7h8.2a1.7 1.7 0 0 0 1.7-1.7v-1.4" />
+                </svg>
+              </span>
+              <span class="panel-cat-title">Загрузки</span>
+              <svg
+                class="panel-cat-chevron"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m6 8 4 4 4-4" />
+              </svg>
+            </button>
+            <div
+              class="panel-cat-body"
+              id="catDownloads"
+              role="group"
+              aria-labelledby="catDownloadsHead"
+              hidden
+            >
+              <h3 class="panel-subhead">Список загрузок</h3>
+              <div class="download-list" id="panelDownloads"></div>
+              <p class="panel-empty" id="downloadsEmpty">Пока ничего не скачано</p>
+              <h3 class="panel-subhead">Сохранение файлов</h3>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowDownloadAuto"
+                role="switch"
+                aria-checked="false"
+                data-cmd="downloadNamingAuto"
+              >
+                <span class="panel-row-label">Имя файла по шаблону</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="downloadTemplate">Шаблон имени</label>
+                <input
+                  id="downloadTemplate"
+                  class="panel-input panel-input--template"
+                  type="text"
+                  value="{author}-{date}-{title}"
+                  spellcheck="false"
+                  aria-label="Шаблон имени файла"
+                />
+              </div>
+              <button
+                type="button"
+                class="panel-row"
+                id="rowDownloadFolder"
+                role="switch"
+                aria-checked="false"
+                data-cmd="downloadFolderPerAuthor"
+              >
+                <span class="panel-row-label">Папка по автору</span>
+                <span class="switch" aria-hidden="true"></span>
+              </button>
+              <div class="panel-row panel-row--static">
+                <label class="panel-row-label" for="downloadLimit">Одновременных загрузок</label>
+                <select id="downloadLimit" class="panel-select" aria-label="Одновременных загрузок">
+                  <option value="1">1</option>
+                  <option value="2">2</option>
+                  <option value="3">3</option>
+                  <option value="4">4</option>
+                  <option value="5">5</option>
+                </select>
+              </div>
+              <p class="panel-note">
+                Подстановки: <code>{author}</code>, <code>{date}</code>, <code>{title}</code>; имя
+                файла транслитерируется, лишние символы убираются.
+              </p>
+              <h3 class="panel-subhead">Управление</h3>
+              <button type="button" class="panel-row" data-cmd="downloadManager">
+                <span class="panel-row-label">Менеджер загрузок</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="openDownloads">
+                <span class="panel-row-label">Открыть папку загрузок</span>
+              </button>
+              <button type="button" class="panel-row" data-cmd="downloadClear">
+                <span class="panel-row-label">Очистить список</span>
+              </button>
+            </div>
+          </section>

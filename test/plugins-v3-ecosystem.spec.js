@@ -7,6 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { decodePluginDeepLink } = require('../src/main/deep-link-url');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 async function waitForWindow(app, predicate, label) {
   for (let attempt = 0; attempt < 90; attempt += 1) {
@@ -481,16 +482,12 @@ test('E2E Топ-6 плагинов: sidebar/popover/statusWidget, WebSocket, om
     const site = await waitForWindow(app, (w) => w.url().startsWith(srv.baseUrl), 'site view');
     await page.waitForLoadState('load');
 
-    const providerHost = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.v3.provider/'),
-      'provider plugin host',
-    );
-    const consumerHost = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.v3.consumer/'),
-      'consumer plugin host',
-    );
+    const providerHost = await waitForPluginHost(app, 'app.octo.v3.provider', {
+      label: 'provider plugin host',
+    });
+    const consumerHost = await waitForPluginHost(app, 'app.octo.v3.consumer', {
+      label: 'consumer plugin host',
+    });
     await expect
       .poll(() => providerHost.evaluate(() => window.octo.storage.get('ready')))
       .toBe(true);
@@ -641,11 +638,10 @@ test('E2E Топ-6 плагинов: sidebar/popover/statusWidget, WebSocket, om
     // 8. Dev hot-reload on subdirectory file change (without touching other plugin)
     expect(await consumerHost.evaluate(() => window.octo.storage.get('hotGen'))).toBe('gen-1');
     fs.writeFileSync(path.join(consumerDir, 'sub', 'state.txt'), 'gen-2');
-    const consumerHost2 = await waitForWindow(
-      app,
-      (w) => w !== consumerHost && w.url().startsWith('octo-plugin://app.octo.v3.consumer/'),
-      'reloaded consumer plugin host',
-    );
+    const consumerHost2 = await waitForPluginHost(app, 'app.octo.v3.consumer', {
+      exclude: consumerHost,
+      label: 'reloaded consumer plugin host',
+    });
     await expect
       .poll(() => consumerHost2.evaluate(() => window.octo?.storage?.get('hotGen')))
       .toBe('gen-2');
@@ -803,11 +799,9 @@ test('E2E: chat /slash-команды, insertText, streaks, net.listenLocal и �
     await app.firstWindow();
     const page = await waitForWindow(app, (w) => w.url().startsWith('file://'), 'main window');
     const site = await waitForWindow(app, (w) => w.url().startsWith(url), 'chat page');
-    const hostWin = await waitForWindow(
-      app,
-      (w) => w.url().startsWith('octo-plugin://app.octo.v3.extras/'),
-      'extras plugin host',
-    );
+    const hostWin = await waitForPluginHost(app, 'app.octo.v3.extras', {
+      label: 'extras plugin host',
+    });
     await expect.poll(() => hostWin.evaluate(() => window.octo?.storage?.get('ready'))).toBe(true);
 
     // 1. Локализация плагина locales/*.json + автопереключение через UI приложения

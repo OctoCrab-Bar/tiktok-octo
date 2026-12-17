@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { test, expect, _electron: electron } = require('@playwright/test');
 const { validateManifest } = require('../src/main/plugins/manifest');
+const { waitForPluginHost } = require('./helpers/plugin-host');
 
 /**
  * Плагин «Градиентная обводка» в живом Electron:
@@ -109,11 +110,7 @@ test('плагин «Градиентная обводка»: CSS и настр�
       'страница сайта',
     );
     await expect.poll(() => site.evaluate(() => document.readyState === 'complete')).toBe(true);
-    await waitForWindow(
-      app,
-      (candidate) => candidate.url().startsWith('octo-plugin://app.octo.gradient-frame/'),
-      'хост плагина',
-    );
+    await waitForPluginHost(app, 'app.octo.gradient-frame', { label: 'хост плагина' });
 
     // По умолчанию рамка стоит вокруг карточки ролика.
     await expect

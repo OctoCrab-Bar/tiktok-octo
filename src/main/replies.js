@@ -280,10 +280,37 @@ function slashScript(entries, slashToken = '') {
         return true;
       }
 
+      const isRich = Boolean(
+        field.classList?.contains('public-DraftEditor-content') ||
+          field.hasAttribute('data-lexical-editor') ||
+          field.hasAttribute('data-slate-editor') ||
+          field.querySelector?.('[data-contents="true"], [data-offset-key], [data-lexical-text]'),
+      );
       const sel = window.getSelection();
       if (sel) {
         const range = document.createRange();
-        range.selectNodeContents(field);
+        if (isRich) {
+          const root = field.querySelector('[data-contents="true"]') || field;
+          const textNodes = [];
+          const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+          let cur = walker.nextNode();
+          while (cur) {
+            if (cur.nodeValue && cur.nodeValue.length > 0) textNodes.push(cur);
+            cur = walker.nextNode();
+          }
+          if (textNodes.length > 0) {
+            range.setStart(textNodes[0], 0);
+            range.setEnd(textNodes[textNodes.length - 1], textNodes[textNodes.length - 1].nodeValue.length);
+          } else {
+            const leaf =
+              root.querySelector('span[data-offset-key], [data-offset-key] span, [data-lexical-text], [data-block="true"], p, div') ||
+              root;
+            range.setStart(leaf, 0);
+            range.collapse(true);
+          }
+        } else {
+          range.selectNodeContents(field);
+        }
         sel.removeAllRanges();
         sel.addRange(range);
       }
@@ -294,6 +321,17 @@ function slashScript(entries, slashToken = '') {
         ok = false;
       }
       if (!ok) {
+        try {
+          const dt = new DataTransfer();
+          dt.setData('text/plain', nextText);
+          const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+          field.dispatchEvent(ev);
+          ok = ev.defaultPrevented || (field.textContent || '').includes(nextText);
+        } catch {
+          ok = false;
+        }
+      }
+      if (!ok && !isRich) {
         field.textContent = nextText;
         field.dispatchEvent(
           new InputEvent('input', {
@@ -303,7 +341,7 @@ function slashScript(entries, slashToken = '') {
           }),
         );
       }
-      if (sel) {
+      if (sel && !isRich) {
         const endRange = document.createRange();
         endRange.selectNodeContents(field);
         endRange.collapse(false);
@@ -544,11 +582,26 @@ function insertScript(text) {
       return true;
     }
 
+    const isRich = Boolean(
+      field.classList?.contains('public-DraftEditor-content') ||
+        field.hasAttribute('data-lexical-editor') ||
+        field.hasAttribute('data-slate-editor') ||
+        field.querySelector?.('[data-contents="true"], [data-offset-key], [data-lexical-text]'),
+    );
     const selection = window.getSelection();
     if (selection) {
       const range = document.createRange();
-      range.selectNodeContents(field);
-      range.collapse(false);
+      if (isRich) {
+        const root = field.querySelector('[data-contents="true"]') || field;
+        const leaf =
+          root.querySelector('span[data-offset-key], [data-offset-key] span, [data-lexical-text], [data-block="true"], p, div') ||
+          root;
+        range.selectNodeContents(leaf);
+        range.collapse(false);
+      } else {
+        range.selectNodeContents(field);
+        range.collapse(false);
+      }
       selection.removeAllRanges();
       selection.addRange(range);
     }
@@ -559,6 +612,17 @@ function insertScript(text) {
       inserted = false;
     }
     if (!inserted) {
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', value);
+        const ev = new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt });
+        field.dispatchEvent(ev);
+        inserted = ev.defaultPrevented || (field.textContent || '').includes(value);
+      } catch {
+        inserted = false;
+      }
+    }
+    if (!inserted && !isRich) {
       field.textContent = (field.textContent || '') + value;
       field.dispatchEvent(
         new InputEvent('input', { bubbles: true, data: value, inputType: 'insertText' }),
