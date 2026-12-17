@@ -709,6 +709,7 @@ const scanInternal = async (root = document, { markOffscreenStale = false } = {}
             if (
               isOctoEl(el) ||
               el.hasAttribute(ACCENT) ||
+              el.hasAttribute(SCOPE_PRI) ||
               accentWrites.set.has(el) ||
               el.matches(':disabled, [aria-disabled="true"], [role="listitem"]') ||
               el.children.length > 4 ||

@@ -179,6 +179,7 @@ test('чат: быстрые ответы и файл, брошенный в ч�
 
     await app.firstWindow();
     const page = await waitForWindow(app, (candidate) => candidate.url().startsWith('file://'));
+    await page.waitForLoadState('domcontentloaded');
     const site = await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
 
     await page.evaluate(() => window.octo.cmd('chat'));
@@ -188,6 +189,7 @@ test('чат: быстрые ответы и файл, брошенный в ч�
     const customChat = await waitForWindow(app, (candidate) =>
       candidate.url().endsWith('/chat.html'),
     );
+    await customChat.waitForLoadState('domcontentloaded');
 
     // --- Быстрые ответы -----------------------------------------------------
     await page.evaluate(() => window.octo.cmd('repliesSet', 'Первый ответ\nВторой ответ'));

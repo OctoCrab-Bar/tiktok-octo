@@ -683,18 +683,34 @@ const scanLocalStorageStreaks = (selfUid) => {
   }
 };
 
+const scheduleInitialIdbRetry = (route) => {
+  if (state.idbRetryTimer !== null) return;
+  state.idbRetryTimer = setTimeout(() => {
+    state.idbRetryTimer = null;
+    if ((window.location.pathname || '') !== route) return;
+    scanIndexedDbStreaks(false).catch(() => {});
+  }, 1400);
+};
+
 const scanIndexedDbStreaks = async (force = false) => {
   if (state.idbScanning) return;
   const route = window.location.pathname || '';
   if (route !== state.lastIdbRoute) {
     state.lastIdbRoute = route;
     state.emptyIdbScans = 0;
+    if (state.idbRetryTimer !== null) {
+      clearTimeout(state.idbRetryTimer);
+      state.idbRetryTimer = null;
+    }
   }
   const needInitial = route !== state.idbInitialDoneRoute;
   if (!force && !needInitial && state.streaks.size > 0) return;
   if (!force && !needInitial && state.emptyIdbScans >= 2) return;
   const now = Date.now();
-  if (!force && !needInitial && now - state.lastIdbScanAt < 15000) return;
+  const minGap = needInitial && state.emptyIdbScans > 0 ? 1200 : 15000;
+  if (!force && (!needInitial || state.emptyIdbScans > 0) && now - state.lastIdbScanAt < minGap) {
+    return;
+  }
   if (typeof window.indexedDB === 'undefined' || typeof window.indexedDB.databases !== 'function') {
     return;
   }
@@ -725,7 +741,12 @@ const scanIndexedDbStreaks = async (force = false) => {
     );
     const targetDbs = [...imDbs, ...otherDbs];
     if (!targetDbs.length) {
-      state.idbInitialDoneRoute = route;
+      state.emptyIdbScans += 1;
+      if (state.emptyIdbScans >= 3) {
+        state.idbInitialDoneRoute = route;
+      } else {
+        scheduleInitialIdbRetry(route);
+      }
       return;
     }
 
@@ -858,12 +879,21 @@ const scanIndexedDbStreaks = async (force = false) => {
       });
     }
 
-    state.idbInitialDoneRoute = route;
     state.diag.idbConvCount = Math.max(state.diag.idbConvCount, totalConvSeen);
     if (batch.length > 0 || totalConvSeen > 0) {
+      state.idbInitialDoneRoute = route;
       state.emptyIdbScans = 0;
+      if (state.idbRetryTimer !== null) {
+        clearTimeout(state.idbRetryTimer);
+        state.idbRetryTimer = null;
+      }
     } else {
       state.emptyIdbScans += 1;
+      if (state.emptyIdbScans >= 3) {
+        state.idbInitialDoneRoute = route;
+      } else {
+        scheduleInitialIdbRetry(route);
+      }
     }
     if (batch.length) {
       emitStreaks(batch);

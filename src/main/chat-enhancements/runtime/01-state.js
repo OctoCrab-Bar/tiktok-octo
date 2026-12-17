@@ -105,6 +105,7 @@ const state = {
   rescanMessages: false,
   lastLsScanAt: 0,
   idbScanning: false,
+  idbRetryTimer: null,
   scrolling: false,
   scrollTimer: null,
   storeRefreshTimer: null,

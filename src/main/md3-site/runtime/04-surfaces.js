@@ -1579,7 +1579,7 @@ const classify = (el, accentWrites) => {
     return;
   }
   if (existing === 'tonal') {
-    if (MODE !== 'dark') accentWrites.del.add(el);
+    if (MODE !== 'dark' || el.hasAttribute(SCOPE_PRI)) accentWrites.del.add(el);
     return;
   }
   if (el.parentElement?.closest('[' + ACCENT + '="switch"], [' + ACCENT + '="switch-off"]')) {
@@ -1727,6 +1727,7 @@ const classify = (el, accentWrites) => {
             !(el.innerText || '').trim()));
       if (
         (isCtrl || isMsgCompactBtn) &&
+        !el.hasAttribute(SCOPE_PRI) &&
         !isAvatarOrStoryTile(el) &&
         !el.matches(':disabled, [aria-disabled="true"]') &&
         !el.closest(
