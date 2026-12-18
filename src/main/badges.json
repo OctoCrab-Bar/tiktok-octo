@@ -113,12 +113,21 @@
       "title": "крутой значок за 250 звезд",
       "accent": "primary"
     },
-    "tqrbgd": {
-      "icon": "11_star_shine",
-      "image": "assets/badges/tqrbgd-adm-mxt3g76h.jpg",
-      "title": "Выиграл в пред-новогоднем розыгрыше",
-      "accent": "primary"
-    },
+    "tqrbgd": [
+      {
+        "icon": "11_star_shine",
+        "image": "assets/badges/tqrbgd-adm-mxt3g76h.jpg",
+        "title": "Выиграл в пред-новогоднем розыгрыше",
+        "accent": "primary"
+      },
+      {
+        "icon": "11_star_shine",
+        "image": "assets/badges/tqrbgd-ord3-228f1b4e.jpg",
+        "title": "Привет с маргита, я тилкайо",
+        "description": "Тилкайо не вайбкод, Я НЕ НАРЕЗАНЫЙ",
+        "accent": "primary"
+      }
+    ],
     "questtik": {
       "icon": "11_star_shine",
       "image": "assets/badges/questtik-adm-mxt3hrxf.jpg",
