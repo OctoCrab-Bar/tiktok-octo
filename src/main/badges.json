@@ -133,6 +133,12 @@
       "image": "assets/badges/questtik-adm-mxt3hrxf.jpg",
       "title": "Выиграл в пред-новогоднем розыгрыше",
       "accent": "primary"
+    },
+    "bogaj.ds": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/bogaj.ds-adm-mxt3jdzl.jpg",
+      "title": "Выиграл в пред-новогоднем розыгрыше",
+      "accent": "primary"
     }
   }
 }
