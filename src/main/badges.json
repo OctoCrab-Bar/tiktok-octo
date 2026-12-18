@@ -118,6 +118,12 @@
       "image": "assets/badges/tqrbgd-adm-mxt3g76h.jpg",
       "title": "Выиграл в пред-новогоднем розыгрыше",
       "accent": "primary"
+    },
+    "questtik": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/questtik-adm-mxt3hrxf.jpg",
+      "title": "Выиграл в пред-новогоднем розыгрыше",
+      "accent": "primary"
     }
   }
 }
