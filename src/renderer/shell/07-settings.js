@@ -1066,11 +1066,23 @@ function renderRegion() {
   if (el.btnBypassDisable) {
     el.btnBypassDisable.hidden = bypassMode === 'off' && !bypassBusy && bypassStatus !== 'error';
   }
-  const bypassNodes = Array.isArray(bypass.nodes) ? bypass.nodes : [];
+  const rawBypassNodes = Array.isArray(bypass.nodes) ? bypass.nodes : [];
+  const bypassNodes = rawBypassNodes
+    .map((node, index) => ({ node, index }))
+    .sort((a, b) => {
+      const la = Number.isFinite(a.node?.latencyMs) ? a.node.latencyMs : 0;
+      const lb = Number.isFinite(b.node?.latencyMs) ? b.node.latencyMs : 0;
+      const ta = la > 0 ? 0 : la < 0 ? 2 : 1;
+      const tb = lb > 0 ? 0 : lb < 0 ? 2 : 1;
+      if (ta !== tb) return ta - tb;
+      if (ta === 0 && la !== lb) return la - lb;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.node);
   if (el.bypassNodeRow && el.bypassNodeSelect) {
     el.bypassNodeRow.hidden = bypassNodes.length === 0;
     const outboundNodesCount = bypassNodes.filter((n) => n.type !== 'wireguard').length;
-    const nodeSig = `${state.language || 'ru'}#${bypassNodes.map((n) => `${n.id}:${n.name}`).join('|')}#${bypass.activeNodeId || ''}`;
+    const nodeSig = `${state.language || 'ru'}#${bypassNodes.map((n) => `${n.id}:${n.name}:${Number.isFinite(n.latencyMs) ? n.latencyMs : ''}`).join('|')}#${bypass.activeNodeId || ''}`;
     if (nodeSig !== bypassNodesSignature) {
       bypassNodesSignature = nodeSig;
       const options = [];
@@ -1087,6 +1099,16 @@ function renderRegion() {
         option.value = node.id;
         option.textContent = node.name || `${node.type.toUpperCase()} ${node.host}:${node.port}`;
         option.dataset.i18nSkip = '1';
+        if (typeof node.latencyMs === 'number' && Number.isFinite(node.latencyMs)) {
+          if (node.latencyMs > 0) {
+            const ms = Math.round(node.latencyMs);
+            option.dataset.meta = tr(`${ms} мс`);
+            option.dataset.metaTone = ms <= 150 ? 'ok' : ms <= 350 ? 'warn' : 'bad';
+          } else if (node.latencyMs < 0) {
+            option.dataset.meta = '—';
+            option.dataset.metaTone = 'muted';
+          }
+        }
         option.selected = node.id === bypass.activeNodeId;
         options.push(option);
       }

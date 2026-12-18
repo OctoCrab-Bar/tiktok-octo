@@ -202,23 +202,115 @@ test('bypass-uri: разбор протоколов, валидация Reality,
   // Для VLESS/Trojan правило ip_is_private не добавляется (чтобы DNS резолвился на сервере).
   const vlessCfg = bypassUri.buildSingBoxConfig({ node: vless.node, listenPort: 23455 });
   expect(vlessCfg.route.rules.some((r) => r.ip_is_private)).toBe(false);
+  expect(
+    vlessCfg.route.rules.some(
+      (r) => r.network === 'udp' && r.port === 443 && r.action === 'reject',
+    ),
+  ).toBe(true);
 
-  // Мульти-узловой urltest: дедупликация по host:port, приоритет Reality и корректные теги.
+  // Определение нежелательных стран выхода (RU/BY), Cloudflare-реле и сортировка по пингу.
+  expect(bypassUri.isRestrictedRegionNode({ name: '🇷🇺 Russia, Moscow' })).toBe(true);
+  expect(bypassUri.isRestrictedRegionNode({ name: 'RU Россия 1' })).toBe(true);
+  expect(bypassUri.isRestrictedRegionNode({ name: '🇧🇾 Belarus' })).toBe(true);
+  expect(bypassUri.isRestrictedRegionNode({ name: 'RF-Reality-1' })).toBe(false);
+  expect(bypassUri.isRestrictedRegionNode({ name: 'DE Reality' })).toBe(false);
+  expect(bypassUri.isRestrictedRegionNode({ name: 'Fast server by Alex' })).toBe(false);
+
+  const cfNode = bypassUri.parseShareUri(
+    'vless://b831381d-6324-4d53-ad4f-8cda48b30811@104.16.7.70:443?security=tls&type=ws#CF',
+  ).node;
+  const cfReality = bypassUri.parseShareUri(
+    `vless://b831381d-6324-4d53-ad4f-8cda48b30811@104.16.7.70:443?security=reality&pbk=${keys.publicKey}#CF-R`,
+  ).node;
+  expect(bypassUri.isCloudflareProxyNode(cfNode)).toBe(true);
+  expect(bypassUri.isCloudflareProxyNode(cfReality)).toBe(false);
+  expect(bypassUri.isCloudflareProxyNode(vless.node)).toBe(false);
+
+  // Дедупликация host:port в parseSubscriptionText до лимита maxNodes.
+  const dedupSub = bypassUri.parseSubscriptionText(
+    [
+      `vless://aaaaaaaa-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=tls#Dup1`,
+      `vless://bbbbbbbb-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=tls#Dup2`,
+      `vless://cccccccc-6324-4d53-ad4f-8cda48b30811@5.6.7.8:443?security=tls#Unique2`,
+    ].join('\n'),
+    { maxNodes: 2, dedupeHostPort: true },
+  );
+  expect(dedupSub.ok).toBe(true);
+  expect(dedupSub.nodes).toHaveLength(2);
+  expect(dedupSub.nodes.map((n) => n.name)).toEqual(['Dup1', 'Unique2']);
+
+  // Сортировка по задержке: положительные по возрастанию -> непроверенные -> недоступные (-1).
+  const sortedByPing = bypassUri.sortNodesByLatency([
+    { id: 'dead', latencyMs: -1 },
+    { id: 'untested-a' },
+    { id: 'slow', latencyMs: 180 },
+    { id: 'untested-b', latencyMs: 0 },
+    { id: 'fast', latencyMs: 35 },
+  ]);
+  expect(sortedByPing.map((n) => n.id)).toEqual([
+    'fast',
+    'slow',
+    'untested-a',
+    'untested-b',
+    'dead',
+  ]);
+  expect(bypassUri.toPublicNode({ ...vless.node, latencyMs: 42.6 }).latencyMs).toBe(43);
+
+  // Мульти-узловой urltest: дедупликация по host:port, приоритет Reality, diversity, clash_api и фильтр RU.
   const dupVless = bypassUri.parseShareUri(
     `vless://aaaaaaaa-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=reality&pbk=${keys.publicKey}#Dup`,
   );
+  const ruVless = bypassUri.parseShareUri(
+    `vless://dddddddd-6324-4d53-ad4f-8cda48b30811@9.9.9.9:443?security=reality&pbk=${keys.publicKey}#RU%20Россия%201`,
+  );
+  const nlHop1 = bypassUri.parseShareUri(
+    `vless://eeeeeeee-6324-4d53-ad4f-8cda48b30811@a1.hopnode.icu:443?security=reality&pbk=${keys.publicKey}#NL1`,
+  );
+  const nlHop2 = bypassUri.parseShareUri(
+    `vless://ffffffff-6324-4d53-ad4f-8cda48b30811@a2.hopnode.icu:443?security=reality&pbk=${keys.publicKey}#NL2`,
+  );
   const multi = bypassUri.buildMultiNodeSingBoxConfig({
-    nodes: [trojan.node, vless.node, dupVless.node, wg.node],
+    nodes: [
+      cfNode,
+      trojan.node,
+      ruVless.node,
+      nlHop1.node,
+      nlHop2.node,
+      vless.node,
+      dupVless.node,
+      wg.node,
+    ],
     listenPort: 23457,
+    excludeRestricted: true,
+    excludeHostPorts: new Set(['a2.hopnode.icu:443']),
+    clashApiPort: 23458,
+    clashApiSecret: 'sec123',
   });
-  expect(multi.nodes).toHaveLength(2);
-  expect(multi.nodes[0].id).toBe(vless.node.id);
-  expect(multi.nodes[1].id).toBe(trojan.node.id);
+  expect(multi.nodes.some((n) => n.id === ruVless.node.id)).toBe(false);
+  expect(multi.nodes.some((n) => n.id === nlHop2.node.id)).toBe(false);
+  expect(multi.nodes.map((n) => n.id)).toEqual([
+    nlHop1.node.id,
+    vless.node.id,
+    trojan.node.id,
+    cfNode.id,
+  ]);
   expect(multi.config.outbounds[0].type).toBe('urltest');
   expect(multi.config.outbounds[0].tag).toBe('proxy-out');
-  expect(multi.config.outbounds[0].outbounds).toEqual(['node-0', 'node-1']);
+  expect(multi.config.outbounds[0].interval).toBe('10m');
+  expect(multi.config.outbounds[0].tolerance).toBe(600);
+  expect(multi.config.outbounds[0].interrupt_exist_connections).toBe(true);
+  expect(multi.config.outbounds[0].outbounds).toEqual(['node-0', 'node-1', 'node-2', 'node-3']);
+  expect(multi.config.experimental?.clash_api).toEqual({
+    external_controller: '127.0.0.1:23458',
+    secret: 'sec123',
+  });
+  expect(
+    multi.config.route.rules.some(
+      (r) => r.network === 'udp' && r.port === 443 && r.action === 'reject',
+    ),
+  ).toBe(true);
   expect(multi.config.route.rules.some((r) => r.ip_is_private)).toBe(false);
-  expect(multi.tagMap['node-0'].name).toBe('DE Reality');
+  expect(multi.tagMap['node-0'].name).toBe('NL1');
 
   // Схема sing-box 1.12+ для WARP (WireGuard в endpoints[], ip_is_private, ipv4_only DNS).
   const warpNode = bypassUri.buildWarpNode(
@@ -567,6 +659,133 @@ test('встроенный обход в Electron: РФ VLESS Reality, WARP, п�
     // 5. Ручной прокси вытесняет встроенный обход.
     await restarted.evaluate(() => window.octo.cmd('regionProxyApply', 'socks5://127.0.0.1:1080'));
     await expect.poll(() => readState(userData).bypass?.mode).toBe('off');
+  } finally {
+    await app?.close();
+    mockServer.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('подписка обхода сортирует серверы по наименьшему пингу и показывает задержку в MD3-списке', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-bypass-ping-e2e-'));
+  const userData = path.join(tmpRoot, 'profile');
+  fs.mkdirSync(userData, { recursive: true });
+
+  const scriptPath = path.join(tmpRoot, 'mock-sing-box-ping.sh');
+  const jsPath = path.join(tmpRoot, 'mock-sing-box-ping.js');
+  fs.writeFileSync(
+    jsPath,
+    `'use strict';
+const fs = require('node:fs');
+const net = require('node:net');
+const args = process.argv.slice(2);
+const idx = args.indexOf('-c');
+if (idx < 0 || !args[idx + 1]) process.exit(2);
+const cfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
+const inbound = Array.isArray(cfg.inbounds) ? cfg.inbounds[0] : null;
+if (!inbound || inbound.listen !== '127.0.0.1' || !inbound.listen_port) process.exit(3);
+const srv = net.createServer((sock) => sock.on('error', () => sock.destroy()));
+srv.listen(inbound.listen_port, '127.0.0.1', () => {
+  if (Array.isArray(cfg.outbounds) && cfg.outbounds[0]?.type === 'urltest') {
+    process.stderr.write('DEBUG[0001] outbound/urltest[proxy-out]: outbound node-0 available: 210ms\\n');
+    process.stderr.write('DEBUG[0002] outbound/urltest[proxy-out]: outbound node-1 available: 42ms\\n');
+  }
+});
+const stop = () => { srv.close(() => process.exit(0)); setTimeout(() => process.exit(0), 200); };
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+`,
+    'utf8',
+  );
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${jsPath}" "$@"\n`, {
+    mode: 0o755,
+  });
+
+  const slowUri =
+    'vless://b831381d-6324-4d53-ad4f-8cda48b30811@1.2.3.4:443?security=tls&sni=slow.test#Slow-NL';
+  const fastUri = 'trojan://supersecretpw@5.6.7.8:443?sni=fast.test#Fast-NL';
+  const ruUri =
+    'vless://c931381d-6324-4d53-ad4f-8cda48b30822@9.9.9.9:443?security=tls&sni=ru.test#RU%20Россия%201';
+  const subBody = Buffer.from(`${slowUri}\n${fastUri}\n${ruUri}\n`).toString('base64');
+
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/sub') {
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end(subBody);
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockServer.address().port;
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_SINGBOX_BIN: scriptPath,
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(app, (w) => w.url().startsWith('file://'));
+    expect(page).toBeTruthy();
+
+    await page.waitForLoadState('domcontentloaded');
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
+    await page.click('[data-cat-head="region"]');
+
+    await page.fill('#bypassUriInput', `http://127.0.0.1:${mockPort}/sub`);
+    await page.click('[data-cmd="bypassApplyInput"]');
+    await expect(page.locator('#bypassNodeRow')).toBeVisible();
+
+    await expect
+      .poll(() =>
+        page.locator('#bypassNodeSelect option').evaluateAll((opts) =>
+          opts.map((opt) => ({
+            value: opt.value,
+            text: opt.textContent.trim(),
+            meta: opt.dataset.meta || '',
+          })),
+        ),
+      )
+      .toEqual([
+        { value: '__auto__', text: 'Автовыбор (лучший узел)', meta: '' },
+        { value: expect.any(String), text: 'Fast-NL', meta: '42 мс' },
+        { value: expect.any(String), text: 'Slow-NL', meta: '210 мс' },
+        { value: expect.any(String), text: 'RU Россия 1', meta: '' },
+      ]);
+
+    // Российский узел не должен попадать в urltest Автовыбора, но доступен вручную в списке.
+    const sbConfig = JSON.parse(
+      fs.readFileSync(path.join(userData, 'bypass', 'sing-box.json'), 'utf8'),
+    );
+    const outServers = sbConfig.outbounds
+      .filter((o) => o.tag?.startsWith('node-'))
+      .map((o) => o.server);
+    expect(outServers).not.toContain('9.9.9.9');
+    expect(outServers).toEqual(['1.2.3.4', '5.6.7.8']);
+
+    // Открываем MD3-меню и проверяем порядок пунктов и бейджи пинга.
+    await page.click('.octo-select-trigger[data-for="bypassNodeSelect"]');
+    const menuItems = await page.locator('#octoSelectMenu .octo-select-opt').evaluateAll((btns) =>
+      btns.map((btn) => ({
+        label: btn.querySelector('.octo-select-opt-label')?.textContent.trim() || '',
+        meta: btn.querySelector('.octo-select-opt-meta')?.textContent.trim() || '',
+      })),
+    );
+    expect(menuItems).toEqual([
+      { label: 'Автовыбор (лучший узел)', meta: '' },
+      { label: 'Fast-NL', meta: '42 мс' },
+      { label: 'Slow-NL', meta: '210 мс' },
+      { label: 'RU Россия 1', meta: '' },
+    ]);
   } finally {
     await app?.close();
     mockServer.close();

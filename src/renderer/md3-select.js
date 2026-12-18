@@ -166,6 +166,14 @@
     label.dataset.i18nSkip = '1';
     label.textContent = option.textContent.trim();
     btn.append(label);
+    if (option.dataset.meta) {
+      const meta = document.createElement('span');
+      meta.className = 'octo-select-opt-meta';
+      if (option.dataset.metaTone) meta.classList.add(`is-${option.dataset.metaTone}`);
+      meta.dataset.i18nSkip = '1';
+      meta.textContent = option.dataset.meta;
+      btn.append(meta);
+    }
     btn.insertAdjacentHTML('beforeend', CHECK_SVG);
 
     btn.addEventListener('click', () => {
@@ -185,7 +193,11 @@
       .trim()
       .toLowerCase();
     for (const opt of list.querySelectorAll('.octo-select-opt')) {
-      const label = (opt.textContent || '').toLowerCase();
+      const label = (
+        opt.querySelector('.octo-select-opt-label')?.textContent ||
+        opt.textContent ||
+        ''
+      ).toLowerCase();
       opt.hidden = Boolean(q && !label.includes(q));
     }
     for (const node of list.children) {

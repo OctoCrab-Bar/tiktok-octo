@@ -260,6 +260,36 @@
   text-overflow: ellipsis;
 }
 
+.octo-select-opt-meta {
+  flex: none;
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.octo-select-opt-meta.is-ok {
+  color: var(--md-status-ok-fg, #8be2aa);
+}
+
+.octo-select-opt-meta.is-warn {
+  color: var(--md-status-warn-fg, #ffd37a);
+}
+
+.octo-select-opt-meta.is-bad {
+  color: var(--md-error, #f2b8b5);
+}
+
+.octo-select-opt-meta.is-muted {
+  opacity: 0.55;
+}
+
+.octo-select-opt.is-selected .octo-select-opt-meta {
+  color: inherit;
+  opacity: 0.9;
+}
+
 .octo-select-check {
   flex: none;
   width: 16px;

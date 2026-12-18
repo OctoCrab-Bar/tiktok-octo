@@ -1448,6 +1448,9 @@ function handleCommand(command, payload) {
     case 'bypassRefreshSub':
       bypassEngine.refreshSubscription();
       break;
+    case 'bypassPingNodes':
+      bypassEngine.pingNodes();
+      break;
     case 'bypassDisable':
       bypassEngine.disable();
       break;

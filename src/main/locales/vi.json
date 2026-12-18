@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP luôn ở trên cùng",
   "PiP: обычное окно": "PiP: cửa sổ bình thường",
   "Полоса PiP скрыта (F9 — вернуть)": "Đã ẩn thanh PiP (F9 để hiện lại)",
-  "Полоса PiP показана": "Đã hiện thanh PiP"
+  "Полоса PiP показана": "Đã hiện thanh PiP",
+  "Узел обхода переключён из-за обрыва": "Đã chuyển nút vượt chặn sau khi mất kết nối"
 }

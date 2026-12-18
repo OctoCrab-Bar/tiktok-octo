@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP always on top",
   "PiP: обычное окно": "PiP: normal window",
   "Полоса PiP скрыта (F9 — вернуть)": "PiP bar hidden (F9 to show)",
-  "Полоса PiP показана": "PiP bar shown"
+  "Полоса PiP показана": "PiP bar shown",
+  "Узел обхода переключён из-за обрыва": "Bypass node switched after connection drop"
 }

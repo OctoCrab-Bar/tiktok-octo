@@ -13,6 +13,7 @@ const downloads = require('./downloads');
 const pageNetwork = require('./plugins/page-network');
 const { applyRefererMarker } = require('./plugins/media-guard');
 const region = require('./region');
+const bypassEngine = require('./bypass-engine');
 const { findAppLanguage } = require('./language-catalog');
 const { readState, writeState } = require('./store');
 const profileRoute = require('./profile-route');
@@ -298,6 +299,17 @@ function installSessionHeaders(ses) {
 
   ses.webRequest.onHeadersReceived(filter, (details, callback) => {
     const code = Number(details.statusCode) || 0;
+    let headersModified = false;
+    if (
+      details.responseHeaders &&
+      (bypassEngine.isActive() || require('./app-context').ctx.dpi?.active) &&
+      (isTikTokUrl(details.url) || isTikTokInfraUrl(details.url))
+    ) {
+      if (hasHeaderInsensitive(details.responseHeaders, 'alt-svc')) {
+        deleteHeaderInsensitive(details.responseHeaders, 'alt-svc');
+        headersModified = true;
+      }
+    }
     if (
       details.responseHeaders &&
       details.method !== 'OPTIONS' &&
@@ -310,7 +322,7 @@ function installSessionHeaders(ses) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
-    if (webCache.applyResponseHeaders(details)) {
+    if (webCache.applyResponseHeaders(details) || headersModified) {
       callback({ responseHeaders: details.responseHeaders });
       return;
     }
@@ -445,6 +457,9 @@ function installNetworkDiagnostics(ses) {
   ses.webRequest.onErrorOccurred(filter, (details) => {
     webCache.finishRequest(details.id);
     if (details.error === 'net::ERR_ABORTED') return;
+    if (bypassEngine.isActive() && (isTikTokUrl(details.url) || isTikTokInfraUrl(details.url))) {
+      bypassEngine.reportNetworkStall(details.error);
+    }
     const isFrame = details.resourceType === 'mainFrame' || details.resourceType === 'subFrame';
     const isDiag = isDiagnosticEndpoint(details.url);
     if (isFrame || isDiag) {

@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP her zaman üstte",
   "PiP: обычное окно": "PiP: normal pencere",
   "Полоса PiP скрыта (F9 — вернуть)": "PiP çubuğu gizlendi (geri getirmek için F9)",
-  "Полоса PiP показана": "PiP çubuğu gösterildi"
+  "Полоса PiP показана": "PiP çubuğu gösterildi",
+  "Узел обхода переключён из-за обрыва": "Bağlantı koptuğu için atlatma düğümü değiştirildi"
 }

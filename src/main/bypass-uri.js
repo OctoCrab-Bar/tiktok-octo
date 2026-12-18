@@ -44,6 +44,9 @@ const SUPPORTED_SCHEMES = new Set([
   'http:',
   'https:',
 ]);
+const RESTRICTED_REGION_NAME_RE =
+  /(?:🇷🇺|🇧🇾|🇮🇷|🇨🇳|🇰🇵|(?<![a-zа-яё])(?:russia|россия|moscow|москва|saint[- ]?petersburg|санкт[- ]?петербург|spb|novosibirsk|новосибирск|kazan|казань|ekaterinburg|екатеринбург|belarus|беларусь|minsk|минск)(?![a-zа-яё]))/iu;
+const RESTRICTED_REGION_CODE_RE = /(?<![A-Za-z])(?:RU|RUS|BY)(?![A-Za-z])/;
 
 function decodeSafe(value) {
   if (!value) return '';
@@ -797,7 +800,9 @@ function extractLinesFromSubscription(rawText) {
   return directLines;
 }
 
-function parseSubscriptionText(rawText) {
+function parseSubscriptionText(rawText, options = {}) {
+  const { maxNodes = MAX_SUBSCRIPTION_NODES, dedupeHostPort = false } = options || {};
+  const cap = Math.max(1, Number(maxNodes) || MAX_SUBSCRIPTION_NODES);
   const lines = extractLinesFromSubscription(rawText);
   if (!lines.length) {
     return { ok: false, nodes: [], skipped: 0, error: 'Не найдено ни одной ссылки' };
@@ -805,11 +810,12 @@ function parseSubscriptionText(rawText) {
 
   const nodes = [];
   const seen = new Set();
+  const seenHostPort = dedupeHostPort ? new Set() : null;
   let skipped = 0;
   let lastError = '';
 
   for (const line of lines) {
-    if (nodes.length >= MAX_SUBSCRIPTION_NODES) break;
+    if (nodes.length >= cap) break;
     const parsed = parseShareUri(line);
     if (!parsed.ok) {
       skipped += 1;
@@ -817,6 +823,11 @@ function parseSubscriptionText(rawText) {
       continue;
     }
     if (seen.has(parsed.node.id)) continue;
+    if (seenHostPort) {
+      const hpKey = `${String(parsed.node.host || '').toLowerCase()}:${Number(parsed.node.port) || 0}`;
+      if (seenHostPort.has(hpKey)) continue;
+      seenHostPort.add(hpKey);
+    }
     seen.add(parsed.node.id);
     nodes.push(parsed.node);
   }
@@ -836,13 +847,17 @@ function parseSubscriptionText(rawText) {
 /** Безопасное представление узла для интерфейса и логов — без секретов и ключей. */
 function toPublicNode(node) {
   if (!node || typeof node !== 'object') return null;
-  return {
+  const pub = {
     id: String(node.id || ''),
     type: String(node.type || ''),
     name: String(node.name || ''),
     host: String(node.host || ''),
     port: Number(node.port) || 0,
   };
+  if (typeof node.latencyMs === 'number' && Number.isFinite(node.latencyMs)) {
+    pub.latencyMs = Math.round(node.latencyMs);
+  }
+  return pub;
 }
 
 /** Сборка узла Cloudflare WARP (WireGuard endpoint для sing-box 1.14+). */
@@ -898,7 +913,24 @@ function buildWarpNode(profile, endpoint) {
  * чтобы передать доменное имя удалённому серверу. Локальные адреса обходит
  * сам Electron через `proxyBypassRules: '<local>'`.
  */
-function buildSingBoxConfig({ node, listenPort, tlsFragment = false }) {
+function buildClashApiConfig(clashApiPort, clashApiSecret) {
+  const port = parsePort(clashApiPort, 0);
+  if (!port) return null;
+  return {
+    clash_api: {
+      external_controller: `127.0.0.1:${port}`,
+      ...(clashApiSecret ? { secret: String(clashApiSecret) } : {}),
+    },
+  };
+}
+
+function buildSingBoxConfig({
+  node,
+  listenPort,
+  tlsFragment = false,
+  clashApiPort = 0,
+  clashApiSecret = '',
+}) {
   if (!node || (!node.outbound && !node.endpoint)) {
     throw new Error('sing-box: не передан узел');
   }
@@ -906,6 +938,9 @@ function buildSingBoxConfig({ node, listenPort, tlsFragment = false }) {
   if (!port) throw new Error('sing-box: неверный локальный порт');
 
   const outbound = node.outbound ? JSON.parse(JSON.stringify(node.outbound)) : null;
+  if (outbound && !outbound.connect_timeout) {
+    outbound.connect_timeout = '6s';
+  }
   if (outbound && tlsFragment && outbound.tls?.enabled && !outbound.tls?.reality?.enabled) {
     outbound.tls.record_fragment = true;
   }
@@ -916,14 +951,21 @@ function buildSingBoxConfig({ node, listenPort, tlsFragment = false }) {
   if (outbound) outbounds.push(outbound);
   outbounds.push({ type: 'direct', tag: 'direct' });
 
-  const rules = [{ action: 'sniff' }, { protocol: 'dns', action: 'hijack-dns' }];
+  const rules = [
+    { action: 'sniff' },
+    { protocol: 'dns', action: 'hijack-dns' },
+    { network: 'udp', port: 443, action: 'reject' },
+  ];
   if (hasEndpoint) rules.push({ ip_is_private: true, outbound: 'direct' });
+
+  const experimental = buildClashApiConfig(clashApiPort, clashApiSecret);
 
   const config = {
     log: {
       level: 'warn',
       timestamp: false,
     },
+    ...(experimental ? { experimental } : {}),
     dns: {
       servers: [
         {
@@ -964,12 +1006,107 @@ function isRealityNode(node) {
   return Boolean(node?.outbound?.tls?.reality?.enabled);
 }
 
+function isRestrictedRegionNode(node) {
+  const name = String(node?.name || '');
+  return RESTRICTED_REGION_NAME_RE.test(name) || RESTRICTED_REGION_CODE_RE.test(name);
+}
+
+function isCloudflareProxyIp(host) {
+  const clean = String(host || '').trim();
+  const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(clean);
+  if (!match) return false;
+  const a = Number(match[1]);
+  const b = Number(match[2]);
+  const c = Number(match[3]);
+  if (a === 104 && b >= 16 && b <= 31) return true;
+  if (a === 172 && b >= 64 && b <= 71) return true;
+  if (a === 162 && (b === 158 || b === 159)) return true;
+  if (a === 188 && b === 114 && c >= 96 && c <= 99) return true;
+  if (a === 198 && b === 41 && c >= 128) return true;
+  return false;
+}
+
+function isCloudflareProxyNode(node) {
+  return Boolean(node && !isRealityNode(node) && isCloudflareProxyIp(node.host));
+}
+
+function providerKeyOf(node) {
+  const host = String(node?.host || '')
+    .trim()
+    .toLowerCase();
+  if (!host) return '';
+  if (/^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) {
+    return host.split('.').slice(0, 3).join('.');
+  }
+  if (host.includes(':')) {
+    return host.split(':').slice(0, 3).join(':');
+  }
+  const parts = host.split('.').filter(Boolean);
+  return parts.length >= 2 ? parts.slice(-2).join('.') : host;
+}
+
+function spreadByProvider(nodes) {
+  if (nodes.length <= 2) return nodes.slice();
+  const buckets = new Map();
+  for (const node of nodes) {
+    const key = providerKeyOf(node) || node.id || '';
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(node);
+  }
+  const queues = [...buckets.values()];
+  const spread = [];
+  let round = 0;
+  while (spread.length < nodes.length) {
+    let added = false;
+    for (const q of queues) {
+      if (round < q.length) {
+        spread.push(q[round]);
+        added = true;
+      }
+    }
+    if (!added) break;
+    round += 1;
+  }
+  return spread;
+}
+
+function sortNodesByLatency(nodes) {
+  const list = Array.isArray(nodes) ? nodes : [];
+  return list
+    .map((node, index) => ({ node, index }))
+    .sort((a, b) => {
+      const la =
+        typeof a.node?.latencyMs === 'number' && Number.isFinite(a.node.latencyMs)
+          ? a.node.latencyMs
+          : 0;
+      const lb =
+        typeof b.node?.latencyMs === 'number' && Number.isFinite(b.node.latencyMs)
+          ? b.node.latencyMs
+          : 0;
+      const ta = la > 0 ? 0 : la < 0 ? 2 : 1;
+      const tb = lb > 0 ? 0 : lb < 0 ? 2 : 1;
+      if (ta !== tb) return ta - tb;
+      if (ta === 0 && la !== lb) return la - lb;
+      return a.index - b.index;
+    })
+    .map((entry) => entry.node);
+}
+
 /**
  * Выбирает разнообразный срез уникальных (host:port) outbound-узлов для urltest:
- * приоритет у VLESS+Reality, затем остальные протоколы. Смещение `offset`
- * позволяет перебирать следующие пачки пула при ротации.
+ * приоритет у VLESS+Reality, затем прямые серверы, затем Cloudflare-реле;
+ * при `preferDiverseProviders` чередует разные провайдеры/подсети.
  */
-function selectDiverseNodes(nodes, { maxNodes = MAX_MULTI_OUTBOUNDS, offset = 0 } = {}) {
+function selectDiverseNodes(
+  nodes,
+  {
+    maxNodes = MAX_MULTI_OUTBOUNDS,
+    offset = 0,
+    excludeHostPorts = null,
+    excludeRestricted = false,
+    preferDiverseProviders = true,
+  } = {},
+) {
   const list = Array.isArray(nodes) ? nodes : [];
   const deduped = [];
   const seenHostPort = new Set();
@@ -981,14 +1118,34 @@ function selectDiverseNodes(nodes, { maxNodes = MAX_MULTI_OUTBOUNDS, offset = 0 
     seenHostPort.add(key);
     deduped.push(node);
   }
+  if (!deduped.length) return [];
+
+  let pool = deduped;
+  if (excludeHostPorts && excludeHostPorts.size > 0) {
+    const filtered = pool.filter(
+      (n) => !excludeHostPorts.has(`${String(n.host || '').toLowerCase()}:${Number(n.port) || 0}`),
+    );
+    if (filtered.length > 0) pool = filtered;
+  }
+
+  if (excludeRestricted) {
+    const nonRestricted = pool.filter((n) => !isRestrictedRegionNode(n));
+    if (nonRestricted.length > 0) pool = nonRestricted;
+  }
 
   const reality = [];
-  const other = [];
-  for (const node of deduped) {
+  const directOther = [];
+  const cfRelay = [];
+  for (const node of pool) {
     if (isRealityNode(node)) reality.push(node);
-    else other.push(node);
+    else if (isCloudflareProxyNode(node)) cfRelay.push(node);
+    else directOther.push(node);
   }
-  const ordered = [...reality, ...other];
+  const ordered = [
+    ...(preferDiverseProviders ? spreadByProvider(reality) : reality),
+    ...(preferDiverseProviders ? spreadByProvider(directOther) : directOther),
+    ...(preferDiverseProviders ? spreadByProvider(cfRelay) : cfRelay),
+  ];
   if (!ordered.length) return [];
 
   const limit = Math.max(1, Math.min(ordered.length, Number(maxNodes) || MAX_MULTI_OUTBOUNDS));
@@ -1011,22 +1168,36 @@ function buildMultiNodeSingBoxConfig({
   testUrl = 'https://www.tiktok.com/favicon.ico',
   maxNodes = MAX_MULTI_OUTBOUNDS,
   offset = 0,
+  excludeHostPorts = null,
+  excludeRestricted = false,
+  clashApiPort = 0,
+  clashApiSecret = '',
   connectTimeout = '4s',
-  interval = '3m',
-  tolerance = 150,
+  interval = '10m',
+  tolerance = 600,
   logLevel = 'debug',
 } = {}) {
   const port = parsePort(listenPort, 0);
   if (!port) throw new Error('sing-box: неверный локальный порт');
 
-  const selected = selectDiverseNodes(nodes, { maxNodes, offset });
+  const selected = selectDiverseNodes(nodes, {
+    maxNodes,
+    offset,
+    excludeHostPorts,
+    excludeRestricted,
+  });
   if (!selected.length) {
     throw new Error('sing-box: нет подходящих узлов для автовыбора');
   }
 
   if (selected.length === 1) {
     return {
-      config: buildSingBoxConfig({ node: selected[0], listenPort: port }),
+      config: buildSingBoxConfig({
+        node: selected[0],
+        listenPort: port,
+        clashApiPort,
+        clashApiSecret,
+      }),
       nodes: selected,
       tagMap: { 'proxy-out': selected[0] },
     };
@@ -1053,14 +1224,17 @@ function buildMultiNodeSingBoxConfig({
     url: testUrl,
     interval,
     tolerance,
-    interrupt_exist_connections: false,
+    interrupt_exist_connections: true,
   };
+
+  const experimental = buildClashApiConfig(clashApiPort, clashApiSecret);
 
   const config = {
     log: {
       level: logLevel,
       timestamp: false,
     },
+    ...(experimental ? { experimental } : {}),
     dns: {
       servers: [
         {
@@ -1087,7 +1261,11 @@ function buildMultiNodeSingBoxConfig({
     ],
     outbounds: [urltestOutbound, ...taggedOutbounds, { type: 'direct', tag: 'direct' }],
     route: {
-      rules: [{ action: 'sniff' }, { protocol: 'dns', action: 'hijack-dns' }],
+      rules: [
+        { action: 'sniff' },
+        { protocol: 'dns', action: 'hijack-dns' },
+        { network: 'udp', port: 443, action: 'reject' },
+      ],
       final: 'proxy-out',
       default_domain_resolver: 'dns-local',
     },
@@ -1106,6 +1284,10 @@ module.exports = {
   isSubscriptionUrl,
   toPublicNode,
   isRealityNode,
+  isRestrictedRegionNode,
+  isCloudflareProxyNode,
+  providerKeyOf,
+  sortNodesByLatency,
   selectDiverseNodes,
   buildWarpNode,
   buildSingBoxConfig,

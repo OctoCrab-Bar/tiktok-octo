@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP siempre visible",
   "PiP: обычное окно": "PiP: ventana normal",
   "Полоса PiP скрыта (F9 — вернуть)": "Barra de PiP oculta (F9 para mostrar)",
-  "Полоса PiP показана": "Barra de PiP visible"
+  "Полоса PiP показана": "Barra de PiP visible",
+  "Узел обхода переключён из-за обрыва": "Nodo de elusión cambiado tras caída de conexión"
 }

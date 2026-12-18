@@ -1553,6 +1553,9 @@ function openPanelCategory(id) {
   clearPanelSearch();
   applyPanelFilter();
   if (settingsContent) settingsContent.scrollTop = 0;
+  if (id === 'region' && Array.isArray(state?.bypass?.nodes) && state.bypass.nodes.length > 0) {
+    api.cmd('bypassPingNodes');
+  }
 }
 
 function formatRemaining(ms) {

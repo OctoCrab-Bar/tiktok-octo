@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
@@ -36,21 +37,44 @@ const logger = require('./logger');
 
 const START_WAIT_MS = 6500;
 const PROBE_TIMEOUT_MS = 4500;
-const URLTEST_WARMUP_TIMEOUT_MS = 16_000;
+const URLTEST_WARMUP_TIMEOUT_MS = 10_000;
 const URLTEST_PROBE_URL = 'https://www.tiktok.com/favicon.ico';
+const TIKTOK_ORIGIN_PROBE_URL = 'https://www.tiktok.com/robots.txt';
+const GEO_TRACE_URL = 'https://www.cloudflare.com/cdn-cgi/trace';
 const WARP_PROBE_URL = 'https://cp.cloudflare.com/generate_204';
 const SUB_TIMEOUT_MS = 10_000;
 const SUB_MAX_BYTES = 1024 * 1024;
 const WARP_ROTATE_ATTEMPTS = 5;
 const RF_POOL_BATCH_SIZE = 24;
-const RF_POOL_MAX_BATCHES = 2;
+const RF_POOL_MAX_BATCHES = 3;
 const RF_POOL_CACHE_TTL_MS = 10 * 60_000;
-const RF_POOL_SAVE_LIMIT = 48;
+const RF_POOL_SAVE_LIMIT = 72;
+const RF_POOL_PARSE_LIMIT = 600;
+const BAD_NODE_TTL_MS = 15 * 60_000;
+const WATCHDOG_INTERVAL_MS = 45_000;
+const STALL_WINDOW_MS = 12_000;
+const STALL_THRESHOLD = 4;
+const RECOVERY_COOLDOWN_MS = 20_000;
+const NODE_PING_TIMEOUT_MS = 2500;
+const NODE_PING_CONCURRENCY = 8;
+const NODE_PING_COOLDOWN_MS = 3 * 60_000;
+const STALL_ERROR_CODES = new Set([
+  'net::ERR_PROXY_CONNECTION_FAILED',
+  'net::ERR_SOCKS_CONNECTION_FAILED',
+  'net::ERR_TUNNEL_CONNECTION_FAILED',
+  'net::ERR_TIMED_OUT',
+  'net::ERR_CONNECTION_TIMED_OUT',
+  'net::ERR_CONNECTION_RESET',
+  'net::ERR_CONNECTION_CLOSED',
+  'net::ERR_EMPTY_RESPONSE',
+  'net::ERR_HTTP2_PROTOCOL_ERROR',
+]);
 
 // Публичные списки VLESS + Reality сообщества igareck/vpn-configs-for-russia
 // (обновляются ежечасно, доступны из РФ через cdn.jsdelivr.net без VPN):
 // 1) узлы под белые списки мобильных операторов РФ;
-// 2) прямые международные Reality-узлы для домашних сетей РФ и других стран.
+// 2) прямые международные Reality-узлы для домашних сетей РФ и других стран;
+// 3) мобильный пул BLACK_VLESS_RUS_mobile как резервный источник.
 const RF_POOL_FEEDS = [
   [
     'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/Vless-Reality-White-Lists-Rus-Mobile.txt',
@@ -60,18 +84,35 @@ const RF_POOL_FEEDS = [
     'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS.txt',
     'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt',
   ],
+  [
+    'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS_mobile.txt',
+    'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt',
+  ],
 ];
 
 const URLTEST_AVAILABLE_RE = /outbound(?:\s+|\/[^\[]+\[)(node-\d+)\]?\s+available:\s*(\d+)ms/i;
 
 let child = null;
 let activeRelay = null;
+let activeClashApi = null;
 let activeToken = 0;
+let currentOpId = 0;
 let queue = Promise.resolve();
 let onBeforeActivate = null;
 let onAfterChange = null;
+let onConnectionsReset = null;
 let probeSeq = 0;
 let cachedRfPool = { fetchedAt: 0, nodes: [] };
+const badHostPorts = new Map();
+const nodeLatencyMap = new Map();
+let watchdogTimer = null;
+let watchdogFails = 0;
+let recovering = false;
+let lastRecoveryAt = 0;
+let stallTimestamps = [];
+let pingSweepSeq = 0;
+let lastPingSweepAt = 0;
+let latencyPushTimer = null;
 
 function userDataDir() {
   try {
@@ -237,8 +278,24 @@ function closeActiveRelay() {
   }
 }
 
-function stopProcess({ clearState = false } = {}) {
+function stopWatchdog() {
+  if (watchdogTimer) {
+    clearInterval(watchdogTimer);
+    watchdogTimer = null;
+  }
+  watchdogFails = 0;
+  stallTimestamps = [];
+}
+
+function stopProcess({ clearState = false, cancelOp = clearState } = {}) {
+  if (cancelOp) currentOpId += 1;
   activeToken += 1;
+  stopWatchdog();
+  activeClashApi = null;
+  if (latencyPushTimer) {
+    clearTimeout(latencyPushTimer);
+    latencyPushTimer = null;
+  }
   singboxBinary.cancelDownload();
   closeActiveRelay();
   const current = child;
@@ -267,7 +324,7 @@ function stopProcess({ clearState = false } = {}) {
 async function spawnSingBox(
   binPath,
   config,
-  { relay = null, logType = '', onUrltestAvailable = null } = {},
+  { relay = null, logType = '', clashApi = null, onUrltestAvailable = null } = {},
 ) {
   const listenPort = Number(config?.inbounds?.[0]?.listen_port) || 0;
   if (!listenPort) throw new Error('sing-box: неверный локальный порт');
@@ -276,6 +333,7 @@ async function spawnSingBox(
 
   // Останавливаем прошлый экземпляр до запуска нового (но не трогаем переданный relay).
   activeToken += 1;
+  stopWatchdog();
   if (activeRelay && activeRelay !== relay) closeActiveRelay();
   if (child) {
     killChild(child);
@@ -283,6 +341,7 @@ async function spawnSingBox(
   }
   activeRelay = relay;
   const token = activeToken;
+  activeClashApi = clashApi ? { ...clashApi, token } : null;
 
   const stderrLines = [];
   let lineBuffer = '';
@@ -322,6 +381,8 @@ async function spawnSingBox(
     exited = true;
     if (token === activeToken && child === proc) {
       child = null;
+      activeClashApi = null;
+      stopWatchdog();
       closeActiveRelay();
       ctx.bypass.status = 'error';
       ctx.bypass.port = 0;
@@ -336,6 +397,8 @@ async function spawnSingBox(
     exitCode = code;
     if (token === activeToken && child === proc) {
       child = null;
+      activeClashApi = null;
+      stopWatchdog();
       closeActiveRelay();
       logger.warn('bypass', 'sing-box exited unexpectedly', {
         code,
@@ -379,6 +442,7 @@ async function spawnSingBox(
   killChild(proc);
   if (token === activeToken) {
     child = null;
+    activeClashApi = null;
     closeActiveRelay();
   }
   throw new Error('Движок не открыл локальный порт вовремя');
@@ -447,6 +511,160 @@ async function waitForUrltestReady({ port, token, probeUrl = URLTEST_PROBE_URL }
     await new Promise((resolve) => setTimeout(resolve, 900));
   }
   return false;
+}
+
+async function probeExitCountry(port, timeoutMs = 3500) {
+  const customUrl =
+    process.env.OCTO_E2E === '1' ? String(process.env.OCTO_BYPASS_GEO_URL || '').trim() : '';
+  if (process.env.OCTO_E2E === '1' && !customUrl) {
+    return { country: '', ip: '' };
+  }
+  const traceUrl = customUrl || GEO_TRACE_URL;
+  const partition = `octo-bypass-geo-${process.pid}-${++probeSeq}`;
+  const ses = session.fromPartition(partition);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    await ses.setProxy({
+      mode: 'fixed_servers',
+      proxyRules: `socks5://127.0.0.1:${port}`,
+      proxyBypassRules: '<local>',
+    });
+    const res = await ses.fetch(traceUrl, {
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!res.ok) return { country: '', ip: '' };
+    const text = await res.text();
+    const map = {};
+    for (const line of String(text || '').split(/\r?\n/)) {
+      const idx = line.indexOf('=');
+      if (idx > 0) map[line.slice(0, idx).trim()] = line.slice(idx + 1).trim();
+    }
+    return {
+      country: String(map.loc || '')
+        .trim()
+        .toUpperCase(),
+      ip: String(map.ip || '').trim(),
+    };
+  } catch {
+    return { country: '', ip: '' };
+  } finally {
+    clearTimeout(timer);
+    try {
+      ses.closeAllConnections();
+    } catch {
+      /* ignore */
+    }
+    try {
+      await ses.clearStorageData();
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function hostPortKey(node) {
+  if (!node) return '';
+  const host = String(node.host || '')
+    .trim()
+    .toLowerCase();
+  const port = Number(node.port) || 0;
+  return host && port ? `${host}:${port}` : '';
+}
+
+function markHostPortBad(key, ttlMs = BAD_NODE_TTL_MS) {
+  if (!key) return;
+  badHostPorts.set(key, Date.now() + ttlMs);
+}
+
+function getBadHostPortsSet() {
+  const now = Date.now();
+  const active = new Set();
+  for (const [key, expiresAt] of badHostPorts.entries()) {
+    if (expiresAt <= now) badHostPorts.delete(key);
+    else active.add(key);
+  }
+  return active;
+}
+
+function clashApiRequest(method, apiPath, { timeoutMs = 2000 } = {}) {
+  const api = activeClashApi;
+  if (!api || !api.port || api.token !== activeToken) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    const req = http.request(
+      {
+        hostname: '127.0.0.1',
+        port: api.port,
+        path: apiPath,
+        method,
+        timeout: timeoutMs,
+        headers: api.secret ? { Authorization: `Bearer ${api.secret}` } : {},
+      },
+      (res) => {
+        const chunks = [];
+        let size = 0;
+        res.on('data', (chunk) => {
+          size += chunk.length;
+          if (size <= 256 * 1024) chunks.push(chunk);
+        });
+        res.on('end', () => {
+          if (res.statusCode < 200 || res.statusCode >= 300) {
+            resolve(null);
+            return;
+          }
+          const raw = Buffer.concat(chunks).toString('utf8').trim();
+          if (!raw) {
+            resolve(true);
+            return;
+          }
+          try {
+            resolve(JSON.parse(raw));
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    req.on('timeout', () => {
+      req.destroy();
+      resolve(null);
+    });
+    req.on('error', () => resolve(null));
+    req.end();
+  });
+}
+
+async function queryClashNowAndDelays() {
+  const data = await clashApiRequest('GET', '/proxies', { timeoutMs: 1800 });
+  if (!data || typeof data !== 'object' || !data.proxies) return null;
+  const group = data.proxies['proxy-out'];
+  const now = typeof group?.now === 'string' ? group.now : '';
+  const delays = {};
+  for (const [tag, info] of Object.entries(data.proxies)) {
+    if (!tag.startsWith('node-')) continue;
+    const hist = Array.isArray(info?.history) ? info.history : [];
+    const last = hist.length > 0 ? hist[hist.length - 1] : null;
+    const delay = Number(last?.delay);
+    if (Number.isFinite(delay) && delay > 0) {
+      delays[tag] = Math.round(delay);
+    }
+  }
+  return { now, delays };
+}
+
+async function triggerClashGroupDelay(url = URLTEST_PROBE_URL, timeoutMs = 4000) {
+  const qs = `url=${encodeURIComponent(url)}&timeout=${Math.max(1000, Number(timeoutMs) || 4000)}`;
+  return clashApiRequest('GET', `/group/proxy-out/delay?${qs}`, {
+    timeoutMs: timeoutMs + 1000,
+  });
+}
+
+function closeClashConnections() {
+  return clashApiRequest('DELETE', '/connections', { timeoutMs: 1500 });
 }
 
 function fetchSubscriptionOnce(
@@ -563,17 +781,20 @@ async function fetchFeedMirrors(mirrors) {
 function interleavePoolLists(lists) {
   const buckets = lists.map((items) => {
     const reality = [];
-    const other = [];
+    const directOther = [];
+    const cfRelay = [];
     const seen = new Set();
     for (const node of items) {
       if (!node || !node.outbound || node.endpoint) continue;
+      if (bypassUri.isRestrictedRegionNode(node)) continue;
       const key = `${String(node.host || '').toLowerCase()}:${Number(node.port) || 0}`;
       if (!node.host || !node.port || seen.has(key)) continue;
       seen.add(key);
       if (bypassUri.isRealityNode(node)) reality.push(node);
-      else other.push(node);
+      else if (bypassUri.isCloudflareProxyNode(node)) cfRelay.push(node);
+      else directOther.push(node);
     }
-    return { reality, other };
+    return { reality, directOther, cfRelay };
   });
 
   const merged = [];
@@ -585,16 +806,23 @@ function interleavePoolLists(lists) {
     merged.push(node);
   };
 
-  // Сначала чередуем Reality-узлы из обоих списков (мобильный белый список + прямые РФ),
-  // затем остальные валидные узлы как резерв.
-  for (const kind of ['reality', 'other']) {
+  // Сначала чередуем Reality-узлы из всех списков, затем прямые узлы и Cloudflare-реле.
+  // Российские и белорусские узлы исключаются заранее, а затем selectDiverseNodes
+  // дополнительно распределяет узлы по разным провайдерам.
+  for (const kind of ['reality', 'directOther', 'cfRelay']) {
+    const tierNodes = [];
     let maxLen = 0;
     for (const bucket of buckets) maxLen = Math.max(maxLen, bucket[kind].length);
     for (let i = 0; i < maxLen; i += 1) {
       for (const bucket of buckets) {
-        if (i < bucket[kind].length) pushUnique(bucket[kind][i]);
+        if (i < bucket[kind].length) tierNodes.push(bucket[kind][i]);
       }
     }
+    const diverseTier = bypassUri.selectDiverseNodes(tierNodes, {
+      maxNodes: Math.max(1, tierNodes.length),
+      preferDiverseProviders: true,
+    });
+    for (const node of diverseTier) pushUnique(node);
   }
   return merged;
 }
@@ -603,7 +831,12 @@ function parseRfRawList(rawLines) {
   const nodes = [];
   for (const raw of rawLines) {
     const parsed = bypassUri.parseShareUri(raw);
-    if (parsed.ok && parsed.node.outbound && !parsed.node.endpoint) {
+    if (
+      parsed.ok &&
+      parsed.node.outbound &&
+      !parsed.node.endpoint &&
+      !bypassUri.isRestrictedRegionNode(parsed.node)
+    ) {
       nodes.push(parsed.node);
     }
   }
@@ -631,7 +864,12 @@ async function fetchRfPoolNodes({ forceRefresh = false } = {}) {
   const texts = await Promise.all(feeds.map((mirrors) => fetchFeedMirrors(mirrors)));
   const parsedLists = texts
     .filter(Boolean)
-    .map((text) => bypassUri.parseSubscriptionText(text))
+    .map((text) =>
+      bypassUri.parseSubscriptionText(text, {
+        maxNodes: RF_POOL_PARSE_LIMIT,
+        dedupeHostPort: true,
+      }),
+    )
     .filter((res) => res.ok)
     .map((res) => res.nodes);
 
@@ -646,6 +884,120 @@ async function fetchRfPoolNodes({ forceRefresh = false } = {}) {
   return merged;
 }
 
+function applyNodeLatenciesAndSort(nodes) {
+  const enriched = (Array.isArray(nodes) ? nodes : []).map((node) => {
+    if (!node || typeof node !== 'object') return node;
+    const entry = nodeLatencyMap.get(node.id);
+    if (entry && typeof entry.ms === 'number' && Number.isFinite(entry.ms)) {
+      return { ...node, latencyMs: entry.ms };
+    }
+    return node;
+  });
+  return bypassUri.sortNodesByLatency(enriched);
+}
+
+function scheduleLatencyStatePush(persist = false) {
+  if (latencyPushTimer) {
+    clearTimeout(latencyPushTimer);
+    latencyPushTimer = null;
+  }
+  const run = () => {
+    latencyPushTimer = null;
+    if (!Array.isArray(ctx.bypass.nodes) || !ctx.bypass.nodes.length) return;
+    const sorted = applyNodeLatenciesAndSort(ctx.bypass.nodes)
+      .map(bypassUri.toPublicNode)
+      .filter(Boolean);
+    ctx.bypass.nodes = sorted;
+    if (persist) {
+      persistBypass({ nodes: sorted });
+    }
+    pushState();
+  };
+  if (persist) {
+    run();
+    return;
+  }
+  latencyPushTimer = setTimeout(run, 120);
+  latencyPushTimer.unref?.();
+}
+
+function probeTcpLatency(host, port, timeoutMs = NODE_PING_TIMEOUT_MS) {
+  const cleanHost = String(host || '').trim();
+  const cleanPort = Number(port) || 0;
+  if (!cleanHost || cleanPort < 1 || cleanPort > 65535) return Promise.resolve(-1);
+  if (process.env.OCTO_E2E !== '1' && dpiBypass.isPrivateHost(cleanHost)) {
+    return Promise.resolve(-1);
+  }
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const sock = net.createConnection({ host: cleanHost, port: cleanPort });
+    let done = false;
+    const finish = (ms) => {
+      if (done) return;
+      done = true;
+      sock.destroy();
+      resolve(ms);
+    };
+    sock.setTimeout(timeoutMs);
+    sock.once('connect', () => finish(Math.max(1, Date.now() - start)));
+    sock.once('timeout', () => finish(-1));
+    sock.once('error', () => finish(-1));
+  });
+}
+
+async function probeSubscriptionNodesLatency(nodes, { force = false } = {}) {
+  if (process.env.OCTO_E2E === '1' && process.env.OCTO_BYPASS_PING_NODES !== '1') {
+    return;
+  }
+  const list = Array.isArray(nodes) ? nodes.filter((n) => n && n.id && n.host && n.port) : [];
+  if (!list.length) return;
+
+  const now = Date.now();
+  const hasUntested = list.some((n) => {
+    const cached = nodeLatencyMap.get(n.id);
+    return !cached && !Number.isFinite(n.latencyMs);
+  });
+  if (!force && !hasUntested && now - lastPingSweepAt < NODE_PING_COOLDOWN_MS) {
+    return;
+  }
+
+  const seq = ++pingSweepSeq;
+  lastPingSweepAt = now;
+  let idx = 0;
+  let completed = 0;
+
+  const worker = async () => {
+    while (idx < list.length) {
+      if (seq !== pingSweepSeq) return;
+      const node = list[idx];
+      idx += 1;
+      const cached = nodeLatencyMap.get(node.id);
+      if (
+        !force &&
+        cached &&
+        cached.source === 'urltest' &&
+        cached.ms > 0 &&
+        Date.now() - cached.measuredAt < 120_000
+      ) {
+        continue;
+      }
+      const ms = await probeTcpLatency(node.host, node.port);
+      if (seq !== pingSweepSeq) return;
+      nodeLatencyMap.set(node.id, { ms, measuredAt: Date.now(), source: 'tcp' });
+      completed += 1;
+      if (completed % 6 === 0) scheduleLatencyStatePush(false);
+    }
+  };
+
+  const workers = Array.from({ length: Math.min(NODE_PING_CONCURRENCY, list.length) }, () =>
+    worker(),
+  );
+  await Promise.all(workers);
+  if (seq === pingSweepSeq) {
+    scheduleLatencyStatePush(true);
+  }
+}
+
 function refreshEngineStatus() {
   const sb = singboxBinary.findExistingBinary(userDataDir());
   ctx.bypass.engineInstalled = Boolean(sb);
@@ -657,9 +1009,15 @@ function sync() {
   const saved = readSavedBypass();
   const mode =
     saved.mode === 'rf' || saved.mode === 'warp' || saved.mode === 'uri' ? saved.mode : 'off';
-  const nodes = Array.isArray(saved.nodes)
+  const rawNodes = Array.isArray(saved.nodes)
     ? saved.nodes.map(bypassUri.toPublicNode).filter(Boolean)
     : [];
+  for (const n of rawNodes) {
+    if (typeof n.latencyMs === 'number' && Number.isFinite(n.latencyMs)) {
+      nodeLatencyMap.set(n.id, { ms: n.latencyMs, measuredAt: Date.now(), source: 'saved' });
+    }
+  }
+  const nodes = bypassUri.sortNodesByLatency(rawNodes);
   const activeNodeId = typeof saved.activeNodeId === 'string' ? saved.activeNodeId : '';
   const epIdx = Number.isInteger(saved.warpEndpointIndex) ? saved.warpEndpointIndex : 0;
   const ep = warpClient.getEndpointCandidates(epIdx, 1)[0];
@@ -724,6 +1082,137 @@ function enqueue(fn) {
   return queue;
 }
 
+async function tryRfBatchPool(poolNodes, { opId, binPath, baseOffset = 0, maxBatches = 1 } = {}) {
+  let lastError = null;
+  let lastOffset = baseOffset;
+
+  for (let attempt = 0; attempt < maxBatches; attempt += 1) {
+    if (opId !== currentOpId) return { ok: false, cancelled: true, lastError };
+    const offset = (baseOffset + attempt * RF_POOL_BATCH_SIZE) % poolNodes.length;
+    lastOffset = offset;
+    try {
+      const listenPort = await allocatePort();
+      const clashApiPort = await allocatePort();
+      const clashApiSecret = crypto.randomBytes(16).toString('hex');
+      if (opId !== currentOpId) return { ok: false, cancelled: true, lastError };
+
+      const built = bypassUri.buildMultiNodeSingBoxConfig({
+        nodes: poolNodes,
+        listenPort,
+        testUrl: URLTEST_PROBE_URL,
+        maxNodes: RF_POOL_BATCH_SIZE,
+        offset,
+        excludeHostPorts: getBadHostPortsSet(),
+        excludeRestricted: true,
+        clashApiPort,
+        clashApiSecret,
+      });
+
+      ctx.bypass.connectingStage = 'probe';
+      ctx.bypass.poolCount = built.nodes.length;
+      pushState();
+
+      let currentBestMs = 0;
+      const started = await spawnSingBox(binPath, built.config, {
+        logType: 'rf-urltest',
+        clashApi: { port: clashApiPort, secret: clashApiSecret, tagMap: built.tagMap },
+        onUrltestAvailable: ({ ms, token }) => {
+          if (token !== activeToken) return;
+          if (!currentBestMs || (ms > 0 && ms < currentBestMs)) {
+            currentBestMs = ms;
+            if (ctx.bypass.status === 'active' && ctx.bypass.mode === 'rf') {
+              ctx.bypass.activeLatencyMs = ms;
+              pushState();
+            }
+          }
+        },
+      });
+
+      const ready = await waitForUrltestReady({
+        port: started.port,
+        token: started.token,
+        probeUrl: URLTEST_PROBE_URL,
+      });
+      if (opId !== currentOpId || started.token !== activeToken) {
+        return { ok: false, cancelled: true, lastError };
+      }
+
+      if (ready) {
+        const isOfflineE2e =
+          process.env.OCTO_E2E === '1' &&
+          !process.env.OCTO_BYPASS_PROBE_URL &&
+          !process.env.OCTO_BYPASS_GEO_URL;
+        let geo = { country: '', ip: '' };
+        let winnerNode = null;
+
+        if (!isOfflineE2e) {
+          const clashInfo = await queryClashNowAndDelays();
+          if (opId !== currentOpId || started.token !== activeToken) {
+            return { ok: false, cancelled: true, lastError };
+          }
+          if (clashInfo?.now && built.tagMap[clashInfo.now]) {
+            winnerNode = built.tagMap[clashInfo.now];
+            const d = clashInfo.delays?.[clashInfo.now];
+            if (d > 0) currentBestMs = d;
+          }
+
+          const [geoRes, originOk] = await Promise.all([
+            probeExitCountry(started.port),
+            probeTunnel(started.port, TIKTOK_ORIGIN_PROBE_URL, 4000),
+          ]);
+          if (opId !== currentOpId || started.token !== activeToken) {
+            return { ok: false, cancelled: true, lastError };
+          }
+          geo = geoRes;
+
+          if (geo.country === 'RU' || geo.country === 'BY') {
+            logger.warn('bypass', 'rf exit ip is in restricted country, rejecting batch', {
+              country: geo.country,
+            });
+            if (winnerNode) markHostPortBad(hostPortKey(winnerNode));
+            stopProcess({ clearState: false, cancelOp: false });
+            continue;
+          }
+
+          if (!originOk) {
+            logger.warn('bypass', 'rf batch failed tiktok origin check, rotating');
+            if (winnerNode) markHostPortBad(hostPortKey(winnerNode));
+            stopProcess({ clearState: false, cancelOp: false });
+            continue;
+          }
+        }
+
+        return {
+          ok: true,
+          port: started.port,
+          token: started.token,
+          offset,
+          poolCount: built.nodes.length,
+          bestLatencyMs: currentBestMs,
+          country: geo.country || '',
+          winnerNode,
+        };
+      }
+
+      logger.warn('bypass', 'rf urltest batch had no reachable node, trying next slice', {
+        attempt,
+        offset,
+        count: built.nodes.length,
+      });
+      stopProcess({ clearState: false, cancelOp: false });
+    } catch (err) {
+      lastError = err;
+      logger.warn('bypass', 'rf urltest start failed', { attempt, err: err?.message });
+      if (err?.message === 'Запуск отменён' || opId !== currentOpId) {
+        return { ok: false, cancelled: true, lastError };
+      }
+      stopProcess({ clearState: false, cancelOp: false });
+    }
+  }
+
+  return { ok: false, cancelled: false, lastError, lastOffset };
+}
+
 async function activateRfInternal({
   refresh = false,
   silent = false,
@@ -731,7 +1220,7 @@ async function activateRfInternal({
   preferCache = false,
   fromStartup = false,
 } = {}) {
-  const startToken = ++activeToken;
+  const opId = ++currentOpId;
   const saved = readSavedBypass();
   const secrets = decryptSecrets(saved);
 
@@ -753,7 +1242,7 @@ async function activateRfInternal({
     bin = await ensureSingBoxWithProgress();
   }
 
-  if (startToken !== activeToken) return false;
+  if (opId !== currentOpId) return false;
 
   ctx.bypass.mode = 'rf';
   ctx.bypass.status = 'connecting';
@@ -764,17 +1253,21 @@ async function activateRfInternal({
   ctx.bypass.error = '';
   pushState();
 
+  let usedCache = false;
   let poolNodes = [];
   if (preferCache && secrets.rfNodeRaws.length > 0) {
     poolNodes = parseRfRawList(secrets.rfNodeRaws);
+    usedCache = poolNodes.length > 0;
   }
   if (poolNodes.length === 0) {
     poolNodes = await fetchRfPoolNodes({ forceRefresh: refresh });
+    usedCache = false;
   }
   if (poolNodes.length === 0 && secrets.rfNodeRaws.length > 0) {
     poolNodes = parseRfRawList(secrets.rfNodeRaws);
+    usedCache = poolNodes.length > 0;
   }
-  if (startToken !== activeToken) return false;
+  if (opId !== currentOpId) return false;
 
   if (!poolNodes.length) {
     ctx.bypass.mode = 'off';
@@ -788,90 +1281,46 @@ async function activateRfInternal({
     return false;
   }
 
-  const savedOffset = Number.isInteger(saved.rfBatchOffset) ? saved.rfBatchOffset : 0;
-  const baseOffset = refresh ? (savedOffset + RF_POOL_BATCH_SIZE) % poolNodes.length : savedOffset;
-  const maxBatches =
+  const calcMaxBatches = (list) =>
     process.env.OCTO_E2E === '1' && !process.env.OCTO_BYPASS_PROBE_URL
       ? 1
-      : Math.min(
-          RF_POOL_MAX_BATCHES,
-          Math.max(1, Math.ceil(poolNodes.length / RF_POOL_BATCH_SIZE)),
-        );
+      : Math.min(RF_POOL_MAX_BATCHES, Math.max(1, Math.ceil(list.length / RF_POOL_BATCH_SIZE)));
 
-  let activePort = 0;
-  let chosenOffset = baseOffset;
-  let chosenPoolCount = 0;
-  let bestLatencyMs = 0;
-  let lastError = null;
+  const savedOffset = Number.isInteger(saved.rfBatchOffset) ? saved.rfBatchOffset : 0;
+  const baseOffset = refresh ? (savedOffset + RF_POOL_BATCH_SIZE) % poolNodes.length : savedOffset;
 
-  for (let attempt = 0; attempt < maxBatches; attempt += 1) {
-    if (startToken !== activeToken && !child) return false;
-    const offset = (baseOffset + attempt * RF_POOL_BATCH_SIZE) % poolNodes.length;
-    try {
-      const listenPort = await allocatePort();
-      const built = bypassUri.buildMultiNodeSingBoxConfig({
-        nodes: poolNodes,
-        listenPort,
-        testUrl: URLTEST_PROBE_URL,
-        maxNodes: RF_POOL_BATCH_SIZE,
-        offset,
+  let outcome = await tryRfBatchPool(poolNodes, {
+    opId,
+    binPath: bin.path,
+    baseOffset,
+    maxBatches: calcMaxBatches(poolNodes),
+  });
+  if (outcome.cancelled || opId !== currentOpId) return false;
+
+  if (!outcome.ok && usedCache) {
+    ctx.bypass.connectingStage = 'fetch';
+    pushState();
+    const freshNodes = await fetchRfPoolNodes({ forceRefresh: true });
+    if (opId !== currentOpId) return false;
+    if (freshNodes.length > 0) {
+      poolNodes = freshNodes;
+      outcome = await tryRfBatchPool(poolNodes, {
+        opId,
+        binPath: bin.path,
+        baseOffset: 0,
+        maxBatches: calcMaxBatches(poolNodes),
       });
-
-      ctx.bypass.connectingStage = 'probe';
-      ctx.bypass.poolCount = built.nodes.length;
-      pushState();
-
-      let currentBestMs = 0;
-      const started = await spawnSingBox(bin.path, built.config, {
-        logType: 'rf-urltest',
-        onUrltestAvailable: ({ ms, token }) => {
-          if (token !== activeToken) return;
-          if (!currentBestMs || (ms > 0 && ms < currentBestMs)) {
-            currentBestMs = ms;
-            bestLatencyMs = ms;
-            if (ctx.bypass.status === 'active' && ctx.bypass.mode === 'rf') {
-              ctx.bypass.activeLatencyMs = ms;
-              pushState();
-            }
-          }
-        },
-      });
-
-      const ready = await waitForUrltestReady({
-        port: started.port,
-        token: started.token,
-        probeUrl: URLTEST_PROBE_URL,
-      });
-      if (ready && started.token === activeToken) {
-        activePort = started.port;
-        chosenOffset = offset;
-        chosenPoolCount = built.nodes.length;
-        bestLatencyMs = currentBestMs;
-        break;
-      }
-
-      logger.warn('bypass', 'rf urltest batch had no reachable node, trying next slice', {
-        attempt,
-        offset,
-        count: built.nodes.length,
-      });
-      if (started.token !== activeToken) return false;
-      stopProcess();
-    } catch (err) {
-      lastError = err;
-      logger.warn('bypass', 'rf urltest start failed', { attempt, err: err?.message });
-      if (err?.message === 'Запуск отменён') return false;
-      stopProcess();
+      if (outcome.cancelled || opId !== currentOpId) return false;
     }
   }
 
-  if (!activePort) {
+  if (!outcome.ok) {
     ctx.bypass.mode = 'off';
     ctx.bypass.status = 'error';
     ctx.bypass.connectingStage = '';
     ctx.bypass.port = 0;
     ctx.bypass.error =
-      lastError?.message ||
+      outcome.lastError?.message ||
       'Рабочий узел РФ не найден — попробуйте обновить узлы или вставьте свой ключ VLESS/Trojan';
     pushState();
     if (!silent) toast('Не удалось подобрать рабочий узел РФ');
@@ -880,28 +1329,38 @@ async function activateRfInternal({
 
   onBeforeActivate?.();
 
+  const countryLabel = outcome.country ? `VLESS Reality (${outcome.country})` : 'VLESS Reality';
   ctx.bypass.mode = 'rf';
   ctx.bypass.status = 'active';
   ctx.bypass.progress = 100;
   ctx.bypass.connectingStage = '';
-  ctx.bypass.poolCount = chosenPoolCount;
-  ctx.bypass.activeLatencyMs = bestLatencyMs;
-  ctx.bypass.port = activePort;
-  ctx.bypass.activeLabel = 'VLESS Reality';
+  ctx.bypass.poolCount = outcome.poolCount;
+  ctx.bypass.activeLatencyMs = outcome.bestLatencyMs;
+  ctx.bypass.port = outcome.port;
+  ctx.bypass.activeLabel = countryLabel;
   ctx.bypass.error = '';
 
-  const rfNodeRaws = poolNodes
-    .slice(0, RF_POOL_SAVE_LIMIT)
-    .map((item) => item.raw)
-    .filter(Boolean);
+  const rawSet = [];
+  const seenRaw = new Set();
+  const pushRaw = (raw) => {
+    if (typeof raw !== 'string' || !raw.trim() || seenRaw.has(raw)) return;
+    seenRaw.add(raw);
+    rawSet.push(raw);
+  };
+  if (outcome.winnerNode?.raw) pushRaw(outcome.winnerNode.raw);
+  for (const item of poolNodes) {
+    if (rawSet.length >= RF_POOL_SAVE_LIMIT) break;
+    pushRaw(item.raw);
+  }
   persistBypass(
     {
       mode: 'rf',
-      rfBatchOffset: chosenOffset,
+      rfBatchOffset: outcome.offset,
     },
-    { ...secrets, rfNodeRaws },
+    { ...secrets, rfNodeRaws: rawSet },
   );
 
+  startWatchdog(outcome.token);
   if (!fromStartup) onAfterChange?.();
   pushState();
   if (!silent) {
@@ -916,7 +1375,7 @@ async function activateWarpInternal({
   skipDownload = false,
   fromStartup = false,
 } = {}) {
-  const startToken = ++activeToken;
+  const opId = ++currentOpId;
   const saved = readSavedBypass();
   const secrets = decryptSecrets(saved);
   let warpProfile = secrets.warpProfile;
@@ -940,7 +1399,7 @@ async function activateWarpInternal({
     bin = await ensureSingBoxWithProgress();
   }
 
-  if (startToken !== activeToken) return false;
+  if (opId !== currentOpId) return false;
 
   ctx.bypass.mode = 'warp';
   ctx.bypass.status = 'connecting';
@@ -951,7 +1410,7 @@ async function activateWarpInternal({
 
   if (!warpProfile?.privateKey) {
     warpProfile = await warpClient.registerWarp();
-    if (startToken !== activeToken) return false;
+    if (opId !== currentOpId) return false;
     persistBypass({}, { ...secrets, warpProfile });
   }
 
@@ -963,10 +1422,11 @@ async function activateWarpInternal({
 
   let chosen = null;
   let listenPort = 0;
+  let startedToken = 0;
   let lastError = null;
 
   for (const candidate of candidates) {
-    if (startToken !== activeToken && !child) return false;
+    if (opId !== currentOpId) return false;
     ctx.bypass.warpEndpoint = `${candidate.host}:${candidate.port}`;
     ctx.bypass.activeLabel = `Cloudflare WARP (${candidate.host}:${candidate.port})`;
     pushState();
@@ -975,21 +1435,27 @@ async function activateWarpInternal({
     try {
       // Локальный UDP-релей добавляет AmneziaWG junk-пакеты перед WireGuard handshake.
       relay = await awgRelay.startAwgRelay(candidate.host, candidate.port);
+      if (opId !== currentOpId) {
+        relay.close();
+        return false;
+      }
       const node = bypassUri.buildWarpNode(warpProfile, { host: relay.host, port: relay.port });
       const port = await allocatePort();
       const config = bypassUri.buildSingBoxConfig({ node, listenPort: port });
       const started = await spawnSingBox(bin.path, config, { relay, logType: 'warp' });
       const reachable = await probeTunnel(started.port, WARP_PROBE_URL);
+      if (opId !== currentOpId || started.token !== activeToken) return false;
       if (reachable) {
         chosen = candidate;
         listenPort = started.port;
+        startedToken = started.token;
         break;
       }
       logger.warn('bypass', 'WARP endpoint probe failed, rotating', {
         host: candidate.host,
         port: candidate.port,
       });
-      stopProcess();
+      stopProcess({ clearState: false, cancelOp: false });
     } catch (err) {
       if (relay) relay.close();
       lastError = err;
@@ -998,8 +1464,8 @@ async function activateWarpInternal({
         port: candidate.port,
         err: err?.message,
       });
-      if (err?.message === 'Запуск отменён') return false;
-      stopProcess();
+      if (err?.message === 'Запуск отменён' || opId !== currentOpId) return false;
+      stopProcess({ clearState: false, cancelOp: false });
     }
   }
 
@@ -1036,6 +1502,7 @@ async function activateWarpInternal({
     { ...secrets, warpProfile },
   );
 
+  startWatchdog(startedToken);
   if (!fromStartup) onAfterChange?.();
   pushState();
   if (!silent) {
@@ -1063,11 +1530,13 @@ async function startUriNodeInternal({
   silent = false,
   skipDownload = false,
   fromStartup = false,
+  forcePing = false,
 } = {}) {
-  const startToken = ++activeToken;
+  const opId = ++currentOpId;
   const parsedNodes = parseSavedNodes(nodes, nodeRaws);
   const outboundNodes = parsedNodes.filter((n) => n.outbound && !n.endpoint);
-  const useAuto = nodeId === bypassUri.AUTO_NODE_ID && outboundNodes.length >= 2;
+  const sortedOutboundNodes = applyNodeLatenciesAndSort(outboundNodes);
+  const useAuto = nodeId === bypassUri.AUTO_NODE_ID && sortedOutboundNodes.length >= 2;
 
   let targetParsed = null;
   if (!useAuto) {
@@ -1100,30 +1569,39 @@ async function startUriNodeInternal({
     bin = await ensureSingBoxWithProgress();
   }
 
-  if (startToken !== activeToken) return false;
+  if (opId !== currentOpId) return false;
 
   ctx.bypass.mode = 'uri';
   ctx.bypass.status = 'connecting';
   ctx.bypass.downloadingEngine = '';
   ctx.bypass.connectingStage = useAuto ? 'probe' : '';
-  ctx.bypass.poolCount = useAuto ? Math.min(RF_POOL_BATCH_SIZE, outboundNodes.length) : 0;
+  ctx.bypass.poolCount = useAuto ? Math.min(RF_POOL_BATCH_SIZE, sortedOutboundNodes.length) : 0;
   ctx.bypass.activeNodeId = resolvedNodeId;
   ctx.bypass.activeLabel = initialLabel;
   ctx.bypass.error = '';
   pushState();
 
   const listenPort = await allocatePort();
+  if (opId !== currentOpId) return false;
+
   let started;
   let winnerName = initialLabel;
   let winnerMs = 0;
   let poolCount = 0;
 
   if (useAuto) {
+    const clashApiPort = await allocatePort();
+    const clashApiSecret = crypto.randomBytes(16).toString('hex');
+    if (opId !== currentOpId) return false;
+
     const built = bypassUri.buildMultiNodeSingBoxConfig({
-      nodes: outboundNodes,
+      nodes: sortedOutboundNodes,
       listenPort,
       testUrl: URLTEST_PROBE_URL,
       maxNodes: RF_POOL_BATCH_SIZE,
+      excludeRestricted: true,
+      clashApiPort,
+      clashApiSecret,
     });
     poolCount = built.nodes.length;
     ctx.bypass.poolCount = poolCount;
@@ -1131,9 +1609,14 @@ async function startUriNodeInternal({
 
     started = await spawnSingBox(bin.path, built.config, {
       logType: 'uri-urltest',
+      clashApi: { port: clashApiPort, secret: clashApiSecret, tagMap: built.tagMap },
       onUrltestAvailable: ({ tag, ms, token }) => {
         if (token !== activeToken) return;
         const matchedNode = built.tagMap[tag];
+        if (matchedNode?.id && ms > 0) {
+          nodeLatencyMap.set(matchedNode.id, { ms, measuredAt: Date.now(), source: 'urltest' });
+          scheduleLatencyStatePush(false);
+        }
         if (!winnerMs || (ms > 0 && ms < winnerMs)) {
           winnerMs = ms;
           if (matchedNode?.name) winnerName = matchedNode.name;
@@ -1151,7 +1634,27 @@ async function startUriNodeInternal({
       token: started.token,
       probeUrl: URLTEST_PROBE_URL,
     });
-    if (started.token !== activeToken) return false;
+    if (opId !== currentOpId || started.token !== activeToken) return false;
+
+    if (process.env.OCTO_E2E !== '1' || process.env.OCTO_BYPASS_PROBE_URL) {
+      const clashInfo = await queryClashNowAndDelays();
+      if (opId !== currentOpId || started.token !== activeToken) return false;
+      if (clashInfo?.delays) {
+        const nowTs = Date.now();
+        for (const [tag, delay] of Object.entries(clashInfo.delays)) {
+          const matched = built.tagMap[tag];
+          if (matched?.id && delay > 0) {
+            nodeLatencyMap.set(matched.id, { ms: delay, measuredAt: nowTs, source: 'urltest' });
+          }
+        }
+      }
+      if (clashInfo?.now && built.tagMap[clashInfo.now]) {
+        const activeNode = built.tagMap[clashInfo.now];
+        if (activeNode.name) winnerName = activeNode.name;
+        const activeDelay = clashInfo.delays?.[clashInfo.now];
+        if (activeDelay > 0) winnerMs = activeDelay;
+      }
+    }
   } else {
     const config = bypassUri.buildSingBoxConfig({ node: targetParsed, listenPort });
     started = await spawnSingBox(bin.path, config, { logType: targetParsed.type });
@@ -1159,7 +1662,9 @@ async function startUriNodeInternal({
 
   onBeforeActivate?.();
 
-  const publicNodes = parsedNodes.map(bypassUri.toPublicNode).filter(Boolean);
+  const publicNodes = applyNodeLatenciesAndSort(parsedNodes)
+    .map(bypassUri.toPublicNode)
+    .filter(Boolean);
   ctx.bypass.mode = 'uri';
   ctx.bypass.status = 'active';
   ctx.bypass.progress = 100;
@@ -1185,6 +1690,7 @@ async function startUriNodeInternal({
     { ...prevSecrets, nodeRaws },
   );
 
+  if (useAuto) startWatchdog(started.token);
   if (!fromStartup) onAfterChange?.();
   pushState();
   if (!silent) {
@@ -1194,17 +1700,20 @@ async function startUriNodeInternal({
         : `Встроенный обход включён: ${targetParsed.name}`,
     );
   }
+  if (publicNodes.length > 0) {
+    probeSubscriptionNodesLatency(publicNodes, { force: forcePing }).catch(() => {});
+  }
   return true;
 }
 
-function enableRf({ refresh = false } = {}) {
+function enableRf({ refresh = false, silent = false } = {}) {
   if (!refresh && (ctx.bypass.status === 'downloading' || ctx.bypass.status === 'connecting')) {
     if (ctx.bypass.mode === 'rf') return Promise.resolve(false);
     stopProcess();
   }
   return enqueue(async () => {
     try {
-      return await activateRfInternal({ refresh });
+      return await activateRfInternal({ refresh, silent });
     } catch (err) {
       if (err?.code === 'ABORT_ERR') return false;
       logger.error('bypass', 'enableRf failed', err?.message);
@@ -1215,20 +1724,20 @@ function enableRf({ refresh = false } = {}) {
       ctx.bypass.port = 0;
       ctx.bypass.error = err?.message || 'Не удалось включить обход РФ';
       pushState();
-      toast('Не удалось включить обход РФ');
+      if (!silent) toast('Не удалось включить обход РФ');
       return false;
     }
   });
 }
 
-function enableWarp({ rotate = false } = {}) {
+function enableWarp({ rotate = false, silent = false } = {}) {
   if (!rotate && (ctx.bypass.status === 'downloading' || ctx.bypass.status === 'connecting')) {
     if (ctx.bypass.mode === 'warp') return Promise.resolve(false);
     stopProcess();
   }
   return enqueue(async () => {
     try {
-      return await activateWarpInternal({ rotate });
+      return await activateWarpInternal({ rotate, silent });
     } catch (err) {
       if (err?.code === 'ABORT_ERR') return false;
       logger.error('bypass', 'enableWarp failed', err?.message);
@@ -1239,7 +1748,7 @@ function enableWarp({ rotate = false } = {}) {
       ctx.bypass.port = 0;
       ctx.bypass.error = err?.message || 'Не удалось включить Cloudflare WARP';
       pushState();
-      toast('Не удалось включить Cloudflare WARP');
+      if (!silent) toast('Не удалось включить Cloudflare WARP');
       return false;
     }
   });
@@ -1302,6 +1811,7 @@ function applyInput(rawInput) {
         nodes: parsed.nodes,
         nodeRaws,
         subscriptionUrl,
+        forcePing: true,
       });
     } catch (err) {
       if (err?.code === 'ABORT_ERR') return false;
@@ -1467,6 +1977,126 @@ async function prepareOnStartup() {
   }
 }
 
+function startWatchdog(token) {
+  stopWatchdog();
+  if (process.env.OCTO_E2E === '1' && process.env.OCTO_BYPASS_WATCHDOG !== '1') return;
+  watchdogTimer = setInterval(() => {
+    checkActiveTunnelHealth({ expectedToken: token, fromStall: false }).catch(() => {});
+  }, WATCHDOG_INTERVAL_MS);
+  watchdogTimer.unref?.();
+}
+
+function reportNetworkStall(errorCode) {
+  if (!isActive() || recovering) return;
+  if (!STALL_ERROR_CODES.has(String(errorCode || ''))) return;
+  const now = Date.now();
+  stallTimestamps = stallTimestamps.filter((ts) => now - ts <= STALL_WINDOW_MS);
+  stallTimestamps.push(now);
+  if (stallTimestamps.length < STALL_THRESHOLD) return;
+  if (now - lastRecoveryAt < RECOVERY_COOLDOWN_MS) return;
+  stallTimestamps = [];
+  checkActiveTunnelHealth({ expectedToken: activeToken, fromStall: true }).catch(() => {});
+}
+
+async function checkActiveTunnelHealth({ expectedToken, fromStall = false } = {}) {
+  if (recovering) return false;
+  if (!isActive() || expectedToken !== activeToken) return false;
+
+  const ok = await probeTunnel(ctx.bypass.port, URLTEST_PROBE_URL, 4000);
+  if (!isActive() || expectedToken !== activeToken) return false;
+  if (ok) {
+    watchdogFails = 0;
+    return true;
+  }
+
+  watchdogFails += 1;
+  if (!fromStall && watchdogFails < 2) {
+    return false;
+  }
+
+  recovering = true;
+  lastRecoveryAt = Date.now();
+  watchdogFails = 0;
+  const mode = ctx.bypass.mode;
+
+  try {
+    logger.warn('bypass', 'active tunnel stalled, triggering recovery', { mode, fromStall });
+
+    if (mode === 'rf') {
+      const api = activeClashApi;
+      const before = await queryClashNowAndDelays();
+      if (before?.now && api?.tagMap?.[before.now]) {
+        markHostPortBad(hostPortKey(api.tagMap[before.now]));
+      }
+      await triggerClashGroupDelay(URLTEST_PROBE_URL, 4000);
+      await closeClashConnections();
+      onConnectionsReset?.();
+
+      if (isActive() && expectedToken === activeToken) {
+        const [recheckOk, geo] = await Promise.all([
+          probeTunnel(ctx.bypass.port, URLTEST_PROBE_URL, 4000),
+          probeExitCountry(ctx.bypass.port, 3500),
+        ]);
+        if (recheckOk && geo.country !== 'RU' && geo.country !== 'BY') {
+          const after = await queryClashNowAndDelays();
+          const newDelay = after?.now ? after.delays?.[after.now] : 0;
+          if (newDelay > 0) ctx.bypass.activeLatencyMs = newDelay;
+          if (geo.country) ctx.bypass.activeLabel = `VLESS Reality (${geo.country})`;
+          pushState();
+          logger.info('bypass', 'rf tunnel recovered in-place', { country: geo.country });
+          return true;
+        }
+      }
+
+      const rotated = await enableRf({ refresh: true, silent: true });
+      if (rotated) toast('Узел обхода переключён из-за обрыва');
+      return rotated;
+    }
+
+    if (mode === 'uri' && ctx.bypass.activeNodeId === bypassUri.AUTO_NODE_ID) {
+      await triggerClashGroupDelay(URLTEST_PROBE_URL, 4000);
+      await closeClashConnections();
+      onConnectionsReset?.();
+      const after = await queryClashNowAndDelays();
+      const api = activeClashApi;
+      if (after?.delays && api?.tagMap) {
+        const nowTs = Date.now();
+        for (const [tag, delay] of Object.entries(after.delays)) {
+          const matched = api.tagMap[tag];
+          if (matched?.id && delay > 0) {
+            nodeLatencyMap.set(matched.id, { ms: delay, measuredAt: nowTs, source: 'urltest' });
+          }
+        }
+      }
+      if (after?.now && api?.tagMap?.[after.now]) {
+        const activeNode = api.tagMap[after.now];
+        if (activeNode.name) ctx.bypass.activeLabel = activeNode.name;
+        const activeDelay = after.delays?.[after.now];
+        if (activeDelay > 0) ctx.bypass.activeLatencyMs = activeDelay;
+      }
+      scheduleLatencyStatePush(false);
+      pushState();
+      return true;
+    }
+
+    if (mode === 'warp') {
+      const rotated = await enableWarp({ rotate: true, silent: true });
+      if (rotated) toast('Узел обхода переключён из-за обрыва');
+      return rotated;
+    }
+
+    return false;
+  } finally {
+    recovering = false;
+  }
+}
+
+function pingNodes({ force = false } = {}) {
+  const nodes = Array.isArray(ctx.bypass.nodes) ? ctx.bypass.nodes : [];
+  if (!nodes.length) return Promise.resolve();
+  return probeSubscriptionNodesLatency(nodes, { force }).catch(() => {});
+}
+
 function isActive() {
   return Boolean(child && ctx.bypass.status === 'active' && ctx.bypass.port > 0);
 }
@@ -1475,9 +2105,10 @@ function activeProxyRules() {
   return isActive() ? `socks5://127.0.0.1:${ctx.bypass.port}` : '';
 }
 
-function setHooks({ beforeActivate, afterChange } = {}) {
+function setHooks({ beforeActivate, afterChange, onConnectionsReset: onReset } = {}) {
   onBeforeActivate = typeof beforeActivate === 'function' ? beforeActivate : null;
   onAfterChange = typeof afterChange === 'function' ? afterChange : null;
+  onConnectionsReset = typeof onReset === 'function' ? onReset : null;
 }
 
 module.exports = {
@@ -1489,6 +2120,8 @@ module.exports = {
   applyInput,
   refreshSubscription,
   selectNode,
+  pingNodes,
+  reportNetworkStall,
   disable,
   yieldToOtherTransport,
   stopProcess,

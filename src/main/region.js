@@ -1247,8 +1247,24 @@ bypassEngine.setHooks({
   afterChange: () => {
     checkToken += 1;
     ctx.regionCheck = { state: 'idle', text: 'Проверить' };
-    refreshProxy();
+    const ses = appSession();
+    Promise.resolve()
+      .then(() =>
+        ses?.clearStorageData?.({
+          origin: 'https://www.tiktok.com',
+          storages: ['cachestorage'],
+        }),
+      )
+      .catch(() => {})
+      .finally(() => refreshProxy(true));
     onChange?.();
+  },
+  onConnectionsReset: () => {
+    try {
+      appSession()?.closeAllConnections?.();
+    } catch {
+      /* ignore */
+    }
   },
 });
 

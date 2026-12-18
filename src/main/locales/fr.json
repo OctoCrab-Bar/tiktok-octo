@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP toujours au premier plan",
   "PiP: обычное окно": "PiP : fenêtre normale",
   "Полоса PiP скрыта (F9 — вернуть)": "Barre PiP masquée (F9 pour afficher)",
-  "Полоса PiP показана": "Barre PiP affichée"
+  "Полоса PiP показана": "Barre PiP affichée",
+  "Узел обхода переключён из-за обрыва": "Nœud de contournement changé après coupure de connexion"
 }

@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP selalu di atas",
   "PiP: обычное окно": "PiP: jendela normal",
   "Полоса PiP скрыта (F9 — вернуть)": "Bilah PiP disembunyikan (F9 untuk menampilkan)",
-  "Полоса PiP показана": "Bilah PiP ditampilkan"
+  "Полоса PiP показана": "Bilah PiP ditampilkan",
+  "Узел обхода переключён из-за обрыва": "Node bypass dialihkan setelah koneksi terputus"
 }

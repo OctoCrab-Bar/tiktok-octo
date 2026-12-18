@@ -2535,5 +2535,6 @@
   "PiP поверх всех окон": "PiP immer im Vordergrund",
   "PiP: обычное окно": "PiP: Normales Fenster",
   "Полоса PiP скрыта (F9 — вернуть)": "PiP-Leiste ausgeblendet (F9 zum Einblenden)",
-  "Полоса PiP показана": "PiP-Leiste eingeblendet"
+  "Полоса PiP показана": "PiP-Leiste eingeblendet",
+  "Узел обхода переключён из-за обрыва": "Bypass-Knoten nach Verbindungsabbruch gewechselt"
 }
