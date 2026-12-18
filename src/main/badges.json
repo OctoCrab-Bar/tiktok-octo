@@ -139,6 +139,12 @@
       "image": "assets/badges/bogaj.ds-adm-mxt3jdzl.jpg",
       "title": "Выиграл в пред-новогоднем розыгрыше",
       "accent": "primary"
+    },
+    "masterofdetonators": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/masterofdetonators-adm-mxt3nozo.jpg",
+      "title": "плача я выпросил этот значок, я плакса",
+      "accent": "primary"
     }
   }
 }
