@@ -756,6 +756,11 @@ DOM, `innerHTML` и стилям. До записи на диск пакет в�
 местного законодательства. Публиковать сборки в магазинах под чужим именем и
 логотипом нельзя — для личного использования проблем нет.
 
+## Участники
+
+- **[@octomood](https://github.com/octomood)** — создатель проекта
+- **[Pasha Hatsune (@PashaHatsune)](https://github.com/PashaHatsune)** — разработка и поиск багов
+
 <div align="center">
   <sub>Сделано на Material Design 3 Expressive, тональных поверхностях и <code>WebContentsView</code>.</sub>
 </div>

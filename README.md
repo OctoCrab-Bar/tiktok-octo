@@ -748,6 +748,11 @@ routes traffic through an endpoint you choose. Your use of TikTok remains
 subject to their terms and your local law. Do not publish builds in stores under
 someone else's name and logo — for personal use there is nothing to worry about.
 
+## Contributors
+
+- **[@octomood](https://github.com/octomood)** — project creator
+- **[Pasha Hatsune (@PashaHatsune)](https://github.com/PashaHatsune)** — development & bug hunting
+
 <div align="center">
   <sub>Made with Material Design 3 Expressive, tonal surfaces and <code>WebContentsView</code>.</sub>
 </div>
