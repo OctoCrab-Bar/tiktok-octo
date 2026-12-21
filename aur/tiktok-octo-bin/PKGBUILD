@@ -2,7 +2,7 @@
 
 pkgname=tiktok-octo-bin
 _name=tiktok-octo
-pkgver=1.1.0
+pkgver=4.0.2
 pkgrel=1
 pkgdesc='Неофициальный десктоп-клиент TikTok: официальный сайт в нативной оболочке Electron'
 arch=('x86_64')
@@ -24,7 +24,7 @@ provides=('tiktok-octo')
 conflicts=('tiktok-octo' 'tiktok-octo-git')
 options=('!strip' '!debug')
 source=("$pkgname-$pkgver.AppImage::https://github.com/octomood/tiktok-octo/releases/download/v$pkgver/tiktok-octo-$pkgver-linux-x86_64.AppImage")
-sha256sums=('b08f2a6cddf74f8105e391b036f42a22d9f9870c0e9c9aebddb5383ad0326018')
+sha256sums=('144f84a151d2af318b770b899ca3a504f7eb556b79d92c21f88f7d1e1bcff70b')
 
 package() {
   cd "$srcdir"

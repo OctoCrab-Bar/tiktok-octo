@@ -82,8 +82,8 @@ modules:
       # (пример — в README.md, раздел «Локальная сборка»).
       - type: git
         url: https://github.com/octomood/tiktok-octo.git
-        tag: v1.1.0
-        commit: 045dc1c57a306acdbdcc19dd1f53887c2758de89
+        tag: v4.0.2
+        commit: 2fe0d3083cf77aa3aee4a968b5f550d8ab781f93
       - npm-sources.json
       - type: file
         path: io.github.octomood.TikTokOcto.metainfo.xml

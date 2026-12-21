@@ -1,6 +1,6 @@
 pkgbase = tiktok-octo-bin
 	pkgdesc = Неофициальный десктоп-клиент TikTok: официальный сайт в нативной оболочке Electron
-	pkgver = 1.0.0
+	pkgver = 4.0.2
 	pkgrel = 1
 	url = https://github.com/octomood/tiktok-octo
 	arch = x86_64
@@ -20,7 +20,7 @@ pkgbase = tiktok-octo-bin
 	conflicts = tiktok-octo-git
 	options = !strip
 	options = !debug
-	source = tiktok-octo-bin-1.0.0.AppImage::https://github.com/octomood/tiktok-octo/releases/download/v1.0.0/tiktok-octo-1.0.0-linux-x86_64.AppImage
-	sha256sums = d469672c56f089300f8bb03bde4332813989c9e422e3668c8e17a95c7f043784
+	source = tiktok-octo-bin-4.0.2.AppImage::https://github.com/octomood/tiktok-octo/releases/download/v4.0.2/tiktok-octo-4.0.2-linux-x86_64.AppImage
+	sha256sums = 144f84a151d2af318b770b899ca3a504f7eb556b79d92c21f88f7d1e1bcff70b
 
 pkgname = tiktok-octo-bin
