@@ -1612,7 +1612,24 @@ function badgesScript() {
     }
     if (dirty) schedule();
   });
-  if (document.body) observer.observe(document.body, { childList: true, subtree: true });
+  let observingBody = null;
+  const ensureObserver = () => {
+    if (document.body && observingBody !== document.body) {
+      observingBody = document.body;
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
+  };
+  ensureObserver();
+  if (!observingBody) {
+    document.addEventListener(
+      'DOMContentLoaded',
+      () => {
+        ensureObserver();
+        scan();
+      },
+      { once: true },
+    );
+  }
 
   const onKeyDown = (event) => {
     if (event.key === 'Escape') closeModal();
@@ -1643,6 +1660,7 @@ function badgesScript() {
   window.__octoBadges = {
     scan,
     update(nextData) {
+      ensureObserver();
       const nextSig = dataSig(nextData);
       if (nextSig && nextSig === currentDataSig) {
         currentData = nextData;

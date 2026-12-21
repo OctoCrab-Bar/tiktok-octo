@@ -96,6 +96,12 @@ async function loadInstalled() {
         state.set(record);
         continue;
       }
+      // После обновления приложения старая ошибка совместимости могла
+      // остаться в состоянии выключенного плагина — сбрасываем её.
+      if (/^Нужен TikTok Octo .+ или новее$/.test(String(record.lastError || ''))) {
+        record.lastError = '';
+        state.patch(record.id, { lastError: '' });
+      }
       if (record.enabled === true) {
         if (launched > 0 && process.env.OCTO_E2E !== '1') {
           await new Promise((resolve) => {

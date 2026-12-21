@@ -4,7 +4,7 @@ import { richButtonsRow, richTable, richTitle } from './views.js';
 
 export const FAQ_TOPICS = {
   dpi: {
-    label: '🌐 Не грузится TikTok / обход DPI',
+    label: 'Не грузится TikTok / DPI',
     title: 'Не открывается TikTok или лента',
     text:
       '1. Откройте «Настройки → Сеть и регион» и включите встроенный обход DPI или выберите прокси.\n' +
@@ -12,7 +12,7 @@ export const FAQ_TOPICS = {
       '3. Если не грузятся аватары или медиа, очистите кэш страницы через Ctrl+Shift+R или «Настройки → Сеть → Очистить кэш».',
   },
   auth: {
-    label: '🔐 Вход и профили аккаунтов',
+    label: 'Вход и аккаунты',
     title: 'Вход, OAuth и переключение аккаунтов',
     text:
       '• OAuth (Google, Apple, VK, X, Facebook) открываются в безопасных дочерних окнах поверх клиента.\n' +
@@ -20,7 +20,7 @@ export const FAQ_TOPICS = {
       '• Если TikTok просит капчу, пройдите её один раз в открывшемся окне без авто-перезагрузки.',
   },
   plugins: {
-    label: '🧩 Плагины и ИИ-ассистент',
+    label: 'Плагины и ИИ',
     title: 'Установка и создание плагинов',
     text:
       '• Готовые плагины выходят в @octo_plugins (формат .octoplugin).\n' +
@@ -28,7 +28,7 @@ export const FAQ_TOPICS = {
       '• Чтобы создать свой плагин с ИИ, скачайте SKILL.md в разделе «Справочник SDK» или командой /agent.',
   },
   badges: {
-    label: '⭐ Значки, картинки и гардероб',
+    label: 'Значки и гардероб',
     title: 'Как работают значки сообщества',
     text:
       '• Значки отображаются у ников в профилях, ленте, комментариях и чате (отключаются в «Настройки → Косметика»).\n' +
@@ -36,7 +36,7 @@ export const FAQ_TOPICS = {
       '• Подтвердите свой TikTok (/tiktok), чтобы открыть «Гардероб» и свободно надевать/снимать и переставлять свои значки.',
   },
   logs: {
-    label: '🛠️ Где взять логи для баг-репорта',
+    label: 'Логи для баг-репорта',
     title: 'Сбор логов и диагностики',
     text:
       '1. Откройте в клиенте «Настройки → Приватность».\n' +
@@ -99,30 +99,22 @@ export function renderCommunityHub(badgesConfig) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Проверить @ник 🔍',
-        icon: 'key',
-        fallback: '🔍',
+        text: '🔍 Проверить @ник',
         callback_data: 'community:check_start',
         style: 'primary',
       },
       {
-        text: 'Подарить значок 🎁',
-        icon: 'star',
-        fallback: '🎁',
+        text: '🎁 Подарить',
         callback_data: 'shop:gift_menu',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Все роли и бейджи',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '✨ Роли',
         callback_data: 'menu:roles',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -154,28 +146,22 @@ export function renderHandleBadgeLookup(badgesConfig, handle) {
   blocks.push(
     richButtonsRow([
       {
-        text: `Подарить значок @${handle} 🎁`,
-        icon: 'star',
-        fallback: '🎁',
+        text: `🎁 Подарить @${handle}`,
         callback_data: `shop:gift_for:${handle}`,
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Проверить другой @ник',
-        icon: 'key',
-        fallback: '🔍',
+        text: '🔍 Другой @ник',
         callback_data: 'community:check_start',
       },
       {
-        text: 'Сообщество 🏆',
+        text: '🏆 Топ',
         callback_data: 'menu:community',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -183,6 +169,14 @@ export function renderHandleBadgeLookup(badgesConfig, handle) {
 
   return { rich_message: { blocks } };
 }
+
+const FAQ_TOPIC_ICONS = {
+  dpi: '🌐',
+  auth: '🔐',
+  plugins: '🧩',
+  badges: '🏅',
+  logs: '📄',
+};
 
 export function renderFaqMenu() {
   const entries = Object.entries(FAQ_TOPICS);
@@ -195,23 +189,19 @@ export function renderFaqMenu() {
     ...entries.map(([key, item]) =>
       richButtonsRow([
         {
-          text: item.label,
+          text: `${FAQ_TOPIC_ICONS[key] || '💡'} ${item.label}`,
           callback_data: `faq:topic:${key}`,
         },
       ]),
     ),
     richButtonsRow([
       {
-        text: 'Написать в поддержку',
-        icon: 'chat',
-        fallback: '💬',
+        text: '💬 В поддержку',
         callback_data: 'menu:feedback',
         style: 'primary',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -229,24 +219,18 @@ export function renderFaqArticle(topicKey) {
         { type: 'paragraph', text: topic.text },
         richButtonsRow([
           {
-            text: 'Не помогло — в поддержку',
-            icon: 'chat',
-            fallback: '💬',
+            text: '💬 В поддержку',
             callback_data: 'menu:feedback',
             style: 'primary',
           },
         ]),
         richButtonsRow([
           {
-            text: 'Все темы FAQ',
-            icon: 'docs',
-            fallback: '📖',
+            text: '◀️ Все темы',
             callback_data: 'menu:faq',
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),

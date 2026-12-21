@@ -600,6 +600,7 @@ function onThemeChange(payload) {
 
 function onLanguageChange() {
   host.onLanguageChange();
+  if (managerWindow.isOpen()) managerWindow.send(managerState());
 }
 
 function onPlaybackChange(opts) {

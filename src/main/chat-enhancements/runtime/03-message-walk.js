@@ -570,34 +570,6 @@ const inspectMessageObj = (rawMsg, convIdHint, selfUid, origin = 'live', thread 
     state.diag.mmMsgTypes.add(tag);
   }
   const convId = conversationHint(rawMsg, convIdHint);
-  // Команды Серийчика (100002) и статусы подтипа 2001 разбираются отдельно
-  // и не попадают в обработчик обычных огоньков.
-  if (petCodec && (type === 100002 || (isStatus && status.subType === 2001))) {
-    const pet = petCodec.extractFromObject(rawMsg, convId, origin);
-    if (pet) {
-      state.diag.pets.eventsSeen += 1;
-      if (origin === 'live') state.diag.pets.liveEvents += 1;
-      if (type === 100002) state.diag.pets.cmdMessages += 1;
-      if (isStatus && status.subType === 2001) state.diag.pets.status2001 += 1;
-      if (pet.experiencePoints != null) state.diag.pets.withPetValue += 1;
-      else state.diag.pets.actionsOnly += 1;
-      const merged = ingestPet(pet, origin);
-      if (merged) emitPets([merged], { ...state.diag.pets });
-      return null;
-    }
-  }
-  // Уведомления питомца приходят обычными сообщениями со scene: веб не
-  // получает полные команды 100002/2001, но имя и статус доступны здесь.
-  if (petCodec && typeof petCodec.extractFromSceneMessage === 'function') {
-    const scenePet = petCodec.extractFromSceneMessage(rawMsg, convId, origin);
-    if (scenePet) {
-      state.diag.pets.eventsSeen += 1;
-      state.diag.pets.sceneEvents += 1;
-      if (origin === 'live') state.diag.pets.liveEvents += 1;
-      const merged = ingestPet(scenePet, origin);
-      if (merged) emitPets([merged], { ...state.diag.pets });
-    }
-  }
   const streakRelated = isStreakRelatedMessage(msg) || (msg !== rawMsg && hasMessageStatus(rawMsg));
   let source;
   if (type === 100001 || (isStatus && status.subType === 2000)) {
@@ -699,19 +671,6 @@ const handleLivePayload = (eventName, first, second) => {
         if (!conversation && isMessageLike(item)) {
           if (inspectMessageObj(item, cid, uid, 'live')) hit = true;
         } else {
-          if (petCodec) {
-            const pet = petCodec.extractFromObject(item, cid, 'event');
-            if (pet) {
-              state.diag.pets.eventsSeen += 1;
-              state.diag.pets.liveEvents += 1;
-              const merged = ingestPet(pet, 'live');
-              if (merged) {
-                emitPets([merged], { ...state.diag.pets });
-                hit = true;
-              }
-              continue;
-            }
-          }
           const record = codec.extractStreakFromObject(item, cid, uid, 'event');
           if (record && ingestRecord(record, true)) {
             state.diag.live.liveRecordsAccepted += 1;

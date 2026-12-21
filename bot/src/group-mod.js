@@ -1,3 +1,5 @@
+import { formatDurationShort, formatExpiryDateMsk } from './badge-admin.js';
+import { isAuthorizedContestChannel, saveAuthorizedContestChannel } from './contest.js';
 import { tgEmoji } from './emojis.js';
 import { handleGroupAiMessage, handleGroupAiModeration } from './group-ai.js';
 import { handleGroupFunMessage } from './group-fun.js';
@@ -97,9 +99,10 @@ export const GROUP_ADMIN_COMMANDS = [
   { command: 'report', description: 'Пожаловаться модераторам' },
   { command: 'ai', description: 'Короткий ответ ИИ на любой вопрос' },
   { command: 'fun', description: 'Фан-команды (РП, игры, карма, браки)' },
+  { command: 'sanctions', description: 'Муты, варны и баны беседы' },
   { command: 'modsettings', description: 'Настройки модерации беседы' },
   { command: 'modcheck', description: 'Проверить права бота в беседе' },
-  { command: 'modhelp', description: 'Справка по командам модерации' },
+  { command: 'modhelp', description: 'Все команды по категориям' },
 ];
 
 export const GROUP_RANKS = {
@@ -125,6 +128,10 @@ const COMMAND_MIN_RANK = {
   unwarn: 1,
   mute: 1,
   unmute: 1,
+  sanctions: 1,
+  mutes: 1,
+  bans: 1,
+  warnlist: 1,
   modhelp: 1,
   modcheck: 1,
   // Ранг 2 — Модератор
@@ -140,6 +147,7 @@ const COMMAND_MIN_RANK = {
   testwelcome: 2,
   aitoggle: 2,
   aimodtoggle: 2,
+  aipunish: 2,
   stopwords: 2,
   setrank: 2,
   promote: 2,
@@ -171,6 +179,7 @@ export const DEFAULT_GROUP_SETTINGS = {
   funEnabled: true,
   aiEnabled: true,
   aiModEnabled: true,
+  aiPunishEnabled: true,
 };
 
 const TOGGLEABLE_SETTINGS = new Set([
@@ -186,6 +195,7 @@ const TOGGLEABLE_SETTINGS = new Set([
   'funEnabled',
   'aiEnabled',
   'aiModEnabled',
+  'aiPunishEnabled',
 ]);
 
 const MUTED_PERMISSIONS = {
@@ -338,6 +348,177 @@ export async function saveUserWarns(kv, chatId, userId, warns) {
   }
   await kv.put(warnsKey(chatId, userId), JSON.stringify(warns));
   return warns;
+}
+
+function mutesKey(chatId) {
+  return `gmod:mutes:${chatId}`;
+}
+
+function bansKey(chatId) {
+  return `gmod:bans:${chatId}`;
+}
+
+function warnIndexKey(chatId) {
+  return `gmod:warnindex:${chatId}`;
+}
+
+async function readSanctionMap(kv, key) {
+  if (!kv || !key) return {};
+  const saved = await kv.get(key, 'json');
+  return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {};
+}
+
+async function writeSanctionMap(kv, key, map) {
+  if (!kv || !key) return;
+  const keys = Object.keys(map || {});
+  if (keys.length === 0) {
+    await kv.delete(key);
+    return;
+  }
+  await kv.put(key, JSON.stringify(map));
+}
+
+function makeSanctionEntry(id, user, { until = 0, actor = null, reason = '' } = {}) {
+  const uid = String(id);
+  const uname = user?.username || null;
+  const name =
+    user?.firstName || user?.first_name || user?.name || (uname ? `@${uname}` : `ID ${uid}`);
+  let by = null;
+  let byName = null;
+  if (typeof actor === 'string') {
+    by = actor;
+  } else if (actor && typeof actor === 'object') {
+    by = actor.id ? String(actor.id) : null;
+    byName = actor.username
+      ? `@${actor.username}`
+      : actor.first_name || actor.firstName || actor.name || null;
+  }
+  return {
+    id: uid,
+    name: String(name).slice(0, 80),
+    username: uname,
+    until: Number(until) || 0,
+    by,
+    byName,
+    reason: String(reason || '').slice(0, 180),
+    at: Date.now(),
+  };
+}
+
+async function recordMuteEntry(env, chatId, userId, durationSec, meta = {}) {
+  const kv = env?.BOT_KV;
+  if (!kv || !chatId || !userId) return;
+  const map = await readSanctionMap(kv, mutesKey(chatId));
+  const until = Number(durationSec) > 0 ? Date.now() + Number(durationSec) * 1000 : 0;
+  map[String(userId)] = makeSanctionEntry(userId, meta.target, {
+    until,
+    actor: meta.actor || null,
+    reason: meta.reason || '',
+  });
+  await writeSanctionMap(kv, mutesKey(chatId), map);
+}
+
+async function removeMuteEntry(env, chatId, userId) {
+  const kv = env?.BOT_KV;
+  if (!kv || !chatId || !userId) return;
+  const map = await readSanctionMap(kv, mutesKey(chatId));
+  if (!map[String(userId)]) return;
+  delete map[String(userId)];
+  await writeSanctionMap(kv, mutesKey(chatId), map);
+}
+
+async function recordBanEntry(env, chatId, userId, durationSec, meta = {}) {
+  const kv = env?.BOT_KV;
+  if (!kv || !chatId || !userId) return;
+  const map = await readSanctionMap(kv, bansKey(chatId));
+  const until = Number(durationSec) > 0 ? Date.now() + Number(durationSec) * 1000 : 0;
+  map[String(userId)] = makeSanctionEntry(userId, meta.target, {
+    until,
+    actor: meta.actor || null,
+    reason: meta.reason || '',
+  });
+  await writeSanctionMap(kv, bansKey(chatId), map);
+}
+
+async function removeBanEntry(env, chatId, userId) {
+  const kv = env?.BOT_KV;
+  if (!kv || !chatId || !userId) return;
+  const map = await readSanctionMap(kv, bansKey(chatId));
+  if (!map[String(userId)]) return;
+  delete map[String(userId)];
+  await writeSanctionMap(kv, bansKey(chatId), map);
+}
+
+async function updateWarnIndex(kv, chatId, target, count, lastAt = Date.now()) {
+  if (!kv || !chatId || !target?.id) return;
+  const map = await readSanctionMap(kv, warnIndexKey(chatId));
+  const uid = String(target.id);
+  if (Number(count) <= 0) {
+    if (!map[uid]) return;
+    delete map[uid];
+    await writeSanctionMap(kv, warnIndexKey(chatId), map);
+    return;
+  }
+  const uname = target.username || null;
+  map[uid] = {
+    id: uid,
+    name:
+      target.firstName || target.first_name || target.name || (uname ? `@${uname}` : `ID ${uid}`),
+    username: uname,
+    count: Number(count),
+    at: Number(lastAt) || Date.now(),
+  };
+  await writeSanctionMap(kv, warnIndexKey(chatId), map);
+}
+
+async function getActiveSanctions(kv, chatId, type) {
+  const key = type === 'mutes' ? mutesKey(chatId) : type === 'bans' ? bansKey(chatId) : '';
+  const map = await readSanctionMap(kv, key);
+  const now = Date.now();
+  const list = [];
+  let changed = false;
+  for (const [id, entry] of Object.entries(map)) {
+    if (!entry || typeof entry !== 'object') {
+      delete map[id];
+      changed = true;
+      continue;
+    }
+    if (entry.until && Number(entry.until) <= now) {
+      delete map[id];
+      changed = true;
+      continue;
+    }
+    list.push({ ...entry, id: entry.id || id });
+  }
+  if (changed) await writeSanctionMap(kv, key, map).catch(() => {});
+  list.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  return list;
+}
+
+async function getWarnSummary(kv, chatId) {
+  const map = await readSanctionMap(kv, warnIndexKey(chatId));
+  const list = [];
+  let changed = false;
+  for (const [id, entry] of Object.entries(map)) {
+    const warns = await getUserWarns(kv, chatId, id);
+    if (warns.length === 0) {
+      delete map[id];
+      changed = true;
+      continue;
+    }
+    const last = warns[warns.length - 1] || {};
+    list.push({
+      id,
+      name: entry.name || `ID ${id}`,
+      username: entry.username || null,
+      count: warns.length,
+      lastReason: last.reason || '',
+      at: Number(last.at) || Number(entry.at) || 0,
+    });
+  }
+  if (changed) await writeSanctionMap(kv, warnIndexKey(chatId), map).catch(() => {});
+  list.sort((a, b) => (Number(b.at) || 0) - (Number(a.at) || 0));
+  return list;
 }
 
 const DURATION_UNITS = {
@@ -640,6 +821,18 @@ const MULTIWORD_ALIASES = [
   ['aimod off', 'aimod_off'],
   ['ии мод статус', 'aimod_status'],
   ['ии модератор', 'aimod_status'],
+  ['ии наказания выкл', 'aipunish_off'],
+  ['ии наказания вкл', 'aipunish_on'],
+  ['ии наказания', 'aipunish_status'],
+  ['ии санкции выкл', 'aipunish_off'],
+  ['ии санкции вкл', 'aipunish_on'],
+  ['запретить ии наказания', 'aipunish_off'],
+  ['разрешить ии наказания', 'aipunish_on'],
+  ['выключить наказания ии', 'aipunish_off'],
+  ['включить наказания ии', 'aipunish_on'],
+  ['наказания ии статус', 'aipunish_status'],
+  ['aipunish on', 'aipunish_on'],
+  ['aipunish off', 'aipunish_off'],
   ['запрещённые слова', 'stopwords'],
   ['запрещенные слова', 'stopwords'],
   ['настройки модерации', 'modsettings'],
@@ -647,6 +840,15 @@ const MULTIWORD_ALIASES = [
   ['настройки беседы', 'modsettings'],
   ['команды модерации', 'modhelp'],
   ['помощь модерации', 'modhelp'],
+  ['все команды', 'modhelp'],
+  ['список команд', 'modhelp'],
+  ['команды бота', 'modhelp'],
+  ['список санкций', 'sanctions'],
+  ['список мутов', 'mutes'],
+  ['список мута', 'mutes'],
+  ['список банов', 'bans'],
+  ['список варнов', 'warnlist'],
+  ['список предупреждений', 'warnlist'],
   ['права бота', 'modcheck'],
   ['проверить права', 'modcheck'],
   ['выдать ранг', 'setrank'],
@@ -762,6 +964,11 @@ const SINGLE_WORD_ALIASES = {
   aimod_on: 'aimod_on',
   aimodoff: 'aimod_off',
   aimod_off: 'aimod_off',
+  aipunish: 'aipunish_status',
+  aipunish_on: 'aipunish_on',
+  aipunishon: 'aipunish_on',
+  aipunish_off: 'aipunish_off',
+  aipunishoff: 'aipunish_off',
   stopwords: 'stopwords',
   стопслова: 'stopwords',
   'стоп-слова': 'stopwords',
@@ -775,6 +982,20 @@ const SINGLE_WORD_ALIASES = {
   моднастройки: 'modsettings',
   modhelp: 'modhelp',
   модпомощь: 'modhelp',
+  commands: 'modhelp',
+  команды: 'modhelp',
+  справка: 'modhelp',
+  sanctions: 'sanctions',
+  санкции: 'sanctions',
+  наказания: 'sanctions',
+  mutes: 'mutes',
+  mutelist: 'mutes',
+  муты: 'mutes',
+  bans: 'bans',
+  banlist: 'bans',
+  баны: 'bans',
+  warnlist: 'warnlist',
+  варнлист: 'warnlist',
   modcheck: 'modcheck',
   модпроверка: 'modcheck',
   // ranks
@@ -822,6 +1043,10 @@ const EXACT_ONLY_UNPREFIXED = new Set([
   'rules',
   'modsettings',
   'modhelp',
+  'sanctions',
+  'mutes',
+  'bans',
+  'warnlist',
   'modcheck',
   'del',
   'unpin',
@@ -837,6 +1062,8 @@ const EXACT_ONLY_UNPREFIXED = new Set([
   'aimod_on',
   'aimod_off',
   'aimod_status',
+  'aipunish_on',
+  'aipunish_off',
 ]);
 
 /**
@@ -932,6 +1159,20 @@ export function parseGroupCommand(textOrMessage, env = {}, botUsername = '') {
             forcePermanent: false,
           };
         }
+        if (
+          canonical === 'aipunish_on' ||
+          canonical === 'aipunish_off' ||
+          canonical === 'aipunish_status'
+        ) {
+          return {
+            cmd: 'aipunish',
+            args:
+              canonical === 'aipunish_on' ? 'on' : canonical === 'aipunish_off' ? 'off' : 'status',
+            prefixed: true,
+            prefix: prefixChar,
+            forcePermanent: false,
+          };
+        }
         return {
           cmd: presetLevel ? 'setrank' : canonical,
           args: afterPrefix.slice(phrase.length).trim(),
@@ -984,6 +1225,21 @@ export function parseGroupCommand(textOrMessage, env = {}, botUsername = '') {
         cmd: 'aimodtoggle',
         args:
           mapped === 'aimod_on' ? 'on' : mapped === 'aimod_off' ? 'off' : explicitArg || 'status',
+        prefixed: true,
+        prefix: prefixChar,
+        forcePermanent: false,
+      };
+    }
+    if (mapped === 'aipunish_on' || mapped === 'aipunish_off' || mapped === 'aipunish_status') {
+      const explicitArg = args.trim().toLowerCase();
+      return {
+        cmd: 'aipunish',
+        args:
+          mapped === 'aipunish_on'
+            ? 'on'
+            : mapped === 'aipunish_off'
+              ? 'off'
+              : explicitArg || 'status',
         prefixed: true,
         prefix: prefixChar,
         forcePermanent: false,
@@ -1046,6 +1302,20 @@ export function parseGroupCommand(textOrMessage, env = {}, botUsername = '') {
         return {
           cmd: 'aimodtoggle',
           args: canonical === 'aimod_on' ? 'on' : canonical === 'aimod_off' ? 'off' : 'status',
+          prefixed: false,
+          prefix: '',
+          forcePermanent: false,
+        };
+      }
+      if (
+        canonical === 'aipunish_on' ||
+        canonical === 'aipunish_off' ||
+        canonical === 'aipunish_status'
+      ) {
+        return {
+          cmd: 'aipunish',
+          args:
+            canonical === 'aipunish_on' ? 'on' : canonical === 'aipunish_off' ? 'off' : 'status',
           prefixed: false,
           prefix: '',
           forcePermanent: false,
@@ -1126,6 +1396,26 @@ export function parseGroupCommand(textOrMessage, env = {}, botUsername = '') {
     return {
       cmd: 'aimodtoggle',
       args: canonical === 'aimod_on' ? 'on' : canonical === 'aimod_off' ? 'off' : 'status',
+      prefixed: false,
+      prefix: '',
+      forcePermanent: false,
+    };
+  }
+
+  if (
+    canonical === 'aipunish_on' ||
+    canonical === 'aipunish_off' ||
+    canonical === 'aipunish_status'
+  ) {
+    const explicitArg = args.trim().toLowerCase();
+    return {
+      cmd: 'aipunish',
+      args:
+        canonical === 'aipunish_on'
+          ? 'on'
+          : canonical === 'aipunish_off'
+            ? 'off'
+            : explicitArg || 'status',
       prefixed: false,
       prefix: '',
       forcePermanent: false,
@@ -1239,6 +1529,20 @@ export async function handleMyChatMemberUpdate(env, myChatMember) {
   const staffChatId = await getStaffChatId(env.BOT_KV, env).catch(() => null);
   if (staffChatId && String(staffChatId) === String(chat.id)) {
     return true;
+  }
+
+  if (chat.type === 'channel') {
+    if (await isAuthorizedContestChannel(env.BOT_KV, chat, env).catch(() => false)) {
+      return true;
+    }
+    const actorId = myChatMember?.from?.id;
+    if (actorId) {
+      const actorStaff = await resolveStaff(env.BOT_KV, actorId, env).catch(() => null);
+      if (actorStaff && hasPermission(actorStaff, 'contests')) {
+        await saveAuthorizedContestChannel(env.BOT_KV, chat, actorStaff.userId).catch(() => {});
+        return true;
+      }
+    }
   }
 
   await leaveUnauthorizedChat(env, chat, {
@@ -1561,12 +1865,16 @@ function untilDateFromDuration(durationSec) {
   return Math.floor(Date.now() / 1000) + safeSec;
 }
 
-async function applyMute(env, chatId, userId, durationSec) {
+async function applyMute(env, chatId, userId, durationSec, meta = {}) {
   const untilDate = untilDateFromDuration(durationSec);
-  return restrictChatMember(env.BOT_TOKEN, chatId, userId, MUTED_PERMISSIONS, {
+  const result = await restrictChatMember(env.BOT_TOKEN, chatId, userId, MUTED_PERMISSIONS, {
     use_independent_chat_permissions: true,
     ...(untilDate ? { until_date: untilDate } : {}),
   });
+  if (meta.track !== false) {
+    await recordMuteEntry(env, chatId, userId, durationSec, meta).catch(() => {});
+  }
+  return result;
 }
 
 async function applyUnmute(env, chatId, userId) {
@@ -1575,9 +1883,11 @@ async function applyUnmute(env, chatId, userId) {
     chatInfo?.permissions && typeof chatInfo.permissions === 'object'
       ? chatInfo.permissions
       : UNMUTED_PERMISSIONS;
-  return restrictChatMember(env.BOT_TOKEN, chatId, userId, perms, {
+  const result = await restrictChatMember(env.BOT_TOKEN, chatId, userId, perms, {
     use_independent_chat_permissions: false,
   });
+  await removeMuteEntry(env, chatId, userId).catch(() => {});
+  return result;
 }
 
 function onOff(flag) {
@@ -1613,6 +1923,7 @@ export function renderGroupModSettings(chatTitle, settings) {
     ['Фан-команды (РП, игры, карма)', onOff(settings.funEnabled)],
     ['ИИ-помощник (короткие ответы)', onOff(settings.aiEnabled)],
     ['ИИ-модератор (мут до 10 мин)', onOff(settings.aiModEnabled)],
+    ['ИИ-наказания (муты, варны, удаления)', onOff(settings.aiPunishEnabled !== false)],
   ];
 
   const blocks = [
@@ -1624,89 +1935,106 @@ export function renderGroupModSettings(chatTitle, settings) {
     richTable(rows),
     richButtonsRow([
       {
-        text: `ЛС-команды: ${settings.deleteDmCommands ? 'Удалять' : 'Игнор'}`,
+        text: `💬 ЛС: ${settings.deleteDmCommands ? 'удалять' : 'игнор'}`,
         style: settings.deleteDmCommands ? 'success' : undefined,
         callback_data: 'gmod:toggle:deleteDmCommands',
       },
       {
-        text: `Ссылки: ${settings.antiLinks ? 'Вкл' : 'Выкл'}`,
+        text: `🔗 Ссылки: ${settings.antiLinks ? 'вкл' : 'выкл'}`,
         style: settings.antiLinks ? 'success' : undefined,
         callback_data: 'gmod:toggle:antiLinks',
       },
     ]),
     richButtonsRow([
       {
-        text: `Пересылки: ${settings.antiForwards ? 'Вкл' : 'Выкл'}`,
+        text: `↪️ Пересылки: ${settings.antiForwards ? 'вкл' : 'выкл'}`,
         style: settings.antiForwards ? 'success' : undefined,
         callback_data: 'gmod:toggle:antiForwards',
       },
       {
-        text: `Анти-флуд: ${settings.antiFlood ? 'Вкл' : 'Выкл'}`,
+        text: `🌊 Флуд: ${settings.antiFlood ? 'вкл' : 'выкл'}`,
         style: settings.antiFlood ? 'success' : undefined,
         callback_data: 'gmod:toggle:antiFlood',
       },
     ]),
     richButtonsRow([
       {
-        text: `Стоп-слова: ${settings.stopWordsEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `🚫 Стоп-слова: ${settings.stopWordsEnabled ? 'вкл' : 'выкл'}`,
         style: settings.stopWordsEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:stopWordsEnabled',
       },
       {
-        text: `Вход/выход: ${settings.deleteServiceMessages ? 'Удалять' : 'Оставлять'}`,
+        text: `🚪 Вход: ${settings.deleteServiceMessages ? 'удалять' : 'оставить'}`,
         style: settings.deleteServiceMessages ? 'success' : undefined,
         callback_data: 'gmod:toggle:deleteServiceMessages',
       },
     ]),
     richButtonsRow([
       {
-        text: `Приветствие: ${settings.welcomeEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `👋 Привет: ${settings.welcomeEnabled ? 'вкл' : 'выкл'}`,
         style: settings.welcomeEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:welcomeEnabled',
       },
       {
-        text: `Капча: ${settings.captchaEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `🤖 Капча: ${settings.captchaEnabled ? 'вкл' : 'выкл'}`,
         style: settings.captchaEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:captchaEnabled',
       },
     ]),
     richButtonsRow([
       {
-        text: `Лимит варнов: ${settings.warnLimit}`,
+        text: `⚠️ Варны: ${settings.warnLimit}`,
         callback_data: 'gmod:warnlimit',
       },
       {
-        text: `Мера: ${WARN_ACTION_LABELS[settings.warnAction] || 'Мут 24 ч'}`,
+        text: `⚖️ Мера: ${WARN_ACTION_LABELS[settings.warnAction] || 'Мут 24 ч'}`,
         callback_data: 'gmod:warnaction',
       },
     ]),
     richButtonsRow([
       {
-        text: `Жалобы в штаб: ${settings.logToStaffChat ? 'Вкл' : 'Выкл'}`,
+        text: `🚨 Жалобы: ${settings.logToStaffChat ? 'вкл' : 'выкл'}`,
         style: settings.logToStaffChat ? 'success' : undefined,
         callback_data: 'gmod:toggle:logToStaffChat',
       },
       {
-        text: `Фан-команды: ${settings.funEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `🎮 Фан: ${settings.funEnabled ? 'вкл' : 'выкл'}`,
         style: settings.funEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:funEnabled',
       },
     ]),
     richButtonsRow([
       {
-        text: `ИИ-помощник: ${settings.aiEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `✨ ИИ: ${settings.aiEnabled ? 'вкл' : 'выкл'}`,
         style: settings.aiEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:aiEnabled',
       },
       {
-        text: `ИИ-модератор: ${settings.aiModEnabled ? 'Вкл' : 'Выкл'}`,
+        text: `🛡️ ИИ-мод: ${settings.aiModEnabled ? 'вкл' : 'выкл'}`,
         style: settings.aiModEnabled ? 'success' : undefined,
         callback_data: 'gmod:toggle:aiModEnabled',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Закрыть',
+        text: `⚖️ ИИ-наказания: ${settings.aiPunishEnabled !== false ? 'вкл' : 'выкл'}`,
+        style: settings.aiPunishEnabled !== false ? 'success' : undefined,
+        callback_data: 'gmod:toggle:aiPunishEnabled',
+      },
+      {
+        text: '📊 Санкции',
+        callback_data: 'gmod:list:home',
+      },
+    ]),
+    richButtonsRow([
+      {
+        text: '📚 Все команды',
+        callback_data: 'gmod:help:home',
+      },
+    ]),
+    richButtonsRow([
+      {
+        text: '❌ Закрыть',
         style: 'danger',
         callback_data: 'gmod:close',
       },
@@ -1783,19 +2111,23 @@ async function runAutomodChecks(env, message, settings, { checkFlood = true } = 
     return true;
   }
 
-  if (checkFlood && settings.antiFlood && env.BOT_KV) {
+  if (checkFlood && settings.antiFlood) {
     const now = Date.now();
     const windowMs = (Number(settings.floodWindowSec) || 8) * 1000;
     const limit = Math.max(2, Number(settings.floodLimit) || 5);
     const key = floodKey(chatId, userId);
-    const saved = (await env.BOT_KV.get(key, 'json')) || [];
-    const recent = (Array.isArray(saved) ? saved : []).filter((ts) => now - ts < windowMs);
+    const saved = floodBuckets.get(key) || [];
+    const recent = saved.filter((ts) => now - ts < windowMs);
     recent.push(now);
 
     if (recent.length >= limit) {
-      await env.BOT_KV.delete(key);
+      floodBuckets.delete(key);
       await deleteMessage(env.BOT_TOKEN, chatId, message.message_id).catch(() => {});
-      await applyMute(env, chatId, userId, 5 * 60).catch(() => {});
+      await applyMute(env, chatId, userId, 5 * 60, {
+        target: message.from,
+        actor: 'auto',
+        reason: 'флуд',
+      }).catch(() => {});
       await sendMessage(
         env.BOT_TOKEN,
         chatId,
@@ -1804,14 +2136,16 @@ async function runAutomodChecks(env, message, settings, { checkFlood = true } = 
       return true;
     }
 
-    await env.BOT_KV.put(key, JSON.stringify(recent), {
-      expirationTtl: Math.max(60, Math.ceil(windowMs / 1000) + 10),
-    });
+    if (floodBuckets.size >= 2000 && !floodBuckets.has(key)) {
+      floodBuckets.clear();
+    }
+    floodBuckets.set(key, recent);
   }
 
   return false;
 }
 
+const floodBuckets = new Map();
 const recentWelcomes = new Map();
 
 function buildWelcomeCard(member, chatTitle, settings) {
@@ -1840,9 +2174,7 @@ function buildWelcomeCard(member, chatTitle, settings) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Правила беседы',
-          icon: 'docs',
-          fallback: '📜',
+          text: '📜 Правила',
           callback_data: 'gmod:rules',
         },
       ]),
@@ -1861,7 +2193,7 @@ async function welcomeSingleMember(env, chat, member, settings) {
   recentWelcomes.set(dedupKey, now);
 
   if (settings.captchaEnabled) {
-    await applyMute(env, chatId, member.id, 0).catch(() => {});
+    await applyMute(env, chatId, member.id, 0, { track: false }).catch(() => {});
     const nameLabel = formatUserPlain(member);
     const blocks = [
       richTitle('shield', '🛡️', 'Проверка нового участника'),
@@ -1875,9 +2207,7 @@ async function welcomeSingleMember(env, chat, member, settings) {
       },
       richButtonsRow([
         {
-          text: 'Я не бот',
-          icon: 'check',
-          fallback: '✅',
+          text: '✅ Я не бот',
           style: 'success',
           callback_data: `gmod:captcha:${member.id}`,
         },
@@ -1935,6 +2265,11 @@ async function applyWarnAutoPunishment(env, chat, target, settings, botInfo) {
   try {
     if (action === 'ban') {
       await banChatMember(env.BOT_TOKEN, chat.id, target.id);
+      await recordBanEntry(env, chat.id, target.id, 0, {
+        target,
+        actor: 'auto',
+        reason: 'лимит предупреждений',
+      }).catch(() => {});
       return 'бан (достигнут лимит предупреждений)';
     }
     if (action === 'kick') {
@@ -1944,7 +2279,11 @@ async function applyWarnAutoPunishment(env, chat, target, settings, botInfo) {
       );
       return 'кик (достигнут лимит предупреждений)';
     }
-    await applyMute(env, chat.id, target.id, 86400);
+    await applyMute(env, chat.id, target.id, 86400, {
+      target,
+      actor: 'auto',
+      reason: 'лимит предупреждений',
+    });
     return 'мут на 24 ч. (достигнут лимит предупреждений)';
   } catch (err) {
     const why = await explainModApiError(env, chat, action, err, botInfo);
@@ -1962,22 +2301,29 @@ function buildAiModOps(env, chat, settings, botInfo) {
       const list = await getUserWarns(kv, chatId, userId);
       return list.length;
     },
-    mute: (userId, durationSec) => applyMute(env, chatId, userId, durationSec),
+    mute: (userId, durationSec, meta = {}) =>
+      applyMute(env, chatId, userId, durationSec, {
+        actor: 'ai_mod',
+        ...meta,
+      }),
     warn: async (target, reason) => {
       const cleanReason = String(reason || 'Нарушение правил (ИИ-модератор)').slice(0, 200);
       const warns = await getUserWarns(kv, chatId, target.id);
+      const warnedAt = Date.now();
       warns.push({
-        at: Date.now(),
+        at: warnedAt,
         by: 'ai_mod',
         reason: cleanReason,
       });
       const limit = Math.max(2, Number(settings.warnLimit) || 3);
       if (warns.length >= limit) {
         await saveUserWarns(kv, chatId, target.id, []);
+        await updateWarnIndex(kv, chatId, target, 0, warnedAt);
         const autoOutcome = await applyWarnAutoPunishment(env, chat, target, settings, botInfo);
         return { count: warns.length, limit, autoOutcome };
       }
       await saveUserWarns(kv, chatId, target.id, warns);
+      await updateWarnIndex(kv, chatId, target, warns.length, warnedAt);
       return { count: warns.length, limit, autoOutcome: null };
     },
     audit: (action, target, details) =>
@@ -1991,39 +2337,285 @@ function buildAiModOps(env, chat, settings, botInfo) {
   };
 }
 
-function buildModHelpHtml() {
-  return [
-    `${tgEmoji('shield', '🛡️')} <b>Команды модерации беседы</b>`,
-    '',
-    'Работают со слэшем (<code>/</code>), с <code>!</code> / <code>.</code> и просто текстом на русском или английском (ответом на сообщение или с @username / ID):',
-    '',
-    '<b>Санкции:</b>',
-    '• <code>мут 1 час [причина]</code> / <code>мьют 1 ч</code> / <code>mute 1 h</code> / <code>мут полчаса</code> / <code>мут на 2 дня</code>',
-    '• <code>размут</code> / <code>снять мут</code> / <code>/unmute</code>',
-    '• <code>бан [7 дней] [причина]</code> / <code>пермабан</code> / <code>/ban</code>',
-    '• <code>разбан</code> / <code>снять бан</code> / <code>/unban</code>',
-    '• <code>кик [причина]</code> / <code>выгнать</code> / <code>/kick</code>',
-    '• <code>варн [причина]</code> / <code>пред</code> / <code>/warn</code>',
-    '• <code>снять варн</code> / <code>снять пред</code> / <code>сбросить варны</code> / <code>/unwarn</code>',
-    '• <code>варны</code> / <code>преды</code> / <code>/warns</code>',
-    '',
-    '<b>Управление чатом:</b>',
-    '• <code>удалить</code> / <code>дел</code> / <code>/del</code> (в ответ)',
-    '• <code>закреп [тихо]</code> / <code>откреп</code> / <code>/pin</code> / <code>/unpin</code>',
-    '• <code>правила</code> / <code>задать правила &lt;текст|clear&gt;</code>',
-    '• <code>задать приветствие &lt;текст|clear&gt;</code> ({name}, {chat})',
-    '• <code>стопслова add|del|list|clear &lt;слово&gt;</code>',
-    '• <code>жалоба [причина]</code> / <code>репорт</code> / <code>/report</code> (в ответ)',
-    '• <code>настройки модерации</code> / <code>/modsettings</code>',
-    '• <code>права бота</code> / <code>/modcheck</code> — диагностика прав в беседе',
-    '• <code>ии мод вкл</code> / <code>ии мод выкл</code> / <code>/aimod</code> — ИИ-модератор (удаление, варны, мут до 10 мин, вызов @itschur при подозрительном)',
-    '',
-    '<b>Ранги модераторов (1–3):</b>',
-    '• <b>1 — 🛡️ Помощник</b>: <code>del</code>, <code>warn</code>/<code>unwarn</code>, <code>mute</code>/<code>unmute</code>',
-    '• <b>2 — ⚡ Модератор</b>: + <code>ban</code>/<code>kick</code>, <code>pin</code>, <code>правила</code>, выдача ранга 1',
-    '• <b>3 — 👑 Админ</b> (и TG-админы): + <code>/modsettings</code>, выдача рангов 1–2 (владелец — 1–3)',
-    '• Команды: <code>повысить</code> / <code>ранг 1-3</code> / <code>сделать помощником|модератором|админом</code>, <code>понизить</code> / <code>снять ранг</code>, <code>ранги</code>, <code>мой ранг</code>',
-  ].join('\n');
+const GROUP_HELP_CATEGORIES = [
+  {
+    key: 'sanctions',
+    label: '⚔️ Санкции',
+    title: 'Санкции и наказания',
+    icon: 'shield',
+    fallback: '⚔️',
+    lines: [
+      'Команды: /mute /unmute /ban /unban /kick /warn /unwarn /resetwarns /warns',
+      '• мут 1 час [причина] / мьют 1 ч / mute 1 h / мут полчаса / мут на 2 дня',
+      '• размут / снять мут',
+      '• бан [7 дней] [причина] / пермабан',
+      '• разбан / снять бан',
+      '• кик [причина] / выгнать',
+      '• варн [причина] / пред / снять варн / сбросить варны',
+      '• варны [@user|ID] — предупреждения участника',
+      '• санкции / муты / баны / список варнов — списки активных санкций беседы',
+      'Работают с /, !, . и просто текстом (ответом или с @username / ID).',
+    ],
+  },
+  {
+    key: 'chat',
+    label: '💬 Чат',
+    title: 'Управление чатом',
+    icon: 'chat',
+    fallback: '💬',
+    lines: [
+      'Команды: /del /pin /unpin /rules /report /modcheck',
+      '• удалить / дел — удалить сообщение (в ответ)',
+      '• закреп [тихо] / откреп',
+      '• правила / report [причина] / жалоба (в ответ)',
+      '• права бота / modcheck — диагностика прав бота',
+      '• задать правила <текст|clear|reset>',
+      '• задать приветствие <текст|clear>, приветствие вкл|выкл|тест',
+      '• стопслова add|del|list|clear <слово>',
+    ],
+  },
+  {
+    key: 'roles',
+    label: '👑 Ранги',
+    title: 'Ранги модераторов (1–3)',
+    icon: 'shield',
+    fallback: '👑',
+    lines: [
+      'Команды: /ranks /setrank /delrank (+ промоуты и понижения)',
+      '• 1 — 🛡️ Помощник: del, warn/unwarn, mute/unmute',
+      '• 2 — ⚡ Модератор: + ban/kick, pin, правила, выдача ранга 1',
+      '• 3 — 👑 Админ (и TG-админы): + /modsettings, выдача рангов 1–2',
+      '• повысить / ранг 1-3 / сделать помощником|модератором|админом',
+      '• понизить / снять ранг / delrank',
+      '• ранги — список модераторов, мой ранг — ваш ранг',
+    ],
+  },
+  {
+    key: 'settings',
+    label: '⚙️ Настройки',
+    title: 'Настройки беседы',
+    icon: 'shield',
+    fallback: '⚙️',
+    lines: [
+      'Команды: /modsettings /setrules /setwelcome /stopwords',
+      '• настройки модерации / modsettings — кнопки всех фильтров',
+      '• анти-ссылки, анти-пересылки, анти-флуд, стоп-слова, капча',
+      '• лимит варнов 2–5 и авто-мера: мут 24 ч / кик / бан',
+      '• приветствие новичков и очистка сервисных сообщений',
+      '• жалобы в рабочий чат команды, фан-команды, ИИ и ИИ-модератор',
+      '• ии наказания выкл|вкл / /aipunish off|on — отключить или включить наказания от ИИ (вызовы админов остаются)',
+      '• права бота / modcheck — проверить права бота в беседе',
+    ],
+  },
+  {
+    key: 'ai',
+    label: '✨ ИИ и фан',
+    title: 'ИИ-помощник, модератор и фан',
+    icon: 'sparkle',
+    fallback: '✨',
+    lines: [
+      'Команды: /ai /aion /aioff /aimod /fun',
+      '• ии <вопрос> / ии мод вкл|выкл — ответы и ИИ-модерация',
+      '• ии наказания выкл|вкл / /aipunish off|on — запретить ИИ муты/варны/удаления (ответы и вызовы @itschur остаются)',
+      '• ии выкл / ии вкл — включить или выключить ИИ-помощника',
+      '• ии запомни, что ... / ии что ты обо мне знаешь / ии забудь обо мне — личная память (до 12 фактов, /remember, /memory, /forgetme)',
+      '• фото/скриншот с подписью «ии ...» или реплай боту с фото — анализ изображения (vision)',
+      '• голосовое в ответ на сообщение бота — распознавание речи и ответ текстом (Whisper)',
+      '• /ai — короткий ответ на любой вопрос',
+      '• /fun — фан-меню: РП, гадания, карма, браки, дуэли',
+      '• ИИ-модератор: удаление, варны, мут до 10 мин, вызов @itschur',
+    ],
+  },
+  {
+    key: 'users',
+    label: '👤 Участникам',
+    title: 'Команды для участников',
+    icon: 'chat',
+    fallback: '👤',
+    lines: [
+      'Команды: /ai /rules /report /warns /ranks /fun',
+      '• /rules — правила беседы',
+      '• /report [причина] / жалоба — пожаловаться (в ответ на сообщение)',
+      '• /warns / варны — свои предупреждения',
+      '• /ranks — список рангов модераторов',
+      '• /fun — фан-команды (РП, игры, карма, браки)',
+      '• /ai <вопрос> / ии <вопрос> — спросить ИИ-помощника',
+      '• ии запомни, что ... / ии что ты обо мне знаешь / ии забудь обо мне — личная память',
+      '• фото с подписью «ии ...» или реплай боту с фото — распознавание изображения',
+      '• голосовое реплаем на сообщение бота — распознавание речи',
+    ],
+  },
+];
+
+function renderGroupModHelpView(category = 'home') {
+  const active =
+    GROUP_HELP_CATEGORIES.find((item) => item.key === category) || GROUP_HELP_CATEGORIES[0];
+  const showActive = category !== 'home';
+  const blocks = [
+    richTitle('shield', '🛡️', 'Все команды бота по категориям'),
+    {
+      type: 'paragraph',
+      text: showActive
+        ? `${active.label} · ${active.title}`
+        : 'Выберите категорию кнопкой ниже — покажу команды с примерами. Работают /, !, . и обычный текст на русском или английском.',
+    },
+  ];
+  if (showActive) {
+    blocks.push({
+      type: 'paragraph',
+      text: active.lines.join('\n'),
+    });
+  }
+  const catButtons = GROUP_HELP_CATEGORIES.map((item) => ({
+    text: item.label,
+    callback_data: `gmod:help:${item.key}`,
+    ...(showActive && item.key === active.key ? { style: 'primary' } : {}),
+  }));
+  blocks.push(richButtonsRow(catButtons.slice(0, 3)));
+  blocks.push(richButtonsRow(catButtons.slice(3)));
+  blocks.push(
+    richButtonsRow([
+      {
+        text: '🏠 Категории',
+        callback_data: 'gmod:help:home',
+        ...(!showActive ? { style: 'primary' } : {}),
+      },
+      {
+        text: '📊 Санкции',
+        callback_data: 'gmod:list:home',
+      },
+      {
+        text: '❌ Закрыть',
+        style: 'danger',
+        callback_data: 'gmod:close',
+      },
+    ]),
+  );
+  return { rich_message: { blocks } };
+}
+
+function formatSanctionUserLabel(entry) {
+  const uname = entry?.username ? `@${entry.username}` : null;
+  const name = entry?.name || uname || `ID ${entry?.id || '?'}`;
+  const id = entry?.id ? `ID ${entry.id}` : '';
+  if (uname && name === uname) return `${uname} (${id})`;
+  if (uname) return `${name} (${uname}, ${id})`;
+  return `${name} (${id})`;
+}
+
+function formatSanctionUntil(entry) {
+  if (!entry?.until) return 'навсегда';
+  const until = Number(entry.until);
+  if (!until) return 'навсегда';
+  const left = until - Date.now();
+  if (left <= 0) return 'истёк';
+  return `до ${formatExpiryDateMsk(until, { short: true })} (${formatDurationShort(left)})`;
+}
+
+function buildSanctionsView(
+  chatTitle,
+  category = 'home',
+  { mutes = [], warns = [], bans = [], warnLimit = 3 } = {},
+) {
+  const counts = { mutes: mutes.length, warns: warns.length, bans: bans.length };
+  const cat = ['mutes', 'warns', 'bans'].includes(category) ? category : 'home';
+  const blocks = [
+    richTitle('shield', '🛡️', `Санкции беседы${chatTitle ? ` · ${chatTitle}` : ''}`),
+    {
+      type: 'paragraph',
+      text:
+        cat === 'home'
+          ? 'Выберите категорию: активные муты, предупреждения или баны участников. Списки обновляются автоматически.'
+          : `${cat === 'mutes' ? '🔇 Активные муты' : cat === 'warns' ? '⚠️ Предупреждения' : '🚫 Баны'} · всего: ${counts[cat]}`,
+    },
+  ];
+
+  if (cat === 'mutes') {
+    if (mutes.length === 0) {
+      blocks.push({ type: 'paragraph', text: 'Активных мутов нет.' });
+    } else {
+      const lines = mutes.slice(0, 30).map((entry) => {
+        const reason = entry.reason ? ` · ${entry.reason}` : '';
+        const by = entry.byName ? ` · выдал ${entry.byName}` : '';
+        return `• ${formatSanctionUserLabel(entry)} — ${formatSanctionUntil(entry)}${reason}${by}`;
+      });
+      if (mutes.length > 30) lines.push(`… и ещё ${mutes.length - 30}`);
+      blocks.push({ type: 'paragraph', text: lines.join('\n') });
+    }
+  } else if (cat === 'warns') {
+    if (warns.length === 0) {
+      blocks.push({ type: 'paragraph', text: 'Предупреждений ни у кого нет.' });
+    } else {
+      const lines = warns.slice(0, 30).map((entry) => {
+        const reason = entry.lastReason ? ` · последнее: ${entry.lastReason}` : '';
+        return `• ${formatSanctionUserLabel(entry)} — ${entry.count}/${warnLimit} варн.${reason}`;
+      });
+      if (warns.length > 30) lines.push(`… и ещё ${warns.length - 30}`);
+      blocks.push({ type: 'paragraph', text: lines.join('\n') });
+    }
+  } else if (cat === 'bans') {
+    if (bans.length === 0) {
+      blocks.push({ type: 'paragraph', text: 'Активных банов нет.' });
+    } else {
+      const lines = bans.slice(0, 30).map((entry) => {
+        const reason = entry.reason ? ` · ${entry.reason}` : '';
+        const by = entry.byName ? ` · выдал ${entry.byName}` : '';
+        return `• ${formatSanctionUserLabel(entry)} — ${formatSanctionUntil(entry)}${reason}${by}`;
+      });
+      if (bans.length > 30) lines.push(`… и ещё ${bans.length - 30}`);
+      blocks.push({ type: 'paragraph', text: lines.join('\n') });
+    }
+  }
+
+  blocks.push(
+    richButtonsRow([
+      {
+        text: `🔇 Муты (${counts.mutes})`,
+        callback_data: 'gmod:list:mutes',
+        ...(cat === 'mutes' ? { style: 'primary' } : {}),
+      },
+      {
+        text: `⚠️ Варны (${counts.warns})`,
+        callback_data: 'gmod:list:warns',
+        ...(cat === 'warns' ? { style: 'primary' } : {}),
+      },
+      {
+        text: `🚫 Баны (${counts.bans})`,
+        callback_data: 'gmod:list:bans',
+        ...(cat === 'bans' ? { style: 'primary' } : {}),
+      },
+    ]),
+    richButtonsRow([
+      {
+        text: '🔄 Обновить',
+        callback_data: `gmod:list:${cat}`,
+      },
+      {
+        text: '📚 Все команды',
+        callback_data: 'gmod:help:home',
+      },
+      {
+        text: '❌ Закрыть',
+        style: 'danger',
+        callback_data: 'gmod:close',
+      },
+    ]),
+  );
+  return { rich_message: { blocks } };
+}
+
+async function loadSanctionsView(kv, chatId, chatTitle, settings, category) {
+  const [mutes, warns, bans] = await Promise.all([
+    getActiveSanctions(kv, chatId, 'mutes'),
+    getWarnSummary(kv, chatId),
+    getActiveSanctions(kv, chatId, 'bans'),
+  ]);
+  return buildSanctionsView(chatTitle, category, {
+    mutes,
+    warns,
+    bans,
+    warnLimit: Math.max(2, Number(settings?.warnLimit) || 3),
+  });
 }
 
 /**
@@ -2103,22 +2695,22 @@ export async function handleGroupMessage(env, message) {
       ]),
       richButtonsRow([
         {
-          text: 'Удалить',
+          text: '🗑️ Удалить',
           callback_data: `gmod:rep:del:${replied.message_id}`,
         },
         {
-          text: 'Мут 1 ч.',
+          text: '🔇 Мут 1 ч.',
           callback_data: `gmod:rep:mute:${replied.message_id}:${targetUser.id}`,
         },
       ]),
       richButtonsRow([
         {
-          text: 'Бан',
+          text: '🚫 Бан',
           style: 'danger',
           callback_data: `gmod:rep:ban:${replied.message_id}:${targetUser.id}`,
         },
         {
-          text: 'Отклонить',
+          text: '❌ Отклонить',
           callback_data: 'gmod:rep:dismiss',
         },
       ]),
@@ -2261,7 +2853,57 @@ export async function handleGroupMessage(env, message) {
     const actorName = formatUserPlain(message.from);
 
     if (parsed.cmd === 'modhelp') {
-      await sendMessage(env.BOT_TOKEN, chatId, buildModHelpHtml());
+      const view = renderGroupModHelpView('home');
+      await sendRichMessage(env.BOT_TOKEN, chatId, view.rich_message);
+      return true;
+    }
+
+    if (parsed.cmd === 'aipunish') {
+      const mode = parsed.args.trim().toLowerCase();
+      if (mode === 'off' || mode === 'выкл' || mode === '0' || mode === 'false') {
+        settings.aiPunishEnabled = false;
+        await saveGroupSettings(kv, chatId, settings);
+        await sendMessage(
+          env.BOT_TOKEN,
+          chatId,
+          `${tgEmoji('lock', '🔒')} ИИ больше <b>не выдаёт наказания</b> в этой беседе: без мутов, варнов и удалений. Отвечать на вопросы ИИ и <b>вызывать админов (@itschur)</b> при подозрительном продолжит. Включить: <code>ии наказания вкл</code> или <code>/aipunish on</code>.`,
+        );
+        return true;
+      }
+      if (mode === 'on' || mode === 'вкл' || mode === '1' || mode === 'true') {
+        settings.aiPunishEnabled = true;
+        await saveGroupSettings(kv, chatId, settings);
+        await sendMessage(
+          env.BOT_TOKEN,
+          chatId,
+          `${tgEmoji('check', '✅')} ИИ снова может <b>выдавать наказания</b> в этой беседе (при включённом ИИ-модераторе).`,
+        );
+        return true;
+      }
+      await sendMessage(
+        env.BOT_TOKEN,
+        chatId,
+        `${tgEmoji('shield', '🛡️')} ИИ-наказания в этой беседе: <b>${settings.aiPunishEnabled !== false ? '✅ Вкл' : '⚪ Выкл'}</b>.\nПереключить: <code>ии наказания выкл</code> / <code>ии наказания вкл</code> или <code>/aipunish off</code> / <code>/aipunish on</code>.\n<i>ИИ-помощник продолжает отвечать на вопросы даже при выключенных наказаниях.</i>`,
+      );
+      return true;
+    }
+
+    if (
+      parsed.cmd === 'sanctions' ||
+      parsed.cmd === 'mutes' ||
+      parsed.cmd === 'bans' ||
+      parsed.cmd === 'warnlist'
+    ) {
+      const category =
+        parsed.cmd === 'mutes'
+          ? 'mutes'
+          : parsed.cmd === 'bans'
+            ? 'bans'
+            : parsed.cmd === 'warnlist'
+              ? 'warns'
+              : 'home';
+      const view = await loadSanctionsView(kv, chatId, message.chat.title, settings, category);
+      await sendRichMessage(env.BOT_TOKEN, chatId, view.rich_message);
       return true;
     }
 
@@ -2732,6 +3374,7 @@ export async function handleGroupMessage(env, message) {
       }
       try {
         await unbanChatMember(env.BOT_TOKEN, chatId, target.id, { only_if_banned: true });
+        await removeBanEntry(env, chatId, target.id).catch(() => {});
         await appendAuditLog(kv, {
           actorId: message.from.id,
           actorName,
@@ -2808,6 +3451,7 @@ export async function handleGroupMessage(env, message) {
       const clearAll = parsed.cmd === 'resetwarns' || /^(all|все|всё)$/i.test(restArgs.trim());
       const nextWarns = clearAll ? [] : warns.slice(0, -1);
       await saveUserWarns(kv, chatId, target.id, nextWarns);
+      await updateWarnIndex(kv, chatId, target, nextWarns.length).catch(() => {});
       await appendAuditLog(kv, {
         actorId: message.from.id,
         actorName,
@@ -2851,13 +3495,18 @@ export async function handleGroupMessage(env, message) {
           target.id,
           untilDate ? { until_date: untilDate } : {},
         );
+        await recordBanEntry(env, chatId, target.id, durationSec, {
+          target,
+          actor: message.from,
+          reason,
+        }).catch(() => {});
         await appendAuditLog(kv, {
           actorId: message.from.id,
           actorName,
           action: 'group_ban',
           target: `${target.id} (chat ${chatId})`,
           details: `${formatDurationRu(durationSec)}${reason ? ` · ${reason}` : ''}`,
-        });
+        }).catch(() => {});
         const durLabel = formatDurationRu(durationSec);
         const reasonPart = reason ? `\nПричина: <i>${escapeHtml(reason)}</i>` : '';
         await sendMessage(
@@ -2879,14 +3528,18 @@ export async function handleGroupMessage(env, message) {
     if (parsed.cmd === 'mute') {
       const { durationSec, reason } = extractDurationAndReason(restArgs, 3600);
       try {
-        await applyMute(env, chatId, target.id, durationSec);
+        await applyMute(env, chatId, target.id, durationSec, {
+          target,
+          actor: message.from,
+          reason,
+        });
         await appendAuditLog(kv, {
           actorId: message.from.id,
           actorName,
           action: 'group_mute',
           target: `${target.id} (chat ${chatId})`,
           details: `${formatDurationRu(durationSec)}${reason ? ` · ${reason}` : ''}`,
-        });
+        }).catch(() => {});
         const durLabel = formatDurationRu(durationSec);
         const reasonPart = reason ? `\nПричина: <i>${escapeHtml(reason)}</i>` : '';
         await sendMessage(
@@ -2918,7 +3571,7 @@ export async function handleGroupMessage(env, message) {
           action: 'group_kick',
           target: `${target.id} (chat ${chatId})`,
           details: reason,
-        });
+        }).catch(() => {});
         const reasonPart = reason ? `\nПричина: <i>${escapeHtml(reason)}</i>` : '';
         await sendMessage(
           env.BOT_TOKEN,
@@ -2939,8 +3592,9 @@ export async function handleGroupMessage(env, message) {
     if (parsed.cmd === 'warn') {
       const reason = restArgs.trim() || 'Нарушение правил';
       const warns = await getUserWarns(kv, chatId, target.id);
+      const warnedAt = Date.now();
       warns.push({
-        at: Date.now(),
+        at: warnedAt,
         by: String(message.from.id),
         reason: reason.slice(0, 200),
       });
@@ -2948,6 +3602,7 @@ export async function handleGroupMessage(env, message) {
 
       if (warns.length >= limit) {
         await saveUserWarns(kv, chatId, target.id, []);
+        await updateWarnIndex(kv, chatId, target, 0, warnedAt).catch(() => {});
         const outcome = await applyWarnAutoPunishment(env, message.chat, target, settings, botInfo);
         await appendAuditLog(kv, {
           actorId: message.from.id,
@@ -2963,6 +3618,7 @@ export async function handleGroupMessage(env, message) {
         );
       } else {
         await saveUserWarns(kv, chatId, target.id, warns);
+        await updateWarnIndex(kv, chatId, target, warns.length, warnedAt).catch(() => {});
         await appendAuditLog(kv, {
           actorId: message.from.id,
           actorName,
@@ -3079,7 +3735,14 @@ export async function handleGroupModCallback(env, query) {
   // Кнопки gmod:* проверяют ранг (настройки — ранг 3, жалобы del/mute — ранг 1, ban — ранг 2)
   const actorRank = await getEffectiveRank(env, chatId, from.id);
   const isReportCallback = data.startsWith('gmod:rep:');
-  const requiredRank = !isReportCallback ? 3 : data.startsWith('gmod:rep:ban:') ? 2 : 1;
+  const isViewCallback = data.startsWith('gmod:help:') || data.startsWith('gmod:list:');
+  const requiredRank = isViewCallback
+    ? 1
+    : !isReportCallback
+      ? 3
+      : data.startsWith('gmod:rep:ban:')
+        ? 2
+        : 1;
 
   if (actorRank < requiredRank) {
     const needLabel = GROUP_RANKS[requiredRank]?.label || `ранг ${requiredRank}`;
@@ -3093,6 +3756,23 @@ export async function handleGroupModCallback(env, query) {
   if (data === 'gmod:close') {
     await deleteMessage(env.BOT_TOKEN, chatId, msgId).catch(() => {});
     await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return true;
+  }
+
+  if (data.startsWith('gmod:help:')) {
+    const category = data.slice('gmod:help:'.length) || 'home';
+    const view = renderGroupModHelpView(category);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message).catch(() => {});
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Команды обновлены' });
+    return true;
+  }
+
+  if (data.startsWith('gmod:list:')) {
+    const category = data.slice('gmod:list:'.length) || 'home';
+    const settings = await getGroupSettings(kv, chatId);
+    const view = await loadSanctionsView(kv, chatId, msg.chat.title, settings, category);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message).catch(() => {});
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Списки обновлены' });
     return true;
   }
 
@@ -3198,9 +3878,19 @@ export async function handleGroupModCallback(env, query) {
         await deleteMessage(env.BOT_TOKEN, chatId, reportedMsgId).catch(() => {});
       }
       if (action === 'mute') {
-        await applyMute(env, chatId, targetId, 3600).catch(() => {});
+        await applyMute(env, chatId, targetId, 3600, {
+          actor: from,
+          reason: 'жалоба',
+        }).catch(() => {});
       } else {
-        await banChatMember(env.BOT_TOKEN, chatId, targetId).catch(() => {});
+        await banChatMember(env.BOT_TOKEN, chatId, targetId)
+          .then(() =>
+            recordBanEntry(env, chatId, targetId, 0, {
+              actor: from,
+              reason: 'жалоба',
+            }).catch(() => {}),
+          )
+          .catch(() => {});
       }
       await appendAuditLog(kv, {
         actorId: from.id,

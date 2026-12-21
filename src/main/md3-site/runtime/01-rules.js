@@ -220,6 +220,8 @@ const delAccentAttr = (el) => {
 let checkedFgNodes = new WeakSet();
 let checkedSvgNodes = new WeakSet();
 let checkedReactionCtrls = new WeakSet();
+const REACTION_CTRL_CLOSEST_SEL =
+  'button, [role="button"], [data-e2e*="like"], [data-e2e*="favorite"], [data-e2e="undefined-icon"], [data-e2e*="collect"], [data-e2e*="bookmark"], [data-e2e*="repost"], [class*="ButtonActionItem"]';
 const invalidateMemoNode = (node) => {
   if (!(node instanceof Element)) return;
   checkedFgNodes.delete(node);
@@ -231,6 +233,20 @@ const invalidateMemoNode = (node) => {
   if (ctrl) {
     checkedReactionCtrls.delete(ctrl);
     checkedFgNodes.delete(ctrl);
+  }
+  const rxCtrl = node.closest ? node.closest(REACTION_CTRL_CLOSEST_SEL) : null;
+  if (rxCtrl && rxCtrl !== ctrl) {
+    checkedReactionCtrls.delete(rxCtrl);
+    checkedFgNodes.delete(rxCtrl);
+  }
+};
+const invalidateReactionTree = (root) => {
+  if (!(root instanceof Element)) return;
+  invalidateMemoNode(root);
+  for (const el of root.querySelectorAll('svg')) checkedSvgNodes.delete(el);
+  for (const el of root.querySelectorAll(REACTION_CTRL_CLOSEST_SEL)) {
+    checkedReactionCtrls.delete(el);
+    checkedFgNodes.delete(el);
   }
 };
 const VIDEO_CARD_ANCESTOR_SEL =

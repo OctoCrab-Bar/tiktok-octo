@@ -1884,3 +1884,161 @@ test('кастомный чат E2E: фоновый прогрев и повто
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('кастомный чат E2E: новый чат через поиск, пустой тред, отправка первого сообщения и фоллбэк на профиль', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-newchat-'));
+  const html = `<!doctype html><html><body>
+    <aside>
+      <button id="openNewChatBtn" type="button" data-e2e="dm-new-chat-button">Новый чат</button>
+      <div data-e2e="dm-new-conversation-list">
+        <div data-e2e="dm-new-conversation-item" data-conversation-id="0:1:100:200" style="width:280px;height:56px;">
+          <span data-e2e="dm-new-conversation-nickname">Алиса</span>
+        </div>
+      </div>
+    </aside>
+    <main id="threadPane"></main>
+    <div id="newChatModal" role="dialog" hidden style="width:320px;height:280px;">
+      <input id="modalSearch" type="search" placeholder="Search users" />
+      <div id="modalList" role="listbox"></div>
+      <button id="modalClose" type="button" aria-label="Close">×</button>
+    </div>
+    <script>
+      window.__sent = [];
+      const directory = [
+        { uid: '9988776655', handle: 'new_bob', nickname: 'Боб' },
+        { uid: '5544332211', handle: 'fresh_kate', nickname: 'Катя' },
+      ];
+      const modal = document.getElementById('newChatModal');
+      const modalSearch = document.getElementById('modalSearch');
+      const modalList = document.getElementById('modalList');
+      const threadPane = document.getElementById('threadPane');
+      function openThread(user) {
+        modal.hidden = true;
+        threadPane.innerHTML =
+          '<div data-e2e="dm-new-conversation-header">' +
+            '<span data-e2e="dm-new-chat-nickname">' + user.nickname + '</span>' +
+            '<a data-e2e="dm-new-chat-uniqueid" href="/@' + user.handle + '">@' + user.handle + '</a>' +
+          '</div>' +
+          '<div data-e2e="dm-new-message-list" id="msgList"></div>' +
+          '<div data-e2e="dm-new-chat-bottom">' +
+            '<textarea id="composer" placeholder="Write a message"></textarea>' +
+            '<button id="sendBtn" type="button" data-e2e="message-send-button">Send</button>' +
+          '</div>';
+        document.getElementById('sendBtn').onclick = () => {
+          const inp = document.getElementById('composer');
+          const txt = (inp.value || '').trim();
+          if (!txt) return;
+          window.__sent.push({ to: user.handle, text: txt });
+          const item = document.createElement('div');
+          item.setAttribute('data-e2e', 'dm-new-chat-item');
+          item.setAttribute('data-mine', 'true');
+          item.textContent = txt;
+          document.getElementById('msgList').appendChild(item);
+          inp.value = '';
+        };
+      }
+      function renderList(q) {
+        const needle = String(q || '').trim().toLowerCase().replace(/^@+/, '');
+        const rows = directory.filter(
+          (u) => !needle || u.handle.toLowerCase().includes(needle) || u.nickname.toLowerCase().includes(needle),
+        );
+        modalList.innerHTML = '';
+        for (const u of rows) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('data-uid', u.uid);
+          btn.style.display = 'block';
+          btn.style.width = '240px';
+          btn.style.height = '40px';
+          btn.innerHTML =
+            '<span class="Nickname">' + u.nickname + '</span> ' +
+            '<a href="/@' + u.handle + '">@' + u.handle + '</a>';
+          btn.onclick = () => openThread(u);
+          modalList.appendChild(btn);
+        }
+      }
+      document.getElementById('openNewChatBtn').onclick = () => {
+        modal.hidden = false;
+        renderList(modalSearch.value);
+      };
+      document.getElementById('modalClose').onclick = () => { modal.hidden = true; };
+      modalSearch.addEventListener('input', () => renderList(modalSearch.value));
+    </script>
+  </body></html>`;
+
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+    res.end(html);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..')],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_CUSTOM_CHAT: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_CHAT_URL: `${baseUrl}/messages`,
+      },
+    });
+
+    await app.firstWindow();
+    const shellPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/index.html'),
+    );
+    await waitForWindow(app, (candidate) => candidate.url() === 'about:blank');
+    await shellPage.evaluate(() => window.octo.cmd('chat'));
+
+    const customChatPage = await waitForWindow(
+      app,
+      (candidate) =>
+        candidate.url().startsWith('file://') && candidate.url().endsWith('/chat.html'),
+    );
+    const webChatPage = await waitForWindow(app, (candidate) =>
+      candidate.url().startsWith('http://127.0.0.1'),
+    );
+
+    await expect(customChatPage.locator('.chat-conv-item')).toHaveCount(1);
+
+    // Открываем панель «Новый чат» и проверяем поиск неизвестного @handle -> фоллбэк на профиль
+    await customChatPage.click('#btnNewChat');
+    await expect(customChatPage.locator('#newChatPanel')).toBeVisible();
+    await customChatPage.fill('#newChatInput', '@ghost_user');
+    await expect(customChatPage.locator('#btnNewChatOpenProfile')).toBeVisible();
+    await expect(customChatPage.locator('#btnNewChatOpenProfileText')).toContainText('@ghost_user');
+
+    // Ищем нового пользователя через нативную модалку TikTok /messages
+    await customChatPage.fill('#newChatInput', 'new_bob');
+    await expect(customChatPage.locator('.chat-new-item')).toHaveCount(1);
+    await expect(customChatPage.locator('.chat-new-item').first()).toContainText('Боб');
+    await expect(customChatPage.locator('.chat-new-item').first()).toContainText('@new_bob');
+    await expect(customChatPage.locator('.chat-new-item').first()).toContainText('Начать');
+
+    // Запускаем новый чат и отправляем первое сообщение в пустой тред
+    await customChatPage.locator('.chat-new-item').first().click();
+    await expect(customChatPage.locator('#newChatPanel')).toBeHidden();
+    await expect(customChatPage.locator('#threadPeerName')).toHaveText('Боб');
+    await expect(customChatPage.locator('#threadPeerHandle')).toHaveText('@new_bob');
+    await expect(customChatPage.locator('#chatComposerBar')).toBeVisible();
+
+    await customChatPage.fill('#chatInput', 'Привет, Боб!');
+    await customChatPage.click('#btnSendMsg');
+
+    await expect
+      .poll(async () => webChatPage.evaluate(() => window.__sent || []))
+      .toEqual([{ to: 'new_bob', text: 'Привет, Боб!' }]);
+    await expect(customChatPage.locator('#chatMessagesStream')).toContainText('Привет, Боб!');
+  } finally {
+    if (app) await app.close();
+    server.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

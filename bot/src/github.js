@@ -817,3 +817,95 @@ export async function moveBadgeToTopOnGitHub({ repo, token, kv, handle, index })
 
   return { ok: false, reason: 'Конфликт записи в badges.json, попробуйте ещё раз.' };
 }
+
+export function badgeEntryKey(spec) {
+  if (!spec || typeof spec !== 'object') {
+    return typeof spec === 'string' ? `r:${spec}|i:|t:` : '';
+  }
+  if (spec.image) return `img:${spec.image}`;
+  const role = spec.role && spec.role !== 'custom' ? spec.role : '';
+  return `r:${role}|i:${spec.icon || ''}|t:${spec.title || ''}`;
+}
+
+/**
+ * Удаляет конкретный бейдж пользователя по совпадению записи из src/main/badges.json.
+ */
+export async function removeBadgeByMatchOnGitHub({ repo, token, kv, handle, matchEntry }) {
+  if (!token) {
+    return {
+      ok: false,
+      reason: 'Не настроен секрет GITHUB_TOKEN для записи в репозиторий.',
+    };
+  }
+
+  const normHandle = String(handle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
+  const targetKey = badgeEntryKey(matchEntry);
+  if (!normHandle || !targetKey) {
+    return { ok: false, reason: 'Некорректные параметры значка.' };
+  }
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { sha, data } = await fetchBadgesContent(repo, token);
+    const current = data.users?.[normHandle];
+    if (!current) {
+      return { ok: true, alreadyGone: true, handle: normHandle, badgesConfig: data };
+    }
+
+    if (Array.isArray(current)) {
+      const idx = current.findIndex((item) => badgeEntryKey(item) === targetKey);
+      if (idx === -1) {
+        return { ok: true, alreadyGone: true, handle: normHandle, badgesConfig: data };
+      }
+      current.splice(idx, 1);
+      if (current.length === 0) {
+        delete data.users[normHandle];
+      } else if (current.length === 1) {
+        data.users[normHandle] = current[0];
+      }
+    } else if (badgeEntryKey(current) === targetKey) {
+      delete data.users[normHandle];
+    } else {
+      return { ok: true, alreadyGone: true, handle: normHandle, badgesConfig: data };
+    }
+
+    const nextContent = `${JSON.stringify(data, null, 2)}\n`;
+    const putRes = await fetch(`https://api.github.com/repos/${repo}/contents/${BADGES_PATH}`, {
+      method: 'PUT',
+      headers: ghHeaders(token),
+      body: JSON.stringify({
+        message: BADGES_COMMIT_MESSAGE,
+        content: encodeBase64Utf8(nextContent),
+        sha,
+      }),
+    });
+
+    const putPayload = await putRes.json().catch(() => null);
+    if (putRes.status === 409 && attempt < 2) {
+      continue;
+    }
+    if (!putRes.ok) {
+      return {
+        ok: false,
+        reason: `GitHub API: ${putPayload?.message || `HTTP ${putRes.status}`}`,
+      };
+    }
+
+    if (kv) {
+      await kv.put(BADGES_CACHE_KEY, JSON.stringify(data), { expirationTtl: CACHE_TTL_SEC });
+    }
+
+    return {
+      ok: true,
+      removed: true,
+      handle: normHandle,
+      commitUrl:
+        putPayload?.commit?.html_url || `https://github.com/${repo}/blob/main/${BADGES_PATH}`,
+      badgesConfig: data,
+    };
+  }
+
+  return { ok: false, reason: 'Конфликт записи в badges.json, попробуйте ещё раз.' };
+}

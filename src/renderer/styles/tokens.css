@@ -45,10 +45,12 @@
   animation: bypass-dot-pulse 1.1s ease-in-out infinite !important;
 }
 
+:root[data-low-spec='true'] .panel,
 :root[data-low-spec='true'] .panel-dialog,
 :root[data-low-spec='true'] .palette-card,
 :root[data-low-spec='true'] .popover {
   box-shadow: none !important;
+  backdrop-filter: none !important;
 }
 
 :root[data-rainbow='true'] .panel {

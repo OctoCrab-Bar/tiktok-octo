@@ -48,10 +48,10 @@
     'mock.palettes': '20 palettes',
 
     'why.eyebrow': 'How it works',
-    'why.title': 'The official web app inside, no private API',
+    'why.title': 'The official web app in a native window',
     'why.text':
       'TikTok does not expose feeds or recommendations to third-party apps, so Octo opens the official tiktok.com inside an Electron window. You sign in directly on the site while the app adds the top bar, player controls, shortcuts and themes.',
-    'why.c1': 'No private API',
+    'why.c1': 'Official web client',
     'why.c2': 'No signature spoofing',
     'why.c3': 'Sign-in on tiktok.com',
     'why.c4': 'No telemetry',
@@ -151,7 +151,7 @@
       'No. TikTok Octo is an unofficial open-source app under the GPL-3.0-only license and is not affiliated with TikTok Ltd. It opens the official website inside; logos and content belong to TikTok.',
     'faq.q2': 'Is it safe for my account?',
     'faq.a2':
-      'Sign-in happens directly on tiktok.com, just like in a browser. The app uses no private endpoints, spoofs no signatures and bypasses no protections. Logs exclude cookies, tokens, passwords and messages.',
+      'Sign-in happens directly on tiktok.com, just like in a browser. The app spoofs no signatures and bypasses no protections. Logs exclude cookies, tokens, passwords and messages.',
     'faq.q3': 'How do updates work?',
     'faq.a3':
       'Installer builds and AppImage check GitHub Releases on launch, download updates in the background and prompt to restart. Portable Windows builds are updated manually from this page.',
@@ -181,7 +181,7 @@
     'foot.plugins': 'Plugins on Telegram',
     'foot.license': 'GPL-3.0 license',
     'foot.legal':
-      'TikTok Octo is an unofficial client and is not affiliated with TikTok Ltd. TikTok, its logos and content belong to their owners. The app does not use private APIs, spoof signatures or bypass technical restrictions.',
+      'TikTok Octo is an unofficial client and is not affiliated with TikTok Ltd. TikTok, its logos and content belong to their owners. The app does not spoof signatures or bypass technical restrictions.',
   };
 
   /** Строки, которые собирает скрипт: {0}, {1} — подстановки. */

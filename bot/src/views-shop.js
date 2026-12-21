@@ -9,7 +9,7 @@ import {
 import { richButtonsRow, richTable, richTitle } from './views.js';
 
 export function renderShopHome(user) {
-  const hasTikTok = Boolean(user.tiktok?.handle);
+  const hasTikTok = Boolean(user.tiktok?.verified && user.tiktok?.handle);
   const promo = user.activePromo || null;
   const stdPrice = computeDiscountedStars(STANDARD_BADGE_STARS, promo, 'standard');
   const custPrice = computeDiscountedStars(CUSTOM_BADGE_STARS, promo, 'custom');
@@ -18,16 +18,16 @@ export function renderShopHome(user) {
     richTitle('star', '⭐', 'Магазин значков TikTok Octo'),
     {
       type: 'paragraph',
-      text: 'Поддержите развитие клиента Telegram Stars и получите значок рядом с вашим ником TikTok — новый значок надевается рядом с уже имеющимися, и его видят все пользователи клиента.',
+      text: 'Поддержите развитие клиента через Telegram Stars и купите разовый значок рядом с ником TikTok.',
     },
     richTable([
       [
-        `Обычный значок · ${stdPrice} ⭐`,
+        `🤍 Обычный значок · ${stdPrice} ⭐`,
         'Готовая роль «Поддержал проект» со стандартной иконкой и описанием. Добавляется рядом с другими значками.',
       ],
       [
-        `Кастомный значок · ${custPrice} ⭐`,
-        'Ваша собственная картинка (PNG/JPEG/WebP/GIF), своё название и описание — отображается у всех в клиенте.',
+        `🎨 Кастомный значок · ${custPrice} ⭐`,
+        'Своя картинка (PNG/JPEG/WebP/GIF), название и описание — отображается у всех в клиенте.',
       ],
       ...(promo ? [['🎟️ Активный промокод', `${promo.code} (${formatPromoEffect(promo)})`]] : []),
     ]),
@@ -35,72 +35,55 @@ export function renderShopHome(user) {
       type: 'paragraph',
       text: {
         type: 'italic',
-        text: 'Обычный значок выдаётся сразу после оплаты. Кастомный значок проходит быструю проверку модератором — при отклонении звёзды возвращаются автоматически.',
+        text: 'Оплата через Telegram Stars. Обычный и кастомный значок выдаются автоматически сразу после оплаты.',
       },
     },
     richButtonsRow([
       {
-        text: `Обычный (${stdPrice} ⭐)`,
-        icon: 'heart',
-        fallback: '🤍',
+        text: `🤍 Обычный — ${stdPrice} ⭐`,
         callback_data: 'shop:buy:standard',
       },
       {
-        text: `Кастомный (${custPrice} ⭐)`,
-        icon: 'palette',
-        fallback: '🎨',
+        text: `🎨 Кастомный — ${custPrice} ⭐`,
         callback_data: 'shop:buy:custom',
-        style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Подарить другу 🎁',
-        icon: 'sparkle',
-        fallback: '🎁',
+        text: '🎁 Подарить',
         callback_data: 'shop:gift_menu',
       },
       {
-        text: promo ? `Промокод (${promo.code})` : 'Ввести промокод 🎟️',
+        text: promo ? `🎟️ Промо: ${promo.code}` : '🎟️ Промокод',
         callback_data: 'promo:enter',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Мои заказы',
-        icon: 'docs',
-        fallback: '📖',
+        text: '🧾 Заказы',
         callback_data: 'shop:my_orders',
       },
       ...(hasTikTok
         ? [
             {
-              text: 'Гардероб 🎒',
-              icon: 'star',
-              fallback: '🎒',
+              text: '🎒 Гардероб',
               callback_data: 'menu:wardrobe',
             },
           ]
         : [
             {
-              text: 'Привязать TikTok',
-              icon: 'link',
-              fallback: '🔗',
+              text: '🔗 TikTok',
               callback_data: 'menu:tiktok',
             },
           ]),
     ]),
     richButtonsRow([
       {
-        text: 'Все роли и бейджи',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '✨ Роли',
         callback_data: 'menu:roles',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -124,30 +107,24 @@ export function renderShopGiftMenu(user) {
         },
         richButtonsRow([
           {
-            text: `Обычный в подарок (${stdPrice} ⭐)`,
-            icon: 'heart',
-            fallback: '🤍',
+            text: `🤍 Обычный — ${stdPrice} ⭐`,
             callback_data: 'shop:gift:standard',
           },
+        ]),
+        richButtonsRow([
           {
-            text: `Кастомный в подарок (${custPrice} ⭐)`,
-            icon: 'palette',
-            fallback: '🎨',
+            text: `🎨 Кастомный — ${custPrice} ⭐`,
             callback_data: 'shop:gift:custom',
             style: 'primary',
           },
         ]),
         richButtonsRow([
           {
-            text: 'Назад в магазин',
-            icon: 'star',
-            fallback: '⭐',
+            text: '⭐ Магазин',
             callback_data: 'menu:shop',
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -184,9 +161,7 @@ export function renderShopOrderPreview(draft) {
     richTable(rows),
     richButtonsRow([
       {
-        text: draft.stars === 0 ? 'Оформить бесплатно (0 ⭐)' : `Оплатить ${draft.stars} ⭐`,
-        icon: 'star',
-        fallback: '⭐',
+        text: draft.stars === 0 ? '🎁 Оформить (0 ⭐)' : `💳 Оплатить ${draft.stars} ⭐`,
         callback_data: 'shop:pay',
         style: 'primary',
       },
@@ -197,15 +172,11 @@ export function renderShopOrderPreview(draft) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Сменить картинку',
-          icon: 'palette',
-          fallback: '🎨',
+          text: '🖼️ Картинка',
           callback_data: 'shop:edit_photo',
         },
         {
-          text: 'Сменить текст',
-          icon: 'docs',
-          fallback: '📖',
+          text: '✏️ Текст',
           callback_data: 'shop:edit_text',
         },
       ]),
@@ -215,15 +186,11 @@ export function renderShopOrderPreview(draft) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Сменить @ник',
-        icon: 'key',
-        fallback: '🔑',
+        text: '✏️ Ник',
         callback_data: 'shop:edit_handle',
       },
       {
-        text: 'Отмена',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отмена',
         callback_data: 'shop:cancel',
         style: 'danger',
       },
@@ -258,9 +225,7 @@ export function renderUserOrders(orders = []) {
       blocks.push(
         richButtonsRow([
           {
-            text: `Исправить заказ #${o.id}`,
-            icon: 'alert',
-            fallback: '⚠️',
+            text: `✏️ Исправить #${o.id}`,
             callback_data: `shop:order_view:${o.id}`,
             style: 'primary',
           },
@@ -272,16 +237,12 @@ export function renderUserOrders(orders = []) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Магазин значков',
-        icon: 'star',
-        fallback: '⭐',
+        text: '⭐ Магазин',
         callback_data: 'menu:shop',
         style: 'primary',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -291,6 +252,7 @@ export function renderUserOrders(orders = []) {
 }
 
 export function renderUserOrderDetails(order) {
+  const isCustom = order.kind === 'custom';
   const rows = [
     ['Заказ', `#${order.id}`],
     [
@@ -307,19 +269,15 @@ export function renderUserOrderDetails(order) {
   const blocks = [richTitle('star', '⭐', `Заказ #${order.id}`), richTable(rows)];
 
   if (order.status === 'needs_revision') {
-    if (order.kind === 'custom') {
+    if (isCustom) {
       blocks.push(
         richButtonsRow([
           {
-            text: 'Сменить картинку',
-            icon: 'palette',
-            fallback: '🎨',
+            text: '🖼️ Картинка',
             callback_data: `order:edit_photo:${order.id}`,
           },
           {
-            text: 'Сменить текст',
-            icon: 'docs',
-            fallback: '📖',
+            text: '✏️ Текст',
             callback_data: `order:edit_text:${order.id}`,
           },
         ]),
@@ -328,15 +286,11 @@ export function renderUserOrderDetails(order) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Сменить @ник',
-          icon: 'key',
-          fallback: '🔑',
+          text: '✏️ Ник',
           callback_data: `order:edit_handle:${order.id}`,
         },
         {
-          text: 'Отправить повторно',
-          icon: 'check',
-          fallback: '✅',
+          text: '📨 Отправить',
           callback_data: `order:resubmit:${order.id}`,
           style: 'primary',
         },
@@ -347,15 +301,11 @@ export function renderUserOrderDetails(order) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'К моим заказам',
-        icon: 'docs',
-        fallback: '📖',
+        text: '🧾 Заказы',
         callback_data: 'shop:my_orders',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -385,66 +335,69 @@ export function renderModerationOrderCard(order) {
     ...(order.reviewNote ? [['Комментарий', order.reviewNote]] : []),
   ];
 
+  const isAutoPublished = order.status === 'approved' && order.reviewedBy?.userId === 'system';
   const blocks = [
-    richTitle('star', order.isGift ? '🎁' : '⭐', `Заказ значка #${order.id}`),
+    richTitle(
+      'star',
+      order.isGift ? '🎁' : '⭐',
+      isAutoPublished ? `Установлен значок #${order.id}` : `Заказ значка #${order.id}`,
+    ),
     richTable(rows),
   ];
 
   if (order.status === 'pending_review') {
     const rejectLabel =
-      order.isFreePromo && !order.chargeId
-        ? 'Отклонить заказ'
-        : `Отклонить + возврат ${order.stars} ⭐`;
+      order.isFreePromo && !order.chargeId ? '❌ Отклонить' : `💸 Возврат ${order.stars} ⭐`;
     blocks.push(
       richButtonsRow([
         {
-          text: 'Одобрить',
-          icon: 'check',
-          fallback: '✅',
+          text: '✅ Одобрить',
           callback_data: `order:approve:${order.id}`,
           style: 'success',
         },
         {
-          text: 'На правку',
-          icon: 'alert',
-          fallback: '✏️',
+          text: '✏️ На правку',
           callback_data: `order:revision:${order.id}`,
         },
       ]),
       richButtonsRow([
         {
           text: rejectLabel,
-          icon: 'lock',
-          fallback: '💸',
           callback_data: `order:reject_refund:${order.id}`,
           style: 'danger',
         },
         {
-          text: 'Профиль юзера',
-          icon: 'key',
-          fallback: '🔑',
+          text: '👤 Профиль',
           callback_data: `staff:dossier:${order.buyerId}`,
         },
       ]),
     );
   } else if (order.status === 'approved') {
+    const refundLabel =
+      order.isFreePromo && !order.chargeId ? '❌ Отклонить' : `💸 Возврат ${order.stars} ⭐`;
     blocks.push(
       richButtonsRow([
         ...(order.commitUrl
           ? [
               {
-                text: 'Коммит на GitHub',
-                icon: 'code',
-                fallback: '💻',
+                text: '💻 Коммит',
                 url: order.commitUrl,
                 style: 'primary',
               },
             ]
           : []),
         {
-          text: `Возврат ${order.stars} ⭐`,
-          icon: 'lock',
-          fallback: '💸',
+          text: '🏅 Бейджи',
+          callback_data: `admin:grant_for:${order.handle}`,
+        },
+      ]),
+      richButtonsRow([
+        {
+          text: '👤 Профиль',
+          callback_data: `staff:dossier:${order.buyerId}`,
+        },
+        {
+          text: refundLabel,
           callback_data: `order:reject_refund:${order.id}`,
           style: 'danger',
         },
@@ -454,15 +407,11 @@ export function renderModerationOrderCard(order) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Профиль юзера',
-          icon: 'key',
-          fallback: '🔑',
+          text: '👤 Профиль',
           callback_data: `staff:dossier:${order.buyerId}`,
         },
         {
-          text: 'Очередь заказов',
-          icon: 'star',
-          fallback: '⭐',
+          text: '📋 Очередь',
           callback_data: 'admin:orders:pending_review:0',
         },
       ]),
@@ -491,17 +440,17 @@ export function renderModerationOrdersQueue(
     richTitle('star', '⭐', `Заказы значков · ${filterTitle}`),
     richButtonsRow([
       {
-        text: 'Ожидают',
+        text: '⏳ Ожидают',
         callback_data: 'admin:orders:pending_review:0',
         ...(filter === 'pending_review' ? { style: 'primary' } : {}),
       },
       {
-        text: 'На правке',
+        text: '✏️ На правке',
         callback_data: 'admin:orders:needs_revision:0',
         ...(filter === 'needs_revision' ? { style: 'primary' } : {}),
       },
       {
-        text: 'Все',
+        text: '📋 Все',
         callback_data: 'admin:orders:all:0',
         ...(filter === 'all' ? { style: 'primary' } : {}),
       },
@@ -521,9 +470,7 @@ export function renderModerationOrdersQueue(
     );
     for (let i = 0; i < orders.length; i += 2) {
       const pair = orders.slice(i, i + 2).map((o) => ({
-        text: `Открыть #${o.id} (@${o.handle})`,
-        icon: 'star',
-        fallback: '⭐',
+        text: `🧾 #${o.id} @${o.handle}`,
         callback_data: `order:view:${o.id}`,
       }));
       blocks.push(richButtonsRow(pair));
@@ -533,13 +480,13 @@ export function renderModerationOrdersQueue(
   if (totalPages > 1) {
     const nav = [];
     if (page > 0)
-      nav.push({ text: '◀ Назад', callback_data: `admin:orders:${filter}:${page - 1}` });
+      nav.push({ text: '◀️ Назад', callback_data: `admin:orders:${filter}:${page - 1}` });
     nav.push({
-      text: `${page + 1} / ${totalPages}`,
+      text: `${page + 1}/${totalPages}`,
       callback_data: `admin:orders:${filter}:${page}`,
     });
     if (page + 1 < totalPages) {
-      nav.push({ text: 'Вперёд ▶', callback_data: `admin:orders:${filter}:${page + 1}` });
+      nav.push({ text: '▶️ Вперёд', callback_data: `admin:orders:${filter}:${page + 1}` });
     }
     blocks.push(richButtonsRow(nav));
   }
@@ -547,15 +494,11 @@ export function renderModerationOrdersQueue(
   blocks.push(
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -563,6 +506,13 @@ export function renderModerationOrdersQueue(
 
   return { rich_message: { blocks } };
 }
+
+const REVISION_BTN_LABELS = [
+  '🖼️ Проблема с картинкой',
+  '✏️ Проблема с текстом',
+  '🔗 Неверный TikTok',
+];
+const REFUND_BTN_LABELS = ['🚫 Нарушение правил', '🔗 Неверный TikTok', '💬 По запросу покупателя'];
 
 export function renderRevisionPresets(orderId) {
   const blocks = [
@@ -574,16 +524,14 @@ export function renderRevisionPresets(orderId) {
     ...REVISION_PRESETS.map((text, idx) =>
       richButtonsRow([
         {
-          text: text.slice(0, 52) + (text.length > 52 ? '…' : ''),
+          text: REVISION_BTN_LABELS[idx] || text.slice(0, 32),
           callback_data: `order:rev_preset:${orderId}:${idx}`,
         },
       ]),
     ),
     richButtonsRow([
       {
-        text: 'Отмена',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отмена',
         callback_data: `order:view:${orderId}`,
         style: 'danger',
       },
@@ -602,7 +550,7 @@ export function renderRefundPresets(orderId) {
     ...REFUND_PRESETS.map((text, idx) =>
       richButtonsRow([
         {
-          text: text.slice(0, 52) + (text.length > 52 ? '…' : ''),
+          text: REFUND_BTN_LABELS[idx] || text.slice(0, 32),
           callback_data: `order:ref_preset:${orderId}:${idx}`,
           style: 'danger',
         },
@@ -610,9 +558,7 @@ export function renderRefundPresets(orderId) {
     ),
     richButtonsRow([
       {
-        text: 'Отмена',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отмена',
         callback_data: `order:view:${orderId}`,
       },
     ]),

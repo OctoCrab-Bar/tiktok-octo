@@ -1110,6 +1110,18 @@ function pageScript(config) {
     const isVolumeControlTarget = (target) => {
       if (!(target instanceof Element)) return false;
       if (target.closest('[id^="octo-"]')) return false;
+      if (target.closest(VOLUME_CONTROL_SELECTOR)) return true;
+      const range = target.closest('input[type="range"]');
+      if (range) {
+        const rr = range.getBoundingClientRect();
+        if (
+          VOLUME_META_RE.test(elementMeta(range)) ||
+          (range.getAttribute('aria-orientation') || '') === 'vertical' ||
+          rr.height > rr.width
+        ) {
+          return true;
+        }
+      }
       if (
         target.closest(
           '[data-octo-md3-surface="player-seekbar"], [class*="SeekBar" i], [class*="ProgressBar" i]',

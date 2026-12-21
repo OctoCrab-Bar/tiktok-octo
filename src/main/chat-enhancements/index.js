@@ -11,11 +11,9 @@
 const { ctx } = require('../app-context');
 const { isTikTokUrl } = require('../shared');
 const { createStreakCodec } = require('../streak-core');
-const { createStreakPetCodec } = require('../streak-pet-core');
 const { collectConversations } = require('../chat-bridge-core');
 const { indexChatModels } = require('../chat-models');
 const streaks = require('../streaks');
-const streakPets = require('../streak-pets');
 const i18n = require('../i18n');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -42,7 +40,6 @@ const INSTALL_FN_SRC = `function installChatEnhancements(
   buildCodec,
   collectConversations,
   indexChatModels,
-  buildPetCodec,
 ) {
 ${RUNTIME_PARTS.join('\n')}
 }`;
@@ -133,7 +130,6 @@ function buildChatEnhancementsPayload() {
     styleId: STYLE_ID,
     signalPrefix: SIGNAL_PREFIX,
     initialStreaks: streaks.getSnapshot(),
-    initialPets: streakPets.getSnapshot(),
     inboxSync: streaks.getInboxSync(),
     labels: {
       streakDays: i18n.t('Огонёк: {0} дн.'),
@@ -144,7 +140,7 @@ function buildChatEnhancementsPayload() {
 }
 
 function buildChatEnhancementsScript(payload = buildChatEnhancementsPayload()) {
-  return `(${INSTALL_FN_SRC})(${JSON.stringify(payload)}, ${createStreakCodec.toString()}, ${collectConversations.toString()}, ${indexChatModels.toString()}, ${createStreakPetCodec.toString()})`;
+  return `(${INSTALL_FN_SRC})(${JSON.stringify(payload)}, ${createStreakCodec.toString()}, ${collectConversations.toString()}, ${indexChatModels.toString()})`;
 }
 
 function buildChatEnhancementsUpdateScript(payload) {

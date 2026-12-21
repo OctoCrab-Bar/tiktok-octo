@@ -14,6 +14,7 @@ export const PERMISSIONS = {
   badges: 'Выдача бейджей',
   users: 'Поиск и баны',
   promos: 'Промокоды',
+  contests: 'Конкурсы',
   releases: 'Релизы',
   broadcast: 'Рассылки',
   refund: 'Возврат Stars',
@@ -43,7 +44,17 @@ export const STAFF_ROLES = {
     label: '⚡ Администратор',
     shortLabel: 'Администратор',
     rank: 60,
-    permissions: ['tickets', 'verify', 'orders', 'badges', 'users', 'promos', 'releases', 'audit'],
+    permissions: [
+      'tickets',
+      'verify',
+      'orders',
+      'badges',
+      'users',
+      'promos',
+      'contests',
+      'releases',
+      'audit',
+    ],
   },
   senior_mod: {
     key: 'senior_mod',
@@ -313,6 +324,7 @@ export async function notifyStaff(
     photoCaption = null,
     trackKey = null,
     excludeUserId = null,
+    minRank = 0,
   } = {},
 ) {
   const [members, staffChatId] = await Promise.all([
@@ -324,6 +336,7 @@ export async function notifyStaff(
   for (const m of members) {
     if (m.muted) continue;
     if (excludeUserId && String(m.userId) === String(excludeUserId)) continue;
+    if (minRank > 0 && (m.rank || 0) < minRank) continue;
     if (!permission || hasPermission(m, permission)) {
       targets.add(String(m.userId));
     }

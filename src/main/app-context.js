@@ -376,11 +376,6 @@ const ctx = {
     atRiskCount: 0,
     items: [],
   },
-  /** Кэш состояния Серийчиков по диалогам. */
-  streakPets: {
-    count: 0,
-    items: [],
-  },
   /** Сводка системы плагинов для панели, палитры и трея. */
   plugins: {
     managerOpen: false,
@@ -1091,12 +1086,6 @@ function currentState({ includeStatic = true, includeUiAssets = true } = {}) {
       atRiskCount: Number(ctx.streaks?.atRiskCount) || 0,
       items: Array.isArray(ctx.streaks?.items)
         ? ctx.streaks.items.map((item) => ({ ...item }))
-        : [],
-    },
-    streakPets: {
-      count: Number(ctx.streakPets?.count) || 0,
-      items: Array.isArray(ctx.streakPets?.items)
-        ? ctx.streakPets.items.map((item) => ({ ...item }))
         : [],
     },
     region: { ...ctx.region },

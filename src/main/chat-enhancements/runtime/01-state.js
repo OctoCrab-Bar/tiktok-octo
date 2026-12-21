@@ -4,7 +4,6 @@ if (window.__octoChatEnhance && typeof window.__octoChatEnhance.update === 'func
 }
 
 const codec = buildCodec();
-const petCodec = typeof buildPetCodec === 'function' ? buildPetCodec() : null;
 const state = {
   token: config?.token || '',
   css: config?.css || '',
@@ -13,9 +12,6 @@ const state = {
   labels: config?.labels || {},
   selfUid: '',
   streaks: new Map(),
-  pets: new Map(),
-  petPending: new Map(),
-  petSkimDone: false,
   aliases: new Map(),
   groupIds: new Set(),
   freshStreaks: new WeakSet(),
@@ -68,18 +64,6 @@ const state = {
       inboxCommands: 0,
       inboxComplete: 0,
       inboxErrors: 0,
-    },
-    pets: {
-      eventsSeen: 0,
-      liveEvents: 0,
-      inboxEvents: 0,
-      recordsAccepted: 0,
-      cmdMessages: 0,
-      status2001: 0,
-      withPetValue: 0,
-      actionsOnly: 0,
-      sceneEvents: 0,
-      staleRejected: 0,
     },
     staleRejected: 0,
     tipShapes: [],
@@ -276,54 +260,6 @@ const emitStreaks = (items, diag = null, inboxSyncedAt = 0) => {
   } catch {
     /* игнорируем ошибки сериализации */
   }
-};
-
-const seedInitialPets = (list) => {
-  if (!petCodec || !Array.isArray(list)) return;
-  for (const rec of list) ingestPet(rec, 'cache');
-  if (state.pets.size) flushPets();
-};
-
-// Серийчик хранится по тому же каноническому ID диалога, что и огоньки.
-const ingestPet = (rec, origin = 'live') => {
-  if (!petCodec || !rec || !rec.conversationId) return null;
-  const id = state.aliases.get(rec.conversationId) || rec.conversationId;
-  const stored = {
-    ...rec,
-    conversationId: id,
-    source: String(rec.source || origin).slice(0, 32),
-  };
-  const prev = state.pets.get(id);
-  const merged = petCodec.mergePetRecord(prev, stored);
-  if (!merged) return null;
-  if (prev && JSON.stringify(prev) === JSON.stringify(merged)) return prev;
-  state.pets.set(id, merged);
-  if (origin === 'live') state.diag.pets.recordsAccepted += 1;
-  return merged;
-};
-
-const emitPets = (items, diag = null) => {
-  if (!state.token || (!items.length && !diag)) return;
-  const payload = { selfUid: readSelfUid() || '', items };
-  if (diag) payload.diag = diag;
-  if (isSubframe) {
-    emitConsoleSignal({ type: 'petUpdate', payload });
-    return;
-  }
-  try {
-    window.dispatchEvent(
-      new window.CustomEvent('__octo_pet', {
-        detail: { octoPet: true, token: state.token, payload },
-      }),
-    );
-  } catch {
-    /* игнорируем ошибки сериализации */
-  }
-};
-
-const flushPets = (diag = null) => {
-  const items = Array.from(state.pets.values()).map((rec) => ({ ...rec }));
-  emitPets(items, diag || { ...state.diag.pets });
 };
 
 // Запись с известным ID хранится только по диалогу. У одного собеседника

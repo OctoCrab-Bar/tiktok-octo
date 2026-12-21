@@ -792,3 +792,284 @@ process.on('SIGINT', stop);
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
 });
+
+test('bypass-uri: разбор sing-box JSON, Clash YAML, ошибок xhttp/HTML/happ://', () => {
+  const keys = warpClient.generateWireGuardKeyPair();
+  const uuid = 'b831381d-6324-4d53-ad4f-8cda48b30811';
+
+  // Явные ошибки для happ://, xhttp/splithttp и HTML-ответа.
+  const happCrypt = bypassUri.parseShareUri('happ://crypt/AbCdEf123');
+  expect(happCrypt.ok).toBe(false);
+  expect(happCrypt.error).toContain('happ://crypt');
+
+  const happPlain = bypassUri.parseShareUri('happ://routing/onadd/abc');
+  expect(happPlain.ok).toBe(false);
+  expect(happPlain.error).toContain('happ://');
+
+  expect(bypassUri.unwrapHappSubscriptionUrl('happ://add/https://sub.example.com/token')).toBe(
+    'https://sub.example.com/token',
+  );
+  expect(bypassUri.unwrapHappSubscriptionUrl('happ://crypt/https://sub.example.com/token')).toBe(
+    '',
+  );
+
+  const xhttpNode = bypassUri.parseShareUri(
+    `vless://${uuid}@1.2.3.4:443?security=tls&type=xhttp&path=%2Fxh#XHTTP`,
+  );
+  expect(xhttpNode.ok).toBe(false);
+  expect(xhttpNode.error).toContain('xhttp/splithttp');
+
+  const htmlSub = bypassUri.parseSubscriptionText('<!DOCTYPE html><html><body>Login</body></html>');
+  expect(htmlSub.ok).toBe(false);
+  expect(htmlSub.error).toContain('HTML');
+
+  // sing-box JSON (outbounds + endpoints + пропуск служебных outbound + UTF-8 BOM).
+  const sbJson = `\uFEFF${JSON.stringify({
+    outbounds: [
+      { type: 'direct', tag: 'direct' },
+      { type: 'selector', tag: 'select', outbounds: ['DE-JSON'] },
+      {
+        type: 'vless',
+        tag: 'DE-JSON',
+        server: 'de.example.com',
+        server_port: 443,
+        uuid,
+        flow: 'xtls-rprx-vision',
+        tls: {
+          enabled: true,
+          server_name: 'www.microsoft.com',
+          utls: { enabled: true, fingerprint: 'firefox' },
+          reality: { enabled: true, public_key: keys.publicKey, short_id: '0123' },
+        },
+      },
+      {
+        type: 'hysteria2',
+        tag: 'FI-HY2',
+        server: 'fi.example.com',
+        server_port: 8443,
+        password: 'pw:1',
+        obfs: { type: 'salamander', password: 'obfs' },
+        tls: { enabled: true, server_name: 'fi.example.com', alpn: ['h3'] },
+      },
+      {
+        type: 'shadowsocks',
+        tag: 'NL-SS',
+        server: '2001:db8::1',
+        server_port: 8388,
+        method: 'aes-256-gcm',
+        password: 'p:w@ss',
+      },
+      {
+        type: 'vmess',
+        tag: 'US-VM',
+        server: 'us.example.com',
+        server_port: 443,
+        uuid,
+        alter_id: 0,
+        security: 'auto',
+        tls: { enabled: true, server_name: 'us.example.com' },
+        transport: { type: 'ws', path: '/ws', headers: { Host: 'cdn.example.com' } },
+      },
+    ],
+    endpoints: [
+      {
+        type: 'wireguard',
+        tag: 'WG-EP',
+        address: ['10.0.0.2/32'],
+        private_key: keys.privateKey,
+        mtu: 1280,
+        peers: [
+          {
+            address: '1.2.3.4',
+            port: 51820,
+            public_key: warpClient.WARP_PEER_PUBLIC_KEY,
+            reserved: [1, 2, 3],
+          },
+        ],
+      },
+    ],
+  })}`;
+  const sbSub = bypassUri.parseSubscriptionText(sbJson);
+  expect(sbSub.ok).toBe(true);
+  expect(sbSub.nodes.map((n) => n.name)).toEqual(['DE-JSON', 'FI-HY2', 'NL-SS', 'US-VM', 'WG-EP']);
+  expect(sbSub.nodes[0].outbound.tls.reality.short_id).toBe('0123');
+  expect(sbSub.nodes[0].outbound.tls.utls.fingerprint).toBe('firefox');
+  expect(sbSub.nodes[1].outbound.obfs).toEqual({ type: 'salamander', password: 'obfs' });
+  expect(sbSub.nodes[2].host).toBe('2001:db8::1');
+  expect(sbSub.nodes[2].outbound.password).toBe('p:w@ss');
+  expect(sbSub.nodes[3].outbound.transport).toEqual({
+    type: 'ws',
+    path: '/ws',
+    headers: { Host: 'cdn.example.com' },
+  });
+  expect(sbSub.nodes[4].endpoint.peers[0].reserved).toEqual([1, 2, 3]);
+  // Каждый узел должен повторно разбираться из node.raw (как делает parseSavedNodes).
+  for (const n of sbSub.nodes) expect(bypassUri.parseShareUri(n.raw).ok).toBe(true);
+
+  // base64-кодированный sing-box JSON с одним xhttp-узлом должен вернуть понятную ошибку.
+  const xhttpJsonB64 = Buffer.from(
+    JSON.stringify({
+      outbounds: [
+        {
+          type: 'vless',
+          tag: 'Only-XHTTP',
+          server: 'xh.example.com',
+          server_port: 443,
+          uuid,
+          tls: { enabled: true, server_name: 'xh.example.com' },
+          transport: { type: 'xhttp', path: '/xh' },
+        },
+      ],
+    }),
+  ).toString('base64');
+  const xhttpJsonSub = bypassUri.parseSubscriptionText(xhttpJsonB64);
+  expect(xhttpJsonSub.ok).toBe(false);
+  expect(xhttpJsonSub.error).toContain('xhttp/splithttp');
+
+  // Clash/Mihomo YAML (block-style с ведущим нулём в short-id, alpn без доп. отступа + flow-style).
+  const clashYaml = [
+    'mixed-port: 7890',
+    'proxies:',
+    '  - name: "DE #1 Reality"',
+    '    type: vless',
+    '    server: de.clash.test',
+    '    port: 443',
+    `    uuid: ${uuid}`,
+    '    network: tcp',
+    '    tls: true',
+    '    servername: www.microsoft.com',
+    '    client-fingerprint: chrome',
+    '    flow: xtls-rprx-vision',
+    '    reality-opts:',
+    `      public-key: ${keys.publicKey}`,
+    '      short-id: 0123',
+    '  - name: FI WS',
+    '    type: trojan',
+    '    server: fi.clash.test',
+    '    port: 443',
+    '    password: pw123',
+    '    network: ws',
+    '    ws-opts:',
+    '      path: /t',
+    '      headers:',
+    '        Host: cdn.clash.test',
+    '    alpn:',
+    '    - h2',
+    '    - http/1.1',
+    `  - { name: 'NL Flow', type: ss, server: nl.clash.test, port: 8388, cipher: aes-256-gcm, password: 'sec' }`,
+    'proxy-groups:',
+    '  - name: Auto',
+    '    type: url-test',
+  ].join('\n');
+  const clashSub = bypassUri.parseSubscriptionText(clashYaml);
+  expect(clashSub.ok).toBe(true);
+  expect(clashSub.nodes.map((n) => n.name)).toEqual(['DE #1 Reality', 'FI WS', 'NL Flow']);
+  expect(clashSub.nodes[0].outbound.tls.reality.short_id).toBe('0123');
+  expect(clashSub.nodes[1].outbound.tls.alpn).toEqual(['h2', 'http/1.1']);
+  expect(clashSub.nodes[1].outbound.transport).toEqual({
+    type: 'ws',
+    path: '/t',
+    headers: { Host: 'cdn.clash.test' },
+  });
+  expect(clashSub.nodes[2].outbound.method).toBe('aes-256-gcm');
+  for (const n of clashSub.nodes) expect(bypassUri.parseShareUri(n.raw).ok).toBe(true);
+});
+
+test('подписка обхода повторяет запрос с fallback User-Agent и распаковывает happ://add/', async () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-bypass-ua-e2e-'));
+  const userData = path.join(tmpRoot, 'profile');
+  fs.mkdirSync(userData, { recursive: true });
+
+  const scriptPath = path.join(tmpRoot, 'mock-sing-box-ua.sh');
+  const jsPath = path.join(tmpRoot, 'mock-sing-box-ua.js');
+  fs.writeFileSync(
+    jsPath,
+    `'use strict';
+const fs = require('node:fs');
+const net = require('node:net');
+const args = process.argv.slice(2);
+const idx = args.indexOf('-c');
+if (idx < 0 || !args[idx + 1]) process.exit(2);
+const cfg = JSON.parse(fs.readFileSync(args[idx + 1], 'utf8'));
+const inbound = Array.isArray(cfg.inbounds) ? cfg.inbounds[0] : null;
+if (!inbound || inbound.listen !== '127.0.0.1' || !inbound.listen_port) process.exit(3);
+const srv = net.createServer((sock) => sock.on('error', () => sock.destroy()));
+srv.listen(inbound.listen_port, '127.0.0.1');
+const stop = () => { srv.close(() => process.exit(0)); setTimeout(() => process.exit(0), 200); };
+process.on('SIGTERM', stop);
+process.on('SIGINT', stop);
+`,
+    'utf8',
+  );
+  fs.writeFileSync(scriptPath, `#!/usr/bin/env sh\nexec "${process.execPath}" "${jsPath}" "$@"\n`, {
+    mode: 0o755,
+  });
+
+  const seenUas = [];
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/happ-sub') {
+      const ua = String(req.headers['user-agent'] || '');
+      seenUas.push(ua);
+      if (ua.startsWith('TikTok-Octo/')) {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!DOCTYPE html><html><body>Use VPN client</body></html>');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          outbounds: [
+            {
+              type: 'vless',
+              tag: 'Happ-NL',
+              server: '1.2.3.4',
+              server_port: 443,
+              uuid: 'b831381d-6324-4d53-ad4f-8cda48b30811',
+              tls: { enabled: true, server_name: 'happ.test' },
+            },
+          ],
+        }),
+      );
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  await new Promise((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const mockPort = mockServer.address().port;
+
+  let app;
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+        OCTO_SINGBOX_BIN: scriptPath,
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(app, (w) => w.url().startsWith('file://'));
+    expect(page).toBeTruthy();
+
+    await page.waitForLoadState('domcontentloaded');
+    await page.evaluate(() => window.octo.cmd('panel'));
+    await expect(page.locator('#panel')).toBeVisible();
+    await page.click('[data-cat-head="region"]');
+
+    await page.fill('#bypassUriInput', `happ://add/http://127.0.0.1:${mockPort}/happ-sub`);
+    await page.click('[data-cmd="bypassApplyInput"]');
+    await expect(page.locator('#bypassStatusLine')).toContainText('Happ-NL');
+    expect(seenUas[0]).toMatch(/^TikTok-Octo\//);
+    expect(seenUas[1]).toMatch(/^sing-box\//);
+    expect(readState(userData).bypass?.subscriptionUrl).toBe(
+      `http://127.0.0.1:${mockPort}/happ-sub`,
+    );
+  } finally {
+    await app?.close();
+    mockServer.close();
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

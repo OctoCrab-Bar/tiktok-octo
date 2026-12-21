@@ -120,6 +120,7 @@ export async function createOrder(kv, data) {
     giftMessage: data.giftMessage || '',
     promoCode: data.promoCode || null,
     isFreePromo: Boolean(data.isFreePromo),
+    badgeDurationDays: Math.max(0, Math.min(365, Number.parseInt(data.badgeDurationDays, 10) || 0)),
     status: data.status || 'awaiting_payment',
     chargeId: null,
     reviewNote: null,
@@ -185,8 +186,8 @@ export async function sendOrderInvoice(env, order) {
     ? `Кастомный значок @${order.handle}`.slice(0, 32)
     : `Значок «Поддержал проект»`;
   const description = isCustom
-    ? `Значок «${order.title}» со своей картинкой для @${order.handle} в TikTok Octo. Отображается у всех пользователей после проверки.`
-    : `Роль «Поддержал проект» в TikTok Octo для @${order.handle}. Отображается у всех пользователей после быстрой проверки.`;
+    ? `Значок «${order.title}» со своей картинкой для @${order.handle} в TikTok Octo. Выдаётся сразу после оплаты.`
+    : `Роль «Поддержал проект» в TikTok Octo для @${order.handle}. Выдаётся сразу после оплаты.`;
 
   return sendInvoice(env.BOT_TOKEN, order.buyerId, {
     title,
@@ -253,11 +254,25 @@ export async function handlePreCheckoutQuery(env, query) {
 
 export async function notifyModeratorsAboutOrder(env, order) {
   const modView = renderModerationOrderCard(order);
+  const hasPhoto = order.kind === 'custom';
   return notifyStaff(env, 'orders', modView.rich_message, {
-    photoFileId: order.kind === 'custom' ? order.photoFileId : null,
+    photoFileId: hasPhoto ? order.photoFileId : null,
     photoIsDocument: Boolean(order.photoIsDocument),
-    photoCaption:
-      order.kind === 'custom' ? `Картинка для заказа #${order.id} (@${order.handle})` : null,
+    photoCaption: hasPhoto ? `Картинка для заказа #${order.id} (@${order.handle})` : null,
+    trackKey: `order:${order.id}`,
+  });
+}
+
+export async function notifyAdminsAboutPublishedOrder(env, order) {
+  const card = renderModerationOrderCard(order);
+  const hasPhoto = order.kind === 'custom';
+  return notifyStaff(env, null, card.rich_message, {
+    minRank: 60,
+    photoFileId: hasPhoto ? order.photoFileId : null,
+    photoIsDocument: Boolean(order.photoIsDocument),
+    photoCaption: hasPhoto
+      ? `Установлен значок #${order.id} (@${order.handle}): ${order.title || ''}`
+      : null,
     trackKey: `order:${order.id}`,
   });
 }
@@ -306,11 +321,9 @@ export async function handleSuccessfulPayment(env, user, message) {
   user.state = null;
   await saveUser(env.BOT_KV, user);
 
-  if (order.kind === 'standard') {
-    const autoRes = await approveOrder(env, order.id, null, { auto: true });
-    if (autoRes.ok) {
-      return true;
-    }
+  const autoRes = await approveOrder(env, order.id, null, { auto: true });
+  if (autoRes.ok) {
+    return true;
   }
 
   await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
@@ -323,21 +336,17 @@ export async function handleSuccessfulPayment(env, user, message) {
           { type: 'bold', text: `${order.stars} ⭐` },
           ` для профиля `,
           { type: 'code', text: `@${order.handle}` },
-          `.\nЗаказ отправлен на быструю проверку модератору. Вы получите уведомление сразу после публикации или если потребуется правка.`,
+          `.\nНе удалось опубликовать значок автоматически — администратор уже уведомлён и завершит выдачу вручную.`,
         ],
       },
       richButtonsRow([
         {
-          text: 'Мои заказы',
-          icon: 'star',
-          fallback: '⭐',
+          text: '🧾 Заказы',
           callback_data: 'shop:my_orders',
           style: 'primary',
         },
         {
-          text: 'На главную',
-          icon: 'home',
-          fallback: '🏠',
+          text: '🏠 Главная',
           callback_data: 'menu:home',
         },
       ]),
@@ -381,6 +390,9 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
   let grantRes;
   let uploadedImagePath = null;
 
+  const orderDurationMs =
+    Number(order.badgeDurationDays) > 0 ? Number(order.badgeDurationDays) * 24 * 3600 * 1000 : 0;
+
   try {
     if (order.kind === 'custom') {
       const dl = await downloadTelegramFile(env.BOT_TOKEN, order.photoFileId, MAX_IMAGE_BYTES);
@@ -417,6 +429,8 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
         description: order.description || 'Кастомный значок участника TikTok Octo',
         accent: 'primary',
         mode: 'append',
+        durationMs: orderDurationMs,
+        grantedBy: isAuto ? 'shop' : actorInfo.userId,
       });
     } else {
       grantRes = await grantBadgeAndSync({
@@ -424,6 +438,8 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
         handle: order.handle,
         role: 'supporter',
         mode: 'append',
+        durationMs: orderDurationMs,
+        grantedBy: isAuto ? 'shop' : actorInfo.userId,
       });
     }
   } catch (err) {
@@ -458,7 +474,9 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
     details: order.kind === 'custom' ? order.title : 'Поддержал проект',
   });
 
-  if (!isAuto) {
+  if (isAuto) {
+    await notifyAdminsAboutPublishedOrder(env, order);
+  } else {
     const updatedView = renderModerationOrderCard(order);
     await updateTrackedStaffCards(env, `order:${order.id}`, updatedView.rich_message);
   }
@@ -483,16 +501,12 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
           },
           richButtonsRow([
             {
-              text: 'Открыть гардероб 🎒',
-              icon: 'star',
-              fallback: '🎒',
+              text: '🎒 Гардероб',
               callback_data: 'menu:wardrobe',
               style: 'primary',
             },
             {
-              text: 'На главную',
-              icon: 'home',
-              fallback: '🏠',
+              text: '🏠 Главная',
               callback_data: 'menu:home',
             },
           ]),
@@ -505,11 +519,12 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
     const buyerTitle = isAuto
       ? `Оплата получена — значок выдан!`
       : `Значок по заказу #${order.id} опубликован!`;
+    const badgeLabel = order.kind === 'custom' ? `«${order.title}»` : '«Поддержал проект»';
     const buyerText = isAuto
       ? [
           `Спасибо! Оплачено `,
           { type: 'bold', text: `${order.stars} ⭐` },
-          `. Значок «Поддержал проект» для `,
+          `. Значок ${badgeLabel} для `,
           { type: 'code', text: `@${order.handle}` },
           ` сразу добавлен в `,
           { type: 'code', text: 'badges.json' },
@@ -534,18 +549,14 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
           ...(order.commitUrl
             ? [
                 {
-                  text: 'Открыть на GitHub',
-                  icon: 'code',
-                  fallback: '💻',
+                  text: '💻 GitHub',
                   url: order.commitUrl,
                   style: 'primary',
                 },
               ]
             : []),
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -590,30 +601,22 @@ export async function requestOrderRevision(env, orderId, actor, note) {
   if (order.kind === 'custom') {
     editBtns.push(
       {
-        text: 'Сменить картинку',
-        icon: 'palette',
-        fallback: '🎨',
+        text: '🖼️ Картинка',
         callback_data: `order:edit_photo:${order.id}`,
       },
       {
-        text: 'Сменить текст',
-        icon: 'docs',
-        fallback: '📖',
+        text: '✏️ Текст',
         callback_data: `order:edit_text:${order.id}`,
       },
     );
   }
   const secondRow = [
     {
-      text: 'Сменить @ник',
-      icon: 'key',
-      fallback: '🔑',
+      text: '✏️ Ник',
       callback_data: `order:edit_handle:${order.id}`,
     },
     {
-      text: 'Отправить повторно',
-      icon: 'check',
-      fallback: '✅',
+      text: '📨 Отправить',
       callback_data: `order:resubmit:${order.id}`,
       style: 'primary',
     },
@@ -734,15 +737,11 @@ export async function rejectAndRefundOrder(env, orderId, actor, note) {
       },
       richButtonsRow([
         {
-          text: 'Магазин значков',
-          icon: 'star',
-          fallback: '⭐',
+          text: '⭐ Магазин',
           callback_data: 'menu:shop',
         },
         {
-          text: 'На главную',
-          icon: 'home',
-          fallback: '🏠',
+          text: '🏠 Главная',
           callback_data: 'menu:home',
         },
       ]),

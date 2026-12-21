@@ -19,10 +19,11 @@ export function normalizePromoCode(raw) {
 
 export function formatPromoEffect(promo) {
   if (!promo) return '';
-  if (promo.kind === 'free_standard') return 'Обычный значок за 0 ⭐';
-  if (promo.kind === 'free_custom') return 'Кастомный значок за 0 ⭐';
-  if (promo.kind === 'discount_stars') return `Скидка -${promo.value} ⭐`;
-  if (promo.kind === 'discount_percent') return `Скидка -${promo.value}%`;
+  const durSuffix = promo.badgeDurationDays > 0 ? ` (на ${promo.badgeDurationDays} дн.)` : '';
+  if (promo.kind === 'free_standard') return `Обычный значок за 0 ⭐${durSuffix}`;
+  if (promo.kind === 'free_custom') return `Кастомный значок за 0 ⭐${durSuffix}`;
+  if (promo.kind === 'discount_stars') return `Скидка -${promo.value} ⭐${durSuffix}`;
+  if (promo.kind === 'discount_percent') return `Скидка -${promo.value}%${durSuffix}`;
   return promo.kind;
 }
 
@@ -46,7 +47,10 @@ export async function getPromo(kv, code) {
   return kv.get(`promo:${norm}`, 'json');
 }
 
-export async function createPromo(kv, { code, kind, value = 0, maxUses = 1, createdBy = null }) {
+export async function createPromo(
+  kv,
+  { code, kind, value = 0, maxUses = 1, badgeDurationDays = 0, createdBy = null },
+) {
   const norm = normalizePromoCode(code);
   if (!norm) {
     return {
@@ -59,6 +63,7 @@ export async function createPromo(kv, { code, kind, value = 0, maxUses = 1, crea
   }
   const uses = Math.max(1, Math.min(10000, Number.parseInt(maxUses, 10) || 1));
   const val = Math.max(0, Number.parseInt(value, 10) || 0);
+  const durDays = Math.max(0, Math.min(365, Number.parseInt(badgeDurationDays, 10) || 0));
   if ((kind === 'discount_stars' || kind === 'discount_percent') && val <= 0) {
     return { ok: false, reason: 'Укажите положительное значение скидки.' };
   }
@@ -68,6 +73,7 @@ export async function createPromo(kv, { code, kind, value = 0, maxUses = 1, crea
     kind,
     value: val,
     maxUses: uses,
+    badgeDurationDays: durDays,
     usedBy: [],
     createdBy: createdBy ? String(createdBy) : null,
     createdAt: Date.now(),
@@ -142,7 +148,7 @@ export function renderAdminPromosList(promos = []) {
     );
     for (let i = 0; i < Math.min(promos.length, 6); i += 2) {
       const pair = promos.slice(i, i + 2).map((p) => ({
-        text: `🗑️ ${p.code}`,
+        text: `🗑️ Удалить ${p.code}`,
         callback_data: `promo:delete:${p.code}`,
         style: 'danger',
       }));
@@ -153,24 +159,18 @@ export function renderAdminPromosList(promos = []) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Создать промокод',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '➕ Создать',
         callback_data: 'promo:create_start',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -210,9 +210,7 @@ export function renderPromoCreateMenu() {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:promos',
             style: 'danger',
           },

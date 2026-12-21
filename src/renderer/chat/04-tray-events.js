@@ -24,85 +24,6 @@
     input.focus();
   }
 
-  function renderOfficialStickers() {
-    if (!C.el.officialGrid) return;
-    const q = C.state.stickerQuery;
-    const loading = Boolean(q) && C.state.officialStickersLoadingFor === q;
-    const ready = Boolean(q) && C.state.officialStickersFor === q;
-    const list = ready && Array.isArray(C.state.officialStickers) ? C.state.officialStickers : [];
-    C.el.officialLabel.hidden = !q;
-    C.el.officialGrid.replaceChildren();
-    const frag = document.createDocumentFragment();
-    for (const st of list) {
-      if (
-        !st ||
-        typeof st.src !== 'string' ||
-        !(st.src.startsWith('https://') || st.src.startsWith('octo-sticker://'))
-      ) {
-        continue;
-      }
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chat-sticker-tile';
-      btn.title = st.alt || 'Стикер TikTok';
-      const img = document.createElement('img');
-      img.src = st.src;
-      img.alt = st.alt || '';
-      img.loading = 'lazy';
-      btn.appendChild(img);
-      btn.addEventListener('click', () => {
-        if (btn.disabled || typeof C.api.sendOfficialSticker !== 'function') return;
-        btn.disabled = true;
-        Promise.resolve(C.api.sendOfficialSticker(st))
-          .then((res) => {
-            if (res && res.ok) setTrayOpen(false);
-            else btn.disabled = false;
-          })
-          .catch(() => {
-            btn.disabled = false;
-          });
-      });
-      frag.appendChild(btn);
-    }
-    C.el.officialGrid.appendChild(frag);
-    C.el.officialEmpty.hidden = !q || list.length > 0;
-    C.el.officialEmpty.textContent = loading
-      ? 'Поиск стикеров TikTok…'
-      : C.state.officialStickersError === 'unavailable'
-        ? 'Официальные стикеры TikTok недоступны в веб-версии — поиск работает по вашей коллекции выше'
-        : 'Стикеры TikTok не нашлись';
-  }
-
-  function maybeFetchOfficialStickers() {
-    const q = C.state.stickerQuery;
-    if (!q || typeof C.api.searchStickers !== 'function') return;
-    if (C.state.officialStickersFor === q || C.state.officialStickersLoadingFor === q) return;
-    clearTimeout(C.state.stickerSearchTimer);
-    C.state.stickerSearchTimer = setTimeout(() => {
-      if (C.state.stickerQuery !== q) return;
-      if (C.state.officialStickersFor === q || C.state.officialStickersLoadingFor === q) return;
-      C.state.officialStickersLoadingFor = q;
-      renderOfficialStickers();
-      Promise.resolve(C.api.searchStickers(q))
-        .then((res) => {
-          if (C.state.officialStickersLoadingFor === q) C.state.officialStickersLoadingFor = '';
-          if (!res || !res.ok || !Array.isArray(res.stickers)) {
-            C.state.officialStickersError = res?.error || 'error';
-            renderOfficialStickers();
-            return;
-          }
-          C.state.officialStickersError = '';
-          C.state.officialStickers = res.stickers;
-          C.state.officialStickersFor = q;
-          if (C.state.stickerQuery === q) renderOfficialStickers();
-        })
-        .catch(() => {
-          if (C.state.officialStickersLoadingFor === q) C.state.officialStickersLoadingFor = '';
-          renderOfficialStickers();
-        });
-    }, 450);
-  }
-
   function renderStickersPane() {
     const all = (Array.isArray(C.state.snapshot.stickers) ? C.state.snapshot.stickers : []).filter(
       (st) => st && st.src,
@@ -116,7 +37,7 @@
         )
       : all;
     C.el.stickersGrid.replaceChildren();
-    C.el.stickersEmpty.hidden = list.length > 0 || Boolean(q);
+    C.el.stickersEmpty.hidden = list.length > 0;
     C.el.stickersEmpty.textContent = q
       ? 'В вашей коллекции ничего не нашлось'
       : 'Нет сохранённых стикеров — сохраняйте стикеры из чата';
@@ -137,8 +58,6 @@
       frag.appendChild(btn);
     }
     C.el.stickersGrid.appendChild(frag);
-    renderOfficialStickers();
-    maybeFetchOfficialStickers();
   }
 
   function ensureEmojiGrid() {
@@ -385,6 +304,211 @@
     }
   }
 
+  function normalizeHandleQuery(raw) {
+    const clean = String(raw || '')
+      .trim()
+      .replace(/^@+/, '');
+    return /^[A-Za-z0-9._-]{2,24}$/.test(clean) ? clean : '';
+  }
+
+  function newChatErrorText(reason) {
+    if (reason === 'login') return C.tr('Войдите в аккаунт TikTok, чтобы пользоваться чатом');
+    if (reason === 'captcha') return C.tr('Пройдите проверку безопасности в веб-версии чата');
+    if (reason === 'not-found' || reason === 'needs-url') {
+      return C.tr('Не удалось открыть диалог. Возможно, пользователь ограничил сообщения.');
+    }
+    return C.tr('Поиск пользователей сейчас недоступен');
+  }
+
+  function renderNewChatPanel() {
+    if (!C.el.newChatPanel) return;
+    const open = Boolean(C.state.newChatOpen);
+    C.el.newChatPanel.hidden = !open;
+    C.el.btnNewChat?.setAttribute('aria-pressed', String(open));
+    C.el.btnNewChat?.classList.toggle('is-active', open);
+    C.el.shell?.classList.toggle('is-new-chat', open);
+    if (!open) return;
+
+    const query = String(C.state.newChatQuery || '').trim();
+    const handle = normalizeHandleQuery(query);
+    if (C.el.btnClearNewChat) C.el.btnClearNewChat.hidden = !query;
+
+    const users = Array.isArray(C.state.newChatUsers) ? C.state.newChatUsers : [];
+    const results = C.el.newChatResults;
+    if (results) {
+      results.replaceChildren();
+      const frag = document.createDocumentFragment();
+      for (const user of users) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-new-item';
+        btn.setAttribute('role', 'listitem');
+
+        const avatar = document.createElement('span');
+        avatar.className = 'chat-avatar';
+        const img = document.createElement('img');
+        img.alt = '';
+        const fallback = document.createElement('span');
+        fallback.className = 'chat-avatar-fallback';
+        fallback.setAttribute('data-i18n-skip', '');
+        avatar.append(img, fallback);
+        const title = user.nickname || (user.handle ? `@${user.handle}` : 'TikTok');
+        C.makeAvatar(user.avatarUrl || '', title, img, fallback);
+
+        const body = document.createElement('span');
+        body.className = 'chat-new-item-body';
+        const name = document.createElement('span');
+        name.className = 'chat-new-item-name';
+        name.setAttribute('data-i18n-skip', '');
+        name.textContent = title;
+        body.appendChild(name);
+        if (user.handle) {
+          const sub = document.createElement('span');
+          sub.className = 'chat-new-item-handle';
+          sub.setAttribute('data-i18n-skip', '');
+          sub.textContent = `@${user.handle}`;
+          body.appendChild(sub);
+        }
+
+        const pill = document.createElement('span');
+        pill.className = 'chat-new-item-pill';
+        if (user.hasConversation) pill.classList.add('is-existing');
+        pill.textContent = C.tr(user.hasConversation ? 'Открыть' : 'Начать');
+
+        btn.append(avatar, body, pill);
+        btn.addEventListener('click', () => startNewChatWithUser(user));
+        frag.appendChild(btn);
+      }
+      results.appendChild(frag);
+    }
+
+    const status = C.el.newChatStatus;
+    if (status) {
+      let text = '';
+      if (C.state.newChatLoading) {
+        text = C.tr('Поиск пользователей…');
+      } else if (C.state.newChatError) {
+        text = newChatErrorText(C.state.newChatError);
+      } else if (!users.length && query) {
+        text = C.tr('Пользователи не найдены');
+      } else if (!users.length) {
+        text = C.tr('Введите @username или имя пользователя');
+      }
+      status.hidden = !text;
+      status.textContent = text;
+    }
+
+    const hasExactHandle =
+      Boolean(handle) &&
+      users.some((u) => String(u.handle || '').toLowerCase() === handle.toLowerCase());
+    if (C.el.newChatDirectActions) {
+      C.el.newChatDirectActions.hidden = !handle || hasExactHandle;
+      if (handle && !hasExactHandle) {
+        if (C.el.btnNewChatByHandleText) {
+          C.el.btnNewChatByHandleText.textContent = C.tr('Начать чат с @{0}', handle);
+        }
+        if (C.el.btnNewChatOpenProfileText) {
+          C.el.btnNewChatOpenProfileText.textContent = C.tr('Открыть профиль @{0}', handle);
+        }
+      }
+    }
+  }
+
+  function runNewChatSearch(immediate = false) {
+    clearTimeout(C.state.newChatSearchTimer);
+    if (!C.state.newChatOpen || typeof C.api.searchNewChatUsers !== 'function') return;
+    const query = String(C.state.newChatQuery || '').trim();
+    const run = () => {
+      const seq = ++C.state.newChatSeq;
+      C.state.newChatLoading = true;
+      C.state.newChatError = '';
+      renderNewChatPanel();
+      Promise.resolve(C.api.searchNewChatUsers(query))
+        .then((res) => {
+          if (seq !== C.state.newChatSeq || !C.state.newChatOpen) return;
+          C.state.newChatLoading = false;
+          if (!res || !res.ok) {
+            C.state.newChatUsers = [];
+            C.state.newChatError = res?.reason || 'error';
+          } else {
+            C.state.newChatUsers = Array.isArray(res.users) ? res.users : [];
+            C.state.newChatError = '';
+          }
+          renderNewChatPanel();
+        })
+        .catch(() => {
+          if (seq !== C.state.newChatSeq || !C.state.newChatOpen) return;
+          C.state.newChatLoading = false;
+          C.state.newChatUsers = [];
+          C.state.newChatError = 'error';
+          renderNewChatPanel();
+        });
+    };
+    if (immediate) run();
+    else C.state.newChatSearchTimer = setTimeout(run, 260);
+  }
+
+  function openNewChat() {
+    if (!C.el.newChatPanel) return;
+    if (C.state.newChatOpen) {
+      C.el.newChatInput?.focus();
+      return;
+    }
+    C.state.compactOpenThread = false;
+    C.state.newChatOpen = true;
+    C.state.newChatError = '';
+    C.syncLayoutMode();
+    renderNewChatPanel();
+    C.el.newChatInput?.focus();
+    runNewChatSearch(true);
+  }
+
+  function closeNewChat(syncBridge = true) {
+    if (!C.state.newChatOpen) return;
+    clearTimeout(C.state.newChatSearchTimer);
+    C.state.newChatSeq += 1;
+    C.state.newChatOpen = false;
+    C.state.newChatLoading = false;
+    C.state.newChatError = '';
+    renderNewChatPanel();
+    C.state.lastConvSig = '';
+    C.renderStatusBanner();
+    C.renderConversationList();
+    if (syncBridge && typeof C.api.closeNewChat === 'function') {
+      C.api.closeNewChat().catch?.(() => {});
+    }
+  }
+
+  async function startNewChatWithUser(user) {
+    if (!user || typeof C.api.startNewChat !== 'function') return;
+    C.state.newChatLoading = true;
+    C.state.newChatError = '';
+    renderNewChatPanel();
+    try {
+      const res = await C.api.startNewChat({
+        uid: user.uid || '',
+        handle: user.handle || '',
+        nickname: user.nickname || '',
+        conversationId: user.conversationId || '',
+        domIndex: Number.isInteger(user.domIndex) ? user.domIndex : -1,
+      });
+      C.state.newChatLoading = false;
+      if (res && res.ok) {
+        C.state.compactOpenThread = true;
+        closeNewChat(false);
+        C.syncLayoutMode();
+        C.renderThread();
+        return;
+      }
+      C.state.newChatError = res?.reason || 'not-found';
+      renderNewChatPanel();
+    } catch {
+      C.state.newChatLoading = false;
+      C.state.newChatError = 'error';
+      renderNewChatPanel();
+    }
+  }
+
   function applySnapshot(snapshot) {
     if (!snapshot || typeof snapshot !== 'object') return;
     const prevStatus = C.state.snapshot.status;
@@ -392,6 +516,14 @@
     if (snapshot.status === 'loading' && prevStatus !== 'loading') {
       C.state.loadingSince = Date.now();
     }
+    const pendingKey = snapshot.pendingNewChat
+      ? `${snapshot.pendingNewChat.uid || ''}:${snapshot.pendingNewChat.handle || ''}`
+      : '';
+    if (pendingKey && pendingKey !== C.state.lastPendingNewChatKey) {
+      C.state.compactOpenThread = true;
+      if (C.state.newChatOpen) closeNewChat(false);
+    }
+    C.state.lastPendingNewChatKey = pendingKey;
     C.syncLayoutMode();
     C.renderHeaderControls();
     C.renderStatusBanner();
@@ -405,6 +537,60 @@
   C.el.btnRefresh.addEventListener('click', () => {
     C.state.loadingSince = Date.now();
     C.api.refresh();
+  });
+
+  C.el.btnNewChat?.addEventListener('click', () => {
+    if (C.state.newChatOpen) closeNewChat(true);
+    else openNewChat();
+  });
+
+  C.el.btnEmptyNewChat?.addEventListener('click', () => {
+    openNewChat();
+  });
+
+  C.el.btnCloseNewChat?.addEventListener('click', () => {
+    closeNewChat(true);
+  });
+
+  C.el.newChatInput?.addEventListener('input', () => {
+    C.state.newChatQuery = C.el.newChatInput.value;
+    renderNewChatPanel();
+    runNewChatSearch(false);
+  });
+
+  C.el.newChatInput?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    const first = C.state.newChatUsers[0];
+    if (first) {
+      event.preventDefault();
+      startNewChatWithUser(first);
+      return;
+    }
+    const handle = normalizeHandleQuery(C.state.newChatQuery);
+    if (handle) {
+      event.preventDefault();
+      startNewChatWithUser({ handle, nickname: `@${handle}` });
+    }
+  });
+
+  C.el.btnClearNewChat?.addEventListener('click', () => {
+    if (C.el.newChatInput) C.el.newChatInput.value = '';
+    C.state.newChatQuery = '';
+    renderNewChatPanel();
+    runNewChatSearch(true);
+    C.el.newChatInput?.focus();
+  });
+
+  C.el.btnNewChatByHandle?.addEventListener('click', () => {
+    const handle = normalizeHandleQuery(C.state.newChatQuery);
+    if (handle) startNewChatWithUser({ handle, nickname: `@${handle}` });
+  });
+
+  C.el.btnNewChatOpenProfile?.addEventListener('click', () => {
+    const handle = normalizeHandleQuery(C.state.newChatQuery);
+    if (!handle) return;
+    closeNewChat(true);
+    C.api.openUrl(`https://www.tiktok.com/@${handle}`);
   });
 
   if (C.el.btnStatusRetry) {
@@ -455,54 +641,6 @@
 
   C.el.btnThreadClose.addEventListener('click', () => C.api.close());
 
-  C.el.threadPetRenameBtn?.addEventListener('click', C.openPetRename);
-
-  C.el.threadPetRenameOk?.addEventListener('click', () => {
-    C.submitPetRename();
-  });
-
-  C.el.threadPetRenameCancel?.addEventListener('click', C.closePetRename);
-
-  C.el.threadPetRenameInput?.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      C.submitPetRename();
-    } else if (event.key === 'Escape') {
-      C.closePetRename();
-    }
-  });
-
-  C.el.threadPetWardrobeBtn?.addEventListener('click', () => {
-    C.openWardrobe();
-  });
-
-  C.el.threadPetOutfit?.addEventListener('click', () => {
-    if (C.currentPet?.status === 2 && !C.wardrobeConvId) C.openWardrobe();
-  });
-
-  C.el.threadStreakPill?.addEventListener('click', () => {
-    if (C.currentPet) C.togglePetSheet?.();
-  });
-
-  C.el.threadPetMapBtn?.addEventListener('click', () => {
-    if (!C.currentPet) return;
-    const opening = C.petMapConvId !== C.currentPet.conversationId;
-    if (opening) {
-      if (!C.wardrobePending && C.wardrobeConvId) C.closeWardrobe?.();
-      if (!C.petRenamePending && C.petRenameConvId) C.closePetRename?.();
-    }
-    C.petMapConvId = opening ? C.currentPet.conversationId : '';
-    C.renderPetCard(C.currentPet, C.currentPetStreak);
-  });
-
-  C.el.threadPetWardrobeSave?.addEventListener('click', () => {
-    C.saveWardrobe();
-  });
-
-  C.el.threadPetWardrobeClose?.addEventListener('click', () => {
-    if (!C.wardrobePending) C.closeWardrobe();
-  });
-
   C.el.btnBack.addEventListener('click', () => {
     C.state.compactOpenThread = false;
     C.syncLayoutMode();
@@ -512,7 +650,11 @@
     const conv = (C.state.snapshot.conversations || []).find(
       (c) => c.id === C.state.snapshot.activeConvId,
     );
-    const handle = C.state.snapshot.activeHeader?.handle || conv?.handle || '';
+    const handle =
+      C.state.snapshot.activeHeader?.handle ||
+      conv?.handle ||
+      C.state.snapshot.pendingNewChat?.handle ||
+      '';
     if (handle) C.api.openUrl(`https://www.tiktok.com/@${handle}`);
   });
 
@@ -628,8 +770,9 @@
         event.preventDefault();
         C.state.compactOpenThread = false;
         C.syncLayoutMode();
-        C.el.searchInput.focus();
-        C.el.searchInput.select();
+        const targetInput = C.state.newChatOpen ? C.el.newChatInput : C.el.searchInput;
+        targetInput?.focus();
+        targetInput?.select();
         return;
       }
     }
@@ -637,6 +780,11 @@
     if (!C.el.lightbox.hidden) {
       event.preventDefault();
       C.closeLightbox();
+      return;
+    }
+    if (C.state.newChatOpen) {
+      event.preventDefault();
+      closeNewChat(true);
       return;
     }
     if (C.state.trayOpen) {

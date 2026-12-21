@@ -553,7 +553,48 @@
     const activeId = snap.activeConvId;
     const activeConv = (snap.conversations || []).find((c) => c.id === activeId) || null;
     const header = snap.activeHeader || activeConv || null;
+    const pendingNew = snap.pendingNewChat || null;
     const hasThread = Boolean(activeId || header);
+
+    if (pendingNew && !hasThread) {
+      const pTitle =
+        pendingNew.nickname || (pendingNew.handle ? `@${pendingNew.handle}` : 'TikTok');
+      const pendingNewKey = `new:${pendingNew.uid || ''}:${pendingNew.handle || ''}:${pTitle}`;
+      C.el.threadEmpty.hidden = true;
+      C.el.messagesWrap.hidden = false;
+      C.el.composerBar.hidden = true;
+      C.el.btnPeerProfile.hidden = !pendingNew.handle;
+      C.el.threadPeerName.textContent = pTitle;
+      if (pendingNew.handle) {
+        C.el.threadPeerHandle.hidden = false;
+        C.el.threadPeerHandle.textContent = `@${pendingNew.handle}`;
+      } else {
+        C.el.threadPeerHandle.hidden = true;
+      }
+      C.makeAvatar(
+        pendingNew.avatarUrl || '',
+        pTitle,
+        C.el.threadAvatarImg,
+        C.el.threadAvatarFallback,
+      );
+      C.el.threadStreakPill.hidden = true;
+      C.el.threadStreakPill.replaceChildren();
+      if (C.el.threadStreakBanner) C.el.threadStreakBanner.hidden = true;
+      if (C.state.lastThreadSig !== pendingNewKey) {
+        C.state.lastThreadSig = pendingNewKey;
+        const loading = document.createElement('div');
+        loading.className = 'chat-thread-loading';
+        const ringHtml =
+          '<div class="loading-screen" aria-hidden="true"><div class="loading-stage"><div class="loading-halo"></div><div class="loading-ring"></div><img class="loading-logo" src="assets/octo-logo-mark.png" alt="" width="60" height="60" draggable="false"></div></div>';
+        loading.innerHTML = ringHtml;
+        const label = document.createElement('span');
+        label.textContent = C.tr('Открываем чат…');
+        loading.appendChild(label);
+        C.el.messagesStream.replaceChildren(loading);
+        C.attachChatLoadingRing(loading);
+      }
+      return;
+    }
 
     C.el.threadEmpty.hidden = hasThread;
     C.el.messagesWrap.hidden = !hasThread;
@@ -618,7 +659,6 @@
     if (!hasThread) {
       C.el.threadStreakPill.hidden = true;
       if (C.el.threadStreakBanner) C.el.threadStreakBanner.hidden = true;
-      if (C.el.threadPetCard) C.el.threadPetCard.hidden = true;
       const emptySig = `empty:${C.state.snapshot.status}`;
       if (C.state.lastThreadSig === emptySig) return;
       C.state.lastThreadSig = emptySig;
@@ -632,13 +672,12 @@
     const handle = header?.handle || activeConv?.handle || '';
     const avatarUrl = header?.avatarUrl || activeConv?.avatarUrl || '';
     const streak = header?.streak || activeConv?.streak || null;
-    const pet = C.selectPet(snap, activeConv);
 
     // Удаляем оптимистичные сообщения, которые уже пришли из движка
     const engineMessages = Array.isArray(snap.messages) ? snap.messages : [];
     if (C.state.pendingMessages.length) {
       C.state.pendingMessages = C.state.pendingMessages.filter((pm) => {
-        if (pm.conversationId !== activeId) return false;
+        if (pm.conversationId !== activeId && !(activeId && !pm.conversationId)) return false;
         if (Date.now() - pm.createdAt > 15000) return false;
         return !engineMessages.some(
           (em) => em.isMine && em.kind === 'text' && em.text.trim() === pm.text.trim(),
@@ -647,7 +686,7 @@
     }
 
     const combined = [...engineMessages, ...C.state.pendingMessages];
-    const threadSig = JSON.stringify([activeId, title, handle, avatarUrl, streak, pet, combined]);
+    const threadSig = JSON.stringify([activeId, title, handle, avatarUrl, streak, combined]);
     if (threadSig === C.state.lastThreadSig) return;
     C.state.lastThreadSig = threadSig;
 
@@ -677,8 +716,6 @@
       );
       C.el.threadStreakBanner.hidden = false;
     }
-
-    C.renderPetCard(pet, streak);
 
     const convChanged = C.state.lastConvId !== activeId;
     const scroller = C.el.messages;

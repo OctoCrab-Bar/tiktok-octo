@@ -69,6 +69,96 @@ let prevLoggedConvHas = false;
 let prevLoggedHasIm = false;
 let pendingSelectTarget = null;
 let pendingSelectAt = 0;
+let pendingNewChatTarget = null;
+let pendingNewChatAt = 0;
+let pendingNewChatUrlTried = false;
+let pendingNewChatUiTried = false;
+
+const NEW_CHAT_PENDING_TTL_MS = 25000;
+
+function normalizeTargetUser(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uidRaw = String(raw.uid || raw.peerUid || raw.userId || '').trim();
+  const uid = /^\d{5,24}$/.test(uidRaw) ? uidRaw : '';
+  const secUidRaw = String(raw.secUid || raw.sec_uid || '').trim();
+  const secUid = /^[A-Za-z0-9_-]{8,256}$/.test(secUidRaw) ? secUidRaw : '';
+  const handleRaw = String(raw.handle || raw.uniqueId || raw.username || '')
+    .trim()
+    .replace(/^@+/, '');
+  const handle = /^[A-Za-z0-9._-]{1,64}$/.test(handleRaw) ? handleRaw : '';
+  const nickname = String(raw.nickname || raw.title || '')
+    .trim()
+    .slice(0, 120);
+  const avatarRaw = String(raw.avatarUrl || '').trim();
+  const avatarUrl =
+    avatarRaw &&
+    /^https:\/\//i.test(avatarRaw) &&
+    isAllowedMediaUrl(avatarRaw, process.env.OCTO_E2E === '1')
+      ? avatarRaw.slice(0, 512)
+      : '';
+  const conversationId = String(raw.conversationId || raw.id || '')
+    .trim()
+    .slice(0, 160);
+  if (!uid && !secUid && !handle && !nickname && !conversationId) return null;
+  return { uid, secUid, handle, nickname, avatarUrl, conversationId };
+}
+
+function targetMatchesActiveState(target, activeConvId, activeHeader, conversations) {
+  if (!target) return false;
+  const lowerHandle = target.handle ? target.handle.toLowerCase() : '';
+  const activeConv = activeConvId
+    ? conversations.find((c) => c.id === activeConvId || c.conversationId === activeConvId)
+    : null;
+  if (target.conversationId && activeConvId === target.conversationId) return true;
+  if (target.uid) {
+    if (activeConv?.peerUid && String(activeConv.peerUid) === target.uid) return true;
+    if (activeHeader?.peerUid && String(activeHeader.peerUid) === target.uid) return true;
+  }
+  if (lowerHandle) {
+    if (activeConv?.handle && String(activeConv.handle).toLowerCase() === lowerHandle) return true;
+    if (activeHeader?.handle && String(activeHeader.handle).toLowerCase() === lowerHandle) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function buildMessagesUrlForTarget(target) {
+  const uid = target?.uid && /^\d{5,24}$/.test(target.uid) ? target.uid : '';
+  if (!uid) return '';
+  const params = new URLSearchParams();
+  params.set('u', uid);
+  if (target?.secUid && /^[A-Za-z0-9_-]{8,256}$/.test(target.secUid)) {
+    params.set('sec_uid', target.secUid);
+  }
+  return `https://www.tiktok.com/messages?${params.toString()}`;
+}
+
+function setPendingNewChatTarget(raw, { urlLoaded = false } = {}) {
+  const norm = normalizeTargetUser(raw);
+  if (!norm) return null;
+  pendingNewChatTarget = norm;
+  pendingNewChatAt = Date.now();
+  pendingNewChatUrlTried = Boolean(urlLoaded);
+  pendingNewChatUiTried = false;
+  logger.info('chat-bridge', 'pending new chat target set', {
+    hasUid: Boolean(norm.uid),
+    hasSecUid: Boolean(norm.secUid),
+    hasHandle: Boolean(norm.handle),
+    urlLoaded: pendingNewChatUrlTried,
+  });
+  pushCurrentSnapshot(true);
+  return norm;
+}
+
+function clearPendingNewChatTarget() {
+  if (!pendingNewChatTarget) return;
+  pendingNewChatTarget = null;
+  pendingNewChatAt = 0;
+  pendingNewChatUrlTried = false;
+  pendingNewChatUiTried = false;
+  pushCurrentSnapshot(true);
+}
 
 let snapshotCacheProfileId = '';
 let snapshotCacheLoaded = false;
@@ -520,8 +610,6 @@ function buildSnapshot() {
   const core = createChatBridgeCore(process.env.OCTO_E2E === '1');
   const streaksSummary = ctx.streaks || { count: 0, atRiskCount: 0, items: [] };
   const streakItems = Array.isArray(streaksSummary.items) ? streaksSummary.items : [];
-  const petsSummary = ctx.streakPets || { count: 0, items: [] };
-  const petItems = Array.isArray(petsSummary.items) ? petsSummary.items : [];
 
   const liveHasConvs = rawPageState.conversations.length > 0;
   const canUseDiskCache =
@@ -543,7 +631,7 @@ function buildSnapshot() {
     streakItems,
     effectiveSelfUid,
     null,
-    petItems,
+    [],
   );
 
   let activeConvId = rawPageState.activeConvId || '';
@@ -617,7 +705,6 @@ function buildSnapshot() {
         handle: activeHeader?.handle || activeConv.handle,
         avatarUrl: activeHeader?.avatarUrl || activeConv.avatarUrl,
         streak: activeConv.streak || null,
-        pet: activeConv.pet || null,
       };
     }
   }
@@ -627,22 +714,24 @@ function buildSnapshot() {
     (usingCache ? Number(cachedSnap.unreadTotal) || 0 : 0) ||
     mergedConvs.reduce((acc, item) => acc + (Number(item.unreadCount) || 0), 0);
 
+  const pendingActive =
+    pendingNewChatTarget && Date.now() - pendingNewChatAt < NEW_CHAT_PENDING_TTL_MS
+      ? pendingNewChatTarget
+      : null;
+
   return {
     status: usingCache ? 'ready' : rawPageState.status || 'loading',
     syncing: usingCache || (rawPageState.status === 'loading' && mergedConvs.length > 0),
     selfUid: effectiveSelfUid,
     activeConvId,
     activeHeader,
+    pendingNewChat: pendingActive ? { ...pendingActive } : null,
     conversations: mergedConvs,
     messages: Array.isArray(rawPageState.messages) ? rawPageState.messages : [],
     unreadTotal,
     streaks: {
       count: Number(streaksSummary.count) || 0,
       atRiskCount: Number(streaksSummary.atRiskCount) || 0,
-    },
-    pets: {
-      count: Number(petsSummary.count) || 0,
-      items: petItems.map((pet) => ({ ...pet })),
     },
     stickers: Array.isArray(ctx.stickers?.items) ? ctx.stickers.items : [],
     replies: parsedReplies,
@@ -670,7 +759,6 @@ function pushCurrentSnapshot(force = false) {
     m: snap.messages,
     u: snap.unreadTotal,
     st: snap.streaks,
-    pt: snap.pets,
     sk: snap.stickers.map((x) => x.id),
     r: snap.replies.length,
     sl: snap.slashCommands.length,
@@ -707,6 +795,10 @@ function resetState({ keepCache = false } = {}) {
   prevLoggedHasIm = false;
   pendingSelectTarget = null;
   pendingSelectAt = 0;
+  pendingNewChatTarget = null;
+  pendingNewChatAt = 0;
+  pendingNewChatUrlTried = false;
+  pendingNewChatUiTried = false;
   if (!keepCache) {
     snapshotCacheLoaded = false;
     snapshotCacheData = null;
@@ -783,6 +875,31 @@ function acceptPayload(payload, frameCount = 1) {
     pendingSelectTarget = null;
     pendingSelectAt = 0;
     selectConversation(queued).catch(() => {});
+  }
+  if (pendingNewChatTarget) {
+    if (Date.now() - pendingNewChatAt >= NEW_CHAT_PENDING_TTL_MS) {
+      pendingNewChatTarget = null;
+      pendingNewChatAt = 0;
+      pendingNewChatUrlTried = false;
+      pendingNewChatUiTried = false;
+    } else if (
+      targetMatchesActiveState(
+        pendingNewChatTarget,
+        rawPageState.activeConvId,
+        rawPageState.activeHeader,
+        rawPageState.conversations,
+      )
+    ) {
+      pendingNewChatTarget = null;
+      pendingNewChatAt = 0;
+      pendingNewChatUrlTried = false;
+      pendingNewChatUiTried = false;
+    } else if (rawPageState.status === 'ready' && !pendingNewChatUiTried) {
+      const queuedUser = pendingNewChatTarget;
+      const allowReload = !pendingNewChatUrlTried;
+      pendingNewChatUiTried = true;
+      startNewChat(queuedUser, { allowReload, fromQueue: true }).catch(() => {});
+    }
   }
   const meta = {
     status: rawPageState.status,
@@ -1204,20 +1321,21 @@ async function resolveTargetFrames(wc) {
   return candidates;
 }
 
-async function callInBridgeFrame(expr) {
+async function callInBridgeFrame(expr, timeoutMs = 2500) {
   const wc = ctx.chatView?.webContents;
   if (!wc || wc.isDestroyed()) return { ok: false, reason: 'no-chat-view' };
   const allowLocal = process.env.OCTO_E2E === '1';
   const script = getCachedBridgeScript(allowLocal);
   const candidates = await resolveTargetFrames(wc);
+  let lastRes = null;
 
   for (const frame of candidates) {
     if (!frame || frame.isDestroyed?.()) continue;
     try {
-      let res = await withTimeout(frame.executeJavaScript(expr, true), 2500);
+      let res = await withTimeout(frame.executeJavaScript(expr, true), timeoutMs);
       if (!res || (!res.ok && res.reason === undefined)) {
         await ensureInjectedInFrame(frame, script);
-        res = await withTimeout(frame.executeJavaScript(expr, true), 2500);
+        res = await withTimeout(frame.executeJavaScript(expr, true), timeoutMs);
       }
       if (res && res.ok) {
         activeBridgeFrame = frame;
@@ -1226,11 +1344,12 @@ async function callInBridgeFrame(expr) {
         setTimeout(() => pollFrames(wc).catch(() => {}), 450);
         return res;
       }
+      if (res && res.reason) lastRes = res;
     } catch {
       /* пробуем следующий фрейм */
     }
   }
-  return { ok: false, reason: 'bridge-unavailable' };
+  return lastRes || { ok: false, reason: 'bridge-unavailable' };
 }
 
 async function selectConversation(target) {
@@ -1239,6 +1358,10 @@ async function selectConversation(target) {
     domIndex: Number.isInteger(target?.domIndex) ? target.domIndex : -1,
     title: String(target?.title || ''),
   };
+  pendingNewChatTarget = null;
+  pendingNewChatAt = 0;
+  pendingNewChatUrlTried = false;
+  pendingNewChatUiTried = false;
   const res = await callInBridgeFrame(
     `window.__octoChatBridge ? window.__octoChatBridge.selectConversation(${JSON.stringify(payload)}) : { ok: false }`,
   );
@@ -1254,6 +1377,110 @@ async function selectConversation(target) {
     return { ok: true, queued: true };
   }
   return res;
+}
+
+async function searchNewChatUsers(query) {
+  const clean = String(query || '')
+    .trim()
+    .replace(/^@+/, '')
+    .slice(0, 64);
+  if (rawPageState.status === 'login' || rawPageState.status === 'captcha') {
+    return { ok: false, reason: rawPageState.status, users: [] };
+  }
+  const res = await callInBridgeFrame(
+    `window.__octoChatBridge && window.__octoChatBridge.searchNewChatUsers ? window.__octoChatBridge.searchNewChatUsers(${JSON.stringify(clean)}) : { ok: false }`,
+    5000,
+  );
+  if (!res || !res.ok) {
+    return {
+      ok: false,
+      reason: res?.reason || 'bridge-unavailable',
+      users: [],
+    };
+  }
+  const users = Array.isArray(res.users)
+    ? res.users.slice(0, 30).map((u) => ({
+        uid: String(u?.uid || '').slice(0, 64),
+        handle: String(u?.handle || '').slice(0, 64),
+        nickname: String(u?.nickname || '').slice(0, 120),
+        avatarUrl: String(u?.avatarUrl || '').slice(0, 512),
+        domIndex: Number.isInteger(u?.domIndex) ? u.domIndex : -1,
+        hasConversation: Boolean(u?.hasConversation),
+        conversationId: String(u?.conversationId || '').slice(0, 160),
+        source: u?.source === 'dom' ? 'dom' : 'cache',
+      }))
+    : [];
+  return {
+    ok: true,
+    query: String(res.query || clean),
+    nativeSupported: Boolean(res.nativeSupported),
+    hasDialog: Boolean(res.hasDialog),
+    users,
+  };
+}
+
+async function startNewChat(target, options = {}) {
+  const norm = normalizeTargetUser(target);
+  if (!norm) return { ok: false, reason: 'invalid-target' };
+  const payload = {
+    uid: norm.uid,
+    handle: norm.handle,
+    nickname: norm.nickname,
+    conversationId: norm.conversationId,
+    domIndex: Number.isInteger(target?.domIndex) ? target.domIndex : -1,
+  };
+  if (!options?.fromQueue) {
+    setPendingNewChatTarget(norm, { urlLoaded: options?.allowReload === false });
+  }
+  const res = await callInBridgeFrame(
+    `window.__octoChatBridge && window.__octoChatBridge.startNewChat ? window.__octoChatBridge.startNewChat(${JSON.stringify(payload)}) : { ok: false }`,
+    5000,
+  );
+  if (res && res.ok) {
+    logger.info('chat-bridge', 'startNewChat ok', {
+      mode: res.mode,
+      hasUid: Boolean(norm.uid),
+      hasHandle: Boolean(norm.handle),
+    });
+    if (res.mode === 'existing') clearPendingNewChatTarget();
+    return res;
+  }
+  if (
+    res?.reason === 'needs-url' &&
+    options?.allowReload !== false &&
+    norm.uid &&
+    ctx.chatView &&
+    !ctx.chatView.webContents.isDestroyed()
+  ) {
+    const targetUrl = buildMessagesUrlForTarget(norm);
+    if (targetUrl) {
+      pendingNewChatUrlTried = true;
+      pendingNewChatUiTried = false;
+      logger.info('chat-bridge', 'startNewChat fallback to messages url', {
+        url: logger.sanitizeUrl(targetUrl),
+      });
+      ctx.chatView.webContents.loadURL(targetUrl).catch((err) => {
+        logger.warn('chat-bridge', 'startNewChat loadURL failed', err?.message);
+      });
+      return { ok: true, mode: 'url' };
+    }
+  }
+  if (!options?.fromQueue && (res?.reason === 'not-found' || res?.reason === 'needs-url')) {
+    clearPendingNewChatTarget();
+  }
+  logger.warn('chat-bridge', 'startNewChat failed', {
+    reason: res?.reason || 'bridge-unavailable',
+    hasUid: Boolean(norm.uid),
+    hasHandle: Boolean(norm.handle),
+  });
+  return { ok: false, reason: res?.reason || 'not-found', handle: norm.handle };
+}
+
+async function closeNewChat() {
+  return callInBridgeFrame(
+    'window.__octoChatBridge && window.__octoChatBridge.closeNewChat ? window.__octoChatBridge.closeNewChat() : { ok: false }',
+    2000,
+  );
 }
 
 function restoreCustomChatFocus() {
@@ -1454,6 +1681,11 @@ module.exports = {
   getSnapshot,
   notifyAuxChanged,
   selectConversation,
+  searchNewChatUsers,
+  startNewChat,
+  closeNewChat,
+  setPendingNewChatTarget,
+  clearPendingNewChatTarget,
   sendText,
   loadOlder,
 };

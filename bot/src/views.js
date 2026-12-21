@@ -1,4 +1,11 @@
-import { ALL_BADGE_ICONS, BADGE_ICON_MAP, UI_EMOJI, resolveBadgeEmojiNode } from './emojis.js';
+import { formatDurationShort, formatExpiryDateMsk } from './badge-admin.js';
+import {
+  ALL_BADGE_ICONS,
+  BADGE_ICON_MAP,
+  UI_EMOJI,
+  getBadgeIconMeta,
+  resolveBadgeEmojiNode,
+} from './emojis.js';
 import { hasPermission } from './staff.js';
 import { OS_LABELS } from './storage.js';
 
@@ -77,9 +84,22 @@ export function richTable(rows) {
   };
 }
 
-export function richBtn({ text, icon, fallback, style, callback_data, url }) {
+function badgeIconFallback(iconId, def = '🏅') {
+  return BADGE_ICON_MAP[iconId]?.fallback || getBadgeIconMeta(iconId)?.fallback || def;
+}
+
+export function stripButtonEmojis(text) {
+  return String(text || '')
+    .replace(/[\p{Extended_Pictographic}\uFE0E\uFE0F\u200D\u20E3]/gu, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function richBtn({ text, style, callback_data, url }) {
   const btn = {
-    text: icon ? [richEmoji(icon, fallback || '•'), ` ${text}`] : text,
+    text: String(text || '')
+      .replace(/\s{2,}/g, ' ')
+      .trim(),
   };
   if (style) btn.style = style;
   if (callback_data) btn.callback_data = callback_data;
@@ -116,10 +136,15 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
   const badgeIconNode = resolveBadgeEmojiNode(badgeMeta?.icon || user.badgeIcon);
   const versionLine = latest.version ? `${latest.version} · ${latest.dateRu}` : latest.dateRu;
   const isStaffMember = Boolean(staffOrIsAdmin);
+  const canContest =
+    staffOrIsAdmin === true ||
+    (typeof staffOrIsAdmin === 'object' &&
+      staffOrIsAdmin &&
+      hasPermission(staffOrIsAdmin, 'contests'));
   const panelBtnLabel =
     typeof staffOrIsAdmin === 'object' && staffOrIsAdmin && staffOrIsAdmin.rank < 60
-      ? `Панель (${staffOrIsAdmin.shortLabel || 'Модератор'})`
-      : 'Админ-панель';
+      ? staffOrIsAdmin.shortLabel || 'Модерация'
+      : 'Админка';
 
   const blocks = [
     richTitle('sparkle', '✨', 'TikTok Octo'),
@@ -134,66 +159,48 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
     ]),
     richButtonsRow([
       {
-        text: latest.version ? `Установить ${latest.version}` : 'Установить клиент',
-        icon: 'download',
-        fallback: '📦',
+        text: latest.version ? `📦 Скачать ${latest.version}` : '📦 Скачать',
         callback_data: 'menu:download',
         style: 'primary',
       },
       {
-        text: 'Магазин значков ⭐',
-        icon: 'star',
-        fallback: '⭐',
+        text: '⭐ Магазин',
         callback_data: 'menu:shop',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Профиль TikTok',
-        icon: 'key',
-        fallback: '🔑',
+        text: '🔗 TikTok',
         callback_data: 'menu:tiktok',
       },
       {
-        text: 'Бейджи и роли',
-        icon: 'star',
-        fallback: '⭐',
+        text: '🏅 Бейджи',
         callback_data: 'menu:badge',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Поддержка и FAQ',
-        icon: 'chat',
-        fallback: '💬',
+        text: '💬 Поддержка',
         callback_data: 'menu:feedback',
       },
       {
-        text: 'Плагины',
-        icon: 'plugin',
-        fallback: '🧩',
+        text: '🧩 Плагины',
         url: PLUGINS_CHANNEL_URL,
       },
     ]),
     richButtonsRow([
       {
-        text: 'Поддержать',
-        icon: 'heart',
-        fallback: '🤍',
+        text: '🤍 Поддержать',
         callback_data: 'menu:support',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Справочник SDK',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📖 SDK',
         callback_data: 'menu:docs',
       },
       {
-        text: 'Ресурсы проекта',
-        icon: 'globe',
-        fallback: '🌐',
+        text: '🌐 Ссылки',
         callback_data: 'menu:links',
       },
     ]),
@@ -201,11 +208,18 @@ export function renderHome(user, snapshot, badgeMeta = null, staffOrIsAdmin = fa
       ? [
           richButtonsRow([
             {
-              text: panelBtnLabel,
-              icon: 'shield',
-              fallback: '🛡️',
+              text: `🛡️ ${panelBtnLabel}`,
               callback_data: 'menu:admin',
             },
+            ...(canContest
+              ? [
+                  {
+                    text: '🎁 Розыгрыш',
+                    callback_data: 'admin:contests',
+                    style: 'primary',
+                  },
+                ]
+              : []),
           ]),
         ]
       : []),
@@ -235,9 +249,7 @@ export function renderFeedbackMenu(user) {
           },
           richButtonsRow([
             {
-              text: `Закрыть обращение #${user.activeTicketId}`,
-              icon: 'lock',
-              fallback: '🔒',
+              text: `🔒 Закрыть #${user.activeTicketId}`,
               callback_data: `ticket:close:${user.activeTicketId}`,
               style: 'danger',
             },
@@ -246,51 +258,37 @@ export function renderFeedbackMenu(user) {
       : []),
     richButtonsRow([
       {
-        text: 'Баг в клиенте',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '🐛 Баг',
         callback_data: 'feedback:topic:bug',
       },
       {
-        text: 'Идея / фича',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '💡 Идея',
         callback_data: 'feedback:topic:idea',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Плагины и SDK',
-        icon: 'plugin',
-        fallback: '🧩',
+        text: '🧩 Плагины / SDK',
         callback_data: 'feedback:topic:plugins',
       },
       {
-        text: 'Заявка на бейдж',
-        icon: 'star',
-        fallback: '⭐',
+        text: '🏅 Бейдж',
         callback_data: 'feedback:topic:badge',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Общий вопрос',
-        icon: 'chat',
-        fallback: '💬',
+        text: '💬 Вопрос',
         callback_data: 'feedback:topic:general',
       },
       {
-        text: 'Частые вопросы (FAQ) 💡',
-        icon: 'docs',
-        fallback: '💡',
+        text: '❓ FAQ',
         callback_data: 'menu:faq',
       },
     ]),
     richButtonsRow([
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -339,14 +337,14 @@ export function renderDownload(user, snapshot) {
   const winRow = [];
   if (latest.assets.windows.setupUrl) {
     winRow.push({
-      text: 'Windows (Setup)',
+      text: '🪟 Win Setup',
       url: latest.assets.windows.setupUrl,
       style: 'primary',
     });
   }
   if (latest.assets.windows.portableUrl) {
     winRow.push({
-      text: 'Windows (Portable)',
+      text: '🪟 Win Portable',
       url: latest.assets.windows.portableUrl,
     });
   }
@@ -354,28 +352,26 @@ export function renderDownload(user, snapshot) {
 
   const unixRow = [];
   if (latest.assets.linux.appImageUrl) {
-    unixRow.push({ text: 'Linux (AppImage)', url: latest.assets.linux.appImageUrl });
+    unixRow.push({ text: '🐧 Linux AppImage', url: latest.assets.linux.appImageUrl });
   }
   if (latest.assets.linux.debUrl) {
-    unixRow.push({ text: 'Linux (.deb)', url: latest.assets.linux.debUrl });
+    unixRow.push({ text: '🐧 Linux .deb', url: latest.assets.linux.debUrl });
   }
   if (unixRow.length > 0) blocks.push(richButtonsRow(unixRow));
 
   const macRow = [];
   if (latest.assets.macos.dmgUrl) {
-    macRow.push({ text: 'macOS (.dmg)', url: latest.assets.macos.dmgUrl });
+    macRow.push({ text: '🍎 macOS .dmg', url: latest.assets.macos.dmgUrl });
   }
   if (latest.assets.macos.zipUrl) {
-    macRow.push({ text: 'macOS (.zip)', url: latest.assets.macos.zipUrl });
+    macRow.push({ text: '🍎 macOS .zip', url: latest.assets.macos.zipUrl });
   }
   if (macRow.length > 0) blocks.push(richButtonsRow(macRow));
 
   blocks.push(
     richButtonsRow([
       {
-        text: 'Страница релиза на GitHub',
-        icon: 'code',
-        fallback: '💻',
+        text: '💻 Релиз на GitHub',
         url: latest.htmlUrl,
       },
     ]),
@@ -383,27 +379,25 @@ export function renderDownload(user, snapshot) {
 
   const osBtn = (os, label) => ({
     text: label,
-    icon: 'bell',
-    fallback: '🔔',
     callback_data: `notify:toggle:${os}`,
     ...(notifySet.has(os) ? { style: 'primary' } : {}),
   });
   blocks.push(
-    richButtonsRow([osBtn('windows', 'Windows'), osBtn('linux', 'Linux'), osBtn('macos', 'macOS')]),
+    richButtonsRow([
+      osBtn('windows', '🪟 Windows'),
+      osBtn('linux', '🐧 Linux'),
+      osBtn('macos', '🍎 macOS'),
+    ]),
   );
 
   blocks.push(
     richButtonsRow([
       {
-        text: 'Тестовые сборки',
-        icon: 'download',
-        fallback: '📦',
+        text: '🧪 Тест-сборки',
         callback_data: 'menu:prereleases',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -435,9 +429,7 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
       richTable([['Состояние', 'Не привязан']]),
       richButtonsRow([
         {
-          text: 'Привязать аккаунт',
-          icon: 'link',
-          fallback: '🔗',
+          text: '🔗 Привязать',
           callback_data: 'tiktok:link',
           style: 'primary',
         },
@@ -445,13 +437,13 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
     );
   } else {
     const statusText = tt.verified ? 'Подтверждён ✓' : 'Ожидает проверки';
-    let badgeCell = 'Не назначен в badges.json';
-    if (badgesList.length === 1) {
+    let badgeCell = tt.verified ? 'Не назначен в badges.json' : 'Доступен после подтверждения';
+    if (tt.verified && badgesList.length === 1) {
       badgeCell = [
         resolveBadgeEmojiNode(firstBadge.icon),
         ` ${firstBadge.title}${firstBadge.image ? ' 🖼️' : ''}`,
       ];
-    } else if (badgesList.length > 1) {
+    } else if (tt.verified && badgesList.length > 1) {
       badgeCell = [
         resolveBadgeEmojiNode(firstBadge.icon),
         ` ${badgesList.map((b) => `${b.title}${b.image ? ' 🖼️' : ''}`).join(' · ')}`,
@@ -486,9 +478,7 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
         },
         richButtonsRow([
           {
-            text: 'Отправить подтверждение',
-            icon: 'check',
-            fallback: '✅',
+            text: '✅ Подтвердить',
             callback_data: 'tiktok:request_verify',
             style: 'primary',
           },
@@ -498,16 +488,12 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
       blocks.push(
         richButtonsRow([
           {
-            text: 'Гардероб значков 🎒',
-            icon: 'star',
-            fallback: '🎒',
+            text: '🎒 Гардероб',
             callback_data: 'menu:wardrobe',
             style: 'primary',
           },
           {
-            text: 'Надеть ещё ⭐',
-            icon: 'sparkle',
-            fallback: '✨',
+            text: '⭐ Купить ещё',
             callback_data: 'menu:shop',
           },
         ]),
@@ -516,9 +502,7 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
         blocks.push(
           richButtonsRow([
             {
-              text: 'Синхронизировать бейдж',
-              icon: 'star',
-              fallback: '⭐',
+              text: '🔄 Обновить бейдж',
               callback_data: 'tiktok:sync_badge',
             },
           ]),
@@ -529,15 +513,11 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Сменить профиль',
-          icon: 'key',
-          fallback: '🔑',
+          text: '✏️ Сменить ник',
           callback_data: 'tiktok:link',
         },
         {
-          text: 'Отвязать',
-          icon: 'lock',
-          fallback: '🔒',
+          text: '🔓 Отвязать',
           callback_data: 'tiktok:unlink',
           style: 'danger',
         },
@@ -548,9 +528,7 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -586,23 +564,17 @@ export function renderPreReleases(snapshot) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Все релизы на GitHub',
-        icon: 'code',
-        fallback: '💻',
+        text: '💻 Релизы GitHub',
         url: `https://github.com/${snapshot.repo}/releases`,
       },
     ]),
     richButtonsRow([
       {
-        text: 'К установщикам',
-        icon: 'download',
-        fallback: '📦',
+        text: '📦 Скачать',
         callback_data: 'menu:download',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -644,48 +616,42 @@ export function renderBadge(user, badgeMeta = null, allBadges = []) {
     },
     richButtonsRow([
       {
-        text: 'Купить значок ⭐',
-        icon: 'star',
-        fallback: '⭐',
+        text: '⭐ Купить значок',
         callback_data: 'menu:shop',
         style: 'primary',
       },
+      ...(user.tiktok?.verified
+        ? [
+            {
+              text: '🎒 Гардероб',
+              callback_data: 'menu:wardrobe',
+            },
+          ]
+        : []),
+    ]),
+    richButtonsRow([
       {
-        text: 'Гардероб 🎒',
-        callback_data: 'menu:wardrobe',
-      },
-      {
-        text: 'Заказы',
-        icon: 'docs',
-        fallback: '📖',
+        text: '🧾 Заказы',
         callback_data: 'shop:my_orders',
       },
-    ]),
-    richButtonsRow([
       {
-        text: 'Все роли и бейджи',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '✨ Роли',
         callback_data: 'menu:roles',
       },
+    ]),
+    richButtonsRow([
       {
-        text: 'Профиль TikTok',
-        icon: 'key',
-        fallback: '🔑',
+        text: '🔗 TikTok',
         callback_data: 'menu:tiktok',
+      },
+      {
+        text: '📝 Заявка',
+        callback_data: 'feedback:topic:badge',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Подать заявку',
-        icon: 'chat',
-        fallback: '💬',
-        callback_data: 'feedback:topic:badge',
-      },
-      {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -723,24 +689,18 @@ export function renderRoles(badgesConfig) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Подать заявку на бейдж',
-        icon: 'chat',
-        fallback: '💬',
+        text: '📝 Подать заявку',
         callback_data: 'feedback:topic:badge',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Мой бейдж',
-        icon: 'star',
-        fallback: '⭐',
+        text: '🏅 Мой бейдж',
         callback_data: 'menu:badge',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -767,44 +727,32 @@ export function renderSupport(repo) {
     ]),
     richButtonsRow([
       {
-        text: 'Купить значок за Stars ⭐',
-        icon: 'star',
-        fallback: '⭐',
+        text: '⭐ Купить значок',
         callback_data: 'menu:shop',
         style: 'primary',
       },
       {
-        text: 'Написать @itschur',
-        icon: 'heart',
-        fallback: '🤍',
+        text: '💬 @itschur',
         url: SUPPORT_CONTACT_URL,
       },
     ]),
     richButtonsRow([
       {
-        text: 'Звезда на GitHub',
-        icon: 'code',
-        fallback: '💻',
+        text: '💻 GitHub',
         url: `https://github.com/${repo}`,
       },
       {
-        text: 'Роли и бейджи',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '✨ Роли',
         callback_data: 'menu:roles',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Заявка на бейдж',
-        icon: 'chat',
-        fallback: '💬',
+        text: '📝 Заявка',
         callback_data: 'feedback:topic:badge',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -825,46 +773,34 @@ export function renderLinks(repo) {
     },
     richButtonsRow([
       {
-        text: 'Канал плагинов',
-        icon: 'plugin',
-        fallback: '🧩',
+        text: '📢 Канал плагинов',
         url: PLUGINS_CHANNEL_URL,
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'GitHub',
-        icon: 'code',
-        fallback: '💻',
+        text: '💻 GitHub',
         url: `https://github.com/${repo}`,
       },
       {
-        text: 'Релизы',
-        icon: 'download',
-        fallback: '📦',
+        text: '🚀 Релизы',
         url: `https://github.com/${repo}/releases`,
       },
     ]),
     richButtonsRow([
       {
-        text: 'Баг-трекер',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '🐛 Баги',
         url: `https://github.com/${repo}/issues`,
       },
       {
-        text: 'Changelog',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📝 Changelog',
         url: `https://github.com/${repo}/blob/main/CHANGELOG.md`,
       },
     ]),
     richButtonsRow([
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -889,40 +825,34 @@ export function renderDocs(repo) {
     },
     richButtonsRow([
       {
-        text: 'Полный гайд SDK',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📖 Гайд SDK',
         url: sdkBase,
         style: 'primary',
       },
     ]),
     richButtonsRow([
-      { text: 'Быстрый старт', url: `${sdkBase}#быстрый-старт` },
-      { text: 'Манифест plugin.json', url: `${sdkBase}#манифест-pluginjson` },
+      { text: '🚀 Старт', url: `${sdkBase}#быстрый-старт` },
+      { text: '🧩 plugin.json', url: `${sdkBase}#манифест-pluginjson` },
     ]),
     richButtonsRow([
-      { text: 'API window.octo', url: `${sdkBase}#api` },
-      { text: 'Разрешения', url: `${sdkBase}#разрешения` },
+      { text: '⚙️ window.octo', url: `${sdkBase}#api` },
+      { text: '🔑 Права', url: `${sdkBase}#разрешения` },
     ]),
     richButtonsRow([
-      { text: 'Безопасность', url: `${sdkBase}#безопасность` },
-      { text: 'Публикация', url: pubUrl },
+      { text: '🛡️ Безопасность', url: `${sdkBase}#безопасность` },
+      { text: '📤 Публикация', url: pubUrl },
     ]),
     richButtonsRow([
-      { text: 'Настройки клиента', url: readmeUrl },
-      { text: 'Горячие клавиши', url: `${readmeUrl}#горячие-клавиши` },
+      { text: '🎛️ Настройки', url: readmeUrl },
+      { text: '⌨️ Клавиши', url: `${readmeUrl}#горячие-клавиши` },
     ]),
     richButtonsRow([
       {
-        text: 'ИИ-ассистент (SKILL.md)',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '🤖 SKILL.md',
         callback_data: 'menu:ai_skill',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -965,32 +895,24 @@ export function renderAiSkill(repo) {
     },
     richButtonsRow([
       {
-        text: 'Скачать SKILL.md',
-        icon: 'download',
-        fallback: '📦',
+        text: '📥 Скачать SKILL.md',
         callback_data: 'docs:get_skill',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Справочник SDK',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📖 SDK',
         callback_data: 'menu:docs',
       },
       {
-        text: 'Канал плагинов',
-        icon: 'plugin',
-        fallback: '🧩',
+        text: '🧩 Плагины',
         url: PLUGINS_CHANNEL_URL,
       },
     ]),
     richButtonsRow([
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -1011,24 +933,18 @@ export function renderPlugins(repo) {
     },
     richButtonsRow([
       {
-        text: 'Открыть @octo_plugins',
-        icon: 'plugin',
-        fallback: '🧩',
+        text: '🧩 @octo_plugins',
         url: PLUGINS_CHANNEL_URL,
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Справочник SDK',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📖 SDK',
         callback_data: 'menu:docs',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -1065,7 +981,7 @@ export function renderAdminPanel(
         'Заказы Stars',
         {
           type: 'code',
-          text: `${pendingOrders} на проверке / ${stats.totalOrders || 0} (${stats.totalStars || 0} ⭐)`,
+          text: `${stats.totalOrders || 0} (${stats.totalStars || 0} ⭐)${pendingOrders > 0 ? ` · ${pendingOrders} ждут` : ''}`,
         },
       ],
       [
@@ -1088,18 +1004,17 @@ export function renderAdminPanel(
   const rowOrdersVerify = [];
   if (can('orders')) {
     rowOrdersVerify.push({
-      text: `Заказы (${pendingOrders})`,
-      icon: 'star',
-      fallback: '⭐',
-      callback_data: 'admin:orders:pending_review:0',
+      text:
+        pendingOrders > 0
+          ? `🧾 Заказы (${pendingOrders})`
+          : `🧾 Заказы (${stats.totalOrders || 0})`,
+      callback_data: pendingOrders > 0 ? 'admin:orders:pending_review:0' : 'admin:orders:all:0',
       ...(pendingOrders > 0 ? { style: 'primary' } : {}),
     });
   }
   if (can('tickets')) {
     rowOrdersVerify.push({
-      text: `Тикеты (${openTicketsCount})`,
-      icon: 'chat',
-      fallback: '💬',
+      text: `💬 Тикеты (${openTicketsCount})`,
       callback_data: 'admin:tickets:all:0',
     });
   }
@@ -1108,17 +1023,13 @@ export function renderAdminPanel(
   const rowVerifyFind = [];
   if (can('verify')) {
     rowVerifyFind.push({
-      text: `Заявки TikTok (${pendingVerify})`,
-      icon: 'check',
-      fallback: '✅',
+      text: `🔗 TikTok (${pendingVerify})`,
       callback_data: 'admin:verifications',
     });
   }
   if (can('users')) {
     rowVerifyFind.push({
-      text: 'Найти юзера',
-      icon: 'key',
-      fallback: '🔎',
+      text: '🔍 Поиск',
       callback_data: 'admin:find_start',
     });
   }
@@ -1128,16 +1039,12 @@ export function renderAdminPanel(
     blocks.push(
       richButtonsRow([
         {
-          text: 'Выдать бейдж на GitHub',
-          icon: 'star',
-          fallback: '⭐',
+          text: '🏅 Выдать бейдж',
           callback_data: 'admin:grant_start',
           style: 'primary',
         },
         {
-          text: 'Выданные бейджи',
-          icon: 'docs',
-          fallback: '📖',
+          text: '📋 Все бейджи',
           callback_data: 'admin:badges:0',
         },
       ]),
@@ -1147,24 +1054,18 @@ export function renderAdminPanel(
   const rowStaffAudit = [];
   if (can('manage_staff')) {
     rowStaffAudit.push({
-      text: 'Команда (админы/модеры)',
-      icon: 'shield',
-      fallback: '🛡️',
+      text: '👥 Команда',
       callback_data: 'staff:list',
     });
   } else if (can('badges')) {
     rowStaffAudit.push({
-      text: 'Снять бейдж',
-      icon: 'lock',
-      fallback: '🔒',
+      text: '🗑️ Снять бейдж',
       callback_data: 'admin:ungrant_start',
     });
   }
   if (can('audit')) {
     rowStaffAudit.push({
-      text: 'Журнал аудита',
-      icon: 'docs',
-      fallback: '📜',
+      text: '📜 Аудит',
       callback_data: 'admin:audit',
     });
   }
@@ -1173,17 +1074,19 @@ export function renderAdminPanel(
   const rowSystem = [];
   if (can('promos')) {
     rowSystem.push({
-      text: 'Промокоды 🎟️',
-      icon: 'sparkle',
-      fallback: '🎟️',
+      text: '🎟️ Промо',
       callback_data: 'admin:promos',
+    });
+  }
+  if (can('contests')) {
+    rowSystem.push({
+      text: '🎁 Розыгрыш',
+      callback_data: 'admin:contests',
     });
   }
   if (can('tickets')) {
     rowSystem.push({
-      text: 'Макросы ⚡',
-      icon: 'docs',
-      fallback: '⚡',
+      text: '⚡ Макросы',
       callback_data: 'admin:macros',
     });
   }
@@ -1192,23 +1095,19 @@ export function renderAdminPanel(
   const rowTools = [];
   if (can('audit')) {
     rowTools.push({
-      text: 'KPI команды 📊',
+      text: '📊 KPI',
       callback_data: 'admin:kpi',
     });
   }
   if (can('releases')) {
     rowTools.push({
-      text: 'Проверить релизы',
-      icon: 'bell',
-      fallback: '🔔',
+      text: '🚀 Релизы',
       callback_data: 'admin:check_releases',
     });
   }
   if (can('broadcast')) {
     rowTools.push({
-      text: 'Рассылка',
-      icon: 'megaphone',
-      fallback: '📢',
+      text: '📢 Рассылка',
       callback_data: 'admin:broadcast_start',
     });
   }
@@ -1216,23 +1115,19 @@ export function renderAdminPanel(
 
   const rowPersonal = [
     {
-      text: staffMember?.muted ? '🔕 Уведомления: выкл' : '🔔 Уведомления: вкл',
+      text: staffMember?.muted ? '🔕 Звук: выкл' : '🔔 Звук: вкл',
       callback_data: 'staff:toggle_mute',
     },
     ...(can('manage_staff')
       ? [
           {
-            text: 'Меню команд',
-            icon: 'code',
-            fallback: '⚙️',
+            text: '⌨️ Команды',
             callback_data: 'admin:sync_commands',
           },
         ]
       : []),
     {
-      text: 'На главную',
-      icon: 'home',
-      fallback: '🏠',
+      text: '🏠 Главная',
       callback_data: 'menu:home',
     },
   ];
@@ -1252,17 +1147,17 @@ export function renderAdminTickets(
     richTitle('chat', '💬', 'Открытые обращения'),
     richButtonsRow([
       {
-        text: 'Все',
+        text: '📋 Все',
         callback_data: 'admin:tickets:all:0',
         ...(filter === 'all' ? { style: 'primary' } : {}),
       },
       {
-        text: 'Свободные',
+        text: '🆕 Свободные',
         callback_data: 'admin:tickets:unassigned:0',
         ...(filter === 'unassigned' ? { style: 'primary' } : {}),
       },
       {
-        text: 'Мои',
+        text: '🙋 Мои',
         callback_data: 'admin:tickets:mine:0',
         ...(filter === 'mine' ? { style: 'primary' } : {}),
       },
@@ -1292,20 +1187,16 @@ export function renderAdminTickets(
       blocks.push(
         richButtonsRow([
           {
-            text: t.assignedTo ? `Взято (${t.assignedTo.name})` : `Взять #${t.id}`,
+            text: t.assignedTo ? `🙋 #${t.id} взят` : `🙋 Взять #${t.id}`,
             callback_data: t.assignedTo ? `ticket:release:${t.id}` : `ticket:claim:${t.id}`,
           },
           {
-            text: `Ответить #${t.id}`,
-            icon: 'chat',
-            fallback: '💬',
+            text: `💬 Ответ #${t.id}`,
             callback_data: `admin:reply:${t.id}`,
             style: 'primary',
           },
           {
-            text: `Закрыть`,
-            icon: 'check',
-            fallback: '✅',
+            text: '🔒 Закрыть',
             callback_data: `ticket:close:${t.id}`,
             style: 'success',
           },
@@ -1317,13 +1208,13 @@ export function renderAdminTickets(
   if (totalPages > 1) {
     const nav = [];
     if (page > 0)
-      nav.push({ text: '◀ Назад', callback_data: `admin:tickets:${filter}:${page - 1}` });
+      nav.push({ text: '◀️ Назад', callback_data: `admin:tickets:${filter}:${page - 1}` });
     nav.push({
-      text: `${page + 1} / ${totalPages}`,
+      text: `${page + 1}/${totalPages}`,
       callback_data: `admin:tickets:${filter}:${page}`,
     });
     if (page + 1 < totalPages) {
-      nav.push({ text: 'Вперёд ▶', callback_data: `admin:tickets:${filter}:${page + 1}` });
+      nav.push({ text: '▶️ Вперёд', callback_data: `admin:tickets:${filter}:${page + 1}` });
     }
     blocks.push(richButtonsRow(nav));
   }
@@ -1331,15 +1222,11 @@ export function renderAdminTickets(
   blocks.push(
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -1351,7 +1238,13 @@ export function renderAdminTickets(
 /**
  * Админ: выбор роли из badges.json или кастомного бейджа для @handle.
  */
-export function renderAdminGrantRoleMenu(badgesConfig, targetHandle, grantMode = 'append') {
+export function renderAdminGrantRoleMenu(
+  badgesConfig,
+  targetHandle,
+  grantMode = 'append',
+  grantDurationMs = 0,
+  tempBadges = [],
+) {
   const roles = Object.entries(badgesConfig?.roles || {});
   const rawUser = badgesConfig?.users?.[targetHandle];
   const existingList = rawUser ? (Array.isArray(rawUser) ? rawUser : [rawUser]) : [];
@@ -1363,21 +1256,37 @@ export function renderAdminGrantRoleMenu(badgesConfig, targetHandle, grantMode =
       text: [
         'Выберите готовую роль из ',
         { type: 'code', text: 'badges.json' },
-        ', создайте кастомный бейдж или загрузите картинку (по умолчанию надевается рядом с уже висящими):',
+        ', создайте кастомный бейдж или загрузите картинку. Текущий срок выдачи: ',
+        { type: 'bold', text: formatDurationShort(grantDurationMs) },
+        '.',
       ],
     },
   ];
 
   if (existingList.length > 0) {
+    const tempByKey = new Map();
+    for (const tb of tempBadges || []) {
+      if (tb?.entryKey && tb?.expiresAt) {
+        tempByKey.set(tb.entryKey, tb);
+      }
+    }
     blocks.push(
       richTable(
         existingList.map((raw, idx) => {
           const spec = typeof raw === 'string' ? { role: raw } : raw || {};
           const role = spec.role ? badgesConfig?.roles?.[spec.role] : null;
           const title = spec.title || role?.title || spec.role || 'Бейдж';
+          const key = spec.image
+            ? `img:${spec.image}`
+            : `r:${spec.role && spec.role !== 'custom' ? spec.role : ''}|i:${spec.icon || ''}|t:${spec.title || ''}`;
+          const tb = tempByKey.get(key);
+          const ttlSuffix = tb ? ` (до ${formatExpiryDateMsk(tb.expiresAt, { short: true })})` : '';
           return [
             idx === 0 ? '#1 (главный)' : `#${idx + 1}`,
-            [resolveBadgeEmojiNode(spec.icon || role?.icon), ` ${title}${spec.image ? ' 🖼️' : ''}`],
+            [
+              resolveBadgeEmojiNode(spec.icon || role?.icon),
+              ` ${title}${spec.image ? ' 🖼️' : ''}${ttlSuffix}`,
+            ],
           ];
         }),
       ),
@@ -1402,69 +1311,56 @@ export function renderAdminGrantRoleMenu(badgesConfig, targetHandle, grantMode =
   blocks.push(
     richButtonsRow([
       {
-        text:
-          grantMode === 'append'
-            ? '➕ Режим: Надеть поверх (рядом)'
-            : '♻️ Режим: Заменить все текущие',
+        text: grantMode === 'append' ? '➕ Режим: рядом' : '🔁 Режим: заменить',
         callback_data: 'admin:grant_mode_toggle',
+      },
+      {
+        text: `⏳ Срок: ${formatDurationShort(grantDurationMs)}`,
+        callback_data: 'admin:grant_ttl_menu',
+        ...(Number(grantDurationMs) > 0 ? { style: 'primary' } : {}),
       },
     ]),
   );
 
   for (let i = 0; i < roles.length; i += 2) {
-    const pair = roles.slice(i, i + 2).map(([roleKey, role]) => {
-      const iconMeta = role.icon ? BADGE_ICON_MAP[role.icon] : null;
-      return {
-        text: role.title || roleKey,
-        icon: iconMeta?.key || 'star',
-        fallback: iconMeta?.fallback || '⭐',
-        callback_data: `admin:grant_role:${roleKey}`,
-      };
-    });
+    const pair = roles.slice(i, i + 2).map(([roleKey, role]) => ({
+      text: `${badgeIconFallback(role.icon)} ${role.title || roleKey}`,
+      callback_data: `admin:grant_role:${roleKey}`,
+    }));
     blocks.push(richButtonsRow(pair));
   }
 
   blocks.push(
     richButtonsRow([
       {
-        text: 'Кастомный (50 иконок)',
-        icon: 'palette',
-        fallback: '🎨',
+        text: '🎨 50 иконок',
         callback_data: 'admin:grant_custom',
         style: 'primary',
       },
       {
-        text: 'Значок с картинкой 🖼️',
+        text: '🖼️ С картинкой',
         callback_data: 'admin:grant_image',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Снять все бейджи',
-        icon: 'lock',
-        fallback: '🔒',
+        text: '🗑️ Снять все',
         callback_data: `admin:ungrant:${targetHandle}`,
         style: 'danger',
       },
       {
-        text: 'Сменить @ник',
-        icon: 'key',
-        fallback: '🔑',
+        text: '✏️ Сменить ник',
         callback_data: 'admin:grant_start',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -1491,33 +1387,24 @@ export function renderAdminIconPicker(targetHandle, page = 0) {
   ];
 
   for (let i = 0; i < slice.length; i += 3) {
-    const chunk = slice.slice(i, i + 3).map((item) => {
-      const btn = {
-        text: item.label,
-        callback_data: `admin:pick_icon:${item.id}`,
-      };
-      if (item.uiKey) {
-        btn.icon = item.uiKey;
-        btn.fallback = item.fallback;
-      } else {
-        btn.text = `${item.fallback} ${item.label}`;
-      }
-      return btn;
-    });
+    const chunk = slice.slice(i, i + 3).map((item) => ({
+      text: `${item.fallback} ${item.label}`,
+      callback_data: `admin:pick_icon:${item.id}`,
+    }));
     blocks.push(richButtonsRow(chunk));
   }
 
   if (totalPages > 1) {
     const nav = [];
     if (safePage > 0) {
-      nav.push({ text: '◀ Назад', callback_data: `admin:pick_icon_page:${safePage - 1}` });
+      nav.push({ text: '◀️ Назад', callback_data: `admin:pick_icon_page:${safePage - 1}` });
     }
     nav.push({
-      text: `${safePage + 1} / ${totalPages}`,
+      text: `${safePage + 1}/${totalPages}`,
       callback_data: `admin:pick_icon_page:${safePage}`,
     });
     if (safePage + 1 < totalPages) {
-      nav.push({ text: 'Вперёд ▶', callback_data: `admin:pick_icon_page:${safePage + 1}` });
+      nav.push({ text: '▶️ Вперёд', callback_data: `admin:pick_icon_page:${safePage + 1}` });
     }
     blocks.push(richButtonsRow(nav));
   }
@@ -1525,15 +1412,11 @@ export function renderAdminIconPicker(targetHandle, page = 0) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Назад к ролям',
-        icon: 'star',
-        fallback: '⭐',
+        text: '◀️ К ролям',
         callback_data: `admin:grant_for:${targetHandle}`,
       },
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
     ]),
@@ -1576,9 +1459,7 @@ export function renderAdminBadgesList(badgesConfig, page = 0) {
     );
     for (let i = 0; i < Math.min(slice.length, 8); i += 2) {
       const pair = slice.slice(i, i + 2).map(([handle]) => ({
-        text: `@${handle}`,
-        icon: 'key',
-        fallback: '🔑',
+        text: `👤 @${handle}`,
         callback_data: `admin:grant_for:${handle}`,
       }));
       blocks.push(richButtonsRow(pair));
@@ -1587,13 +1468,15 @@ export function renderAdminBadgesList(badgesConfig, page = 0) {
 
   if (totalPages > 1) {
     const nav = [];
-    if (safePage > 0) nav.push({ text: '◀ Назад', callback_data: `admin:badges:${safePage - 1}` });
+    if (safePage > 0) {
+      nav.push({ text: '◀️ Назад', callback_data: `admin:badges:${safePage - 1}` });
+    }
     nav.push({
-      text: `${safePage + 1} / ${totalPages}`,
+      text: `${safePage + 1}/${totalPages}`,
       callback_data: `admin:badges:${safePage}`,
     });
     if (safePage + 1 < totalPages) {
-      nav.push({ text: 'Вперёд ▶', callback_data: `admin:badges:${safePage + 1}` });
+      nav.push({ text: '▶️ Вперёд', callback_data: `admin:badges:${safePage + 1}` });
     }
     blocks.push(richButtonsRow(nav));
   }
@@ -1601,24 +1484,18 @@ export function renderAdminBadgesList(badgesConfig, page = 0) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Выдать бейдж на GitHub',
-        icon: 'star',
-        fallback: '⭐',
+        text: '🏅 Выдать бейдж',
         callback_data: 'admin:grant_start',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -1637,8 +1514,8 @@ export function renderBroadcastTargetMenu() {
           text: 'Выберите аудиторию для рассылки сообщения:',
         },
         richButtonsRow([
-          { text: '👥 Всем пользователям', callback_data: 'admin:bc_target:all', style: 'primary' },
-          { text: '🛡️ Только команде', callback_data: 'admin:bc_target:staff' },
+          { text: '🌍 Все', callback_data: 'admin:bc_target:all', style: 'primary' },
+          { text: '👥 Команда', callback_data: 'admin:bc_target:staff' },
         ]),
         richButtonsRow([
           { text: '🪟 Windows', callback_data: 'admin:bc_target:windows' },
@@ -1646,8 +1523,8 @@ export function renderBroadcastTargetMenu() {
           { text: '🍎 macOS', callback_data: 'admin:bc_target:macos' },
         ]),
         richButtonsRow([
-          { text: '🔑 С привязанным TikTok', callback_data: 'admin:bc_target:tiktok' },
-          { text: 'Отмена', callback_data: 'admin:cancel', style: 'danger' },
+          { text: '🔗 С TikTok', callback_data: 'admin:bc_target:tiktok' },
+          { text: '❌ Отмена', callback_data: 'admin:cancel', style: 'danger' },
         ]),
       ],
     },
@@ -1666,18 +1543,74 @@ export function renderBroadcastConfirm(targetLabel, count, preview) {
         { type: 'paragraph', text: preview },
         richButtonsRow([
           {
-            text: `Отправить (${count})`,
-            icon: 'check',
-            fallback: '✅',
+            text: `📢 Отправить (${count})`,
             callback_data: 'admin:bc_confirm',
             style: 'primary',
           },
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
+          },
+        ]),
+      ],
+    },
+  };
+}
+
+export function renderAdminGrantDurationMenu(targetHandle, currentDurationMs = 0) {
+  const cur = Number(currentDurationMs) || 0;
+  const dayMs = 24 * 3600 * 1000;
+  return {
+    rich_message: {
+      blocks: [
+        richTitle('bell', '⏳', `Срок значка для @${targetHandle}`),
+        {
+          type: 'paragraph',
+          text: `Текущий срок: ${formatDurationShort(cur)}. После истечения срока временный значок автоматически снимется из badges.json.`,
+        },
+        richButtonsRow([
+          {
+            text: '♾️ Навсегда',
+            callback_data: 'admin:grant_ttl_set:0',
+            ...(cur === 0 ? { style: 'primary' } : {}),
+          },
+          {
+            text: '⏳ 1 день',
+            callback_data: 'admin:grant_ttl_set:1d',
+            ...(cur === dayMs ? { style: 'primary' } : {}),
+          },
+          {
+            text: '⏳ 3 дня',
+            callback_data: 'admin:grant_ttl_set:3d',
+            ...(cur === 3 * dayMs ? { style: 'primary' } : {}),
+          },
+        ]),
+        richButtonsRow([
+          {
+            text: '⏳ 7 дней',
+            callback_data: 'admin:grant_ttl_set:7d',
+            ...(cur === 7 * dayMs ? { style: 'primary' } : {}),
+          },
+          {
+            text: '⏳ 14 дней',
+            callback_data: 'admin:grant_ttl_set:14d',
+            ...(cur === 14 * dayMs ? { style: 'primary' } : {}),
+          },
+          {
+            text: '⏳ 30 дней',
+            callback_data: 'admin:grant_ttl_set:30d',
+            ...(cur === 30 * dayMs ? { style: 'primary' } : {}),
+          },
+        ]),
+        richButtonsRow([
+          {
+            text: '✏️ Свой срок',
+            callback_data: 'admin:grant_ttl_custom',
+          },
+          {
+            text: '◀️ Назад',
+            callback_data: `admin:grant_for:${targetHandle}`,
           },
         ]),
       ],

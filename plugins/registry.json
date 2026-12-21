@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "updatedAt": "2026-12-09T06:26:00.000Z",
+  "updatedAt": "2026-12-21T18:39:34.833Z",
   "plugins": [
     {
       "id": "app.octo.new-year",
@@ -96,6 +96,17 @@
       "license": "GPL-3.0-only",
       "categories": ["social", "status", "discord"],
       "releases": [
+        {
+          "version": "1.0.1",
+          "minAppVersion": "2.5.1",
+          "download": "https://raw.githubusercontent.com/octomood/tiktok-octo/main/plugins/packages/app.octo.discord-rpc-1.0.1.octoplugin",
+          "sha256": "82772abf457c902573bf4e7b78babe008349542cef52d6cca53372bc7bc5688e",
+          "size": 48523,
+          "publishedAt": "2026-12-21T18:39:34.826Z",
+          "changelog": "1.0.1: английская локализация и выбор языка плагина (авто / русский / English), обновлённый простой интерфейс центра статусов с превью в Discord, основными настройками и свёрнутым блоком дополнительных параметров.",
+          "permissions": ["presence:discord", "page:script", "playback", "ui:window"],
+          "networkHosts": []
+        },
         {
           "version": "1.0.0",
           "minAppVersion": "2.5.1",

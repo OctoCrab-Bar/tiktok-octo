@@ -35,6 +35,31 @@ const {
   showMessage,
 } = require('./manager-state');
 
+function localizeSetting(setting, messages) {
+  const pick = (key, fallback) =>
+    Object.prototype.hasOwnProperty.call(messages, key) && typeof messages[key] === 'string'
+      ? messages[key]
+      : fallback;
+  const localized = {
+    ...setting,
+    title: pick(`setting.${setting.key}.title`, setting.title),
+    description: pick(`setting.${setting.key}.description`, setting.description),
+  };
+  if (setting.placeholder) {
+    localized.placeholder = pick(`setting.${setting.key}.placeholder`, setting.placeholder);
+  }
+  if (setting.buttonLabel) {
+    localized.buttonLabel = pick(`setting.${setting.key}.button`, setting.buttonLabel);
+  }
+  if (Array.isArray(setting.options)) {
+    localized.options = setting.options.map((option) => ({
+      ...option,
+      label: pick(`setting.${setting.key}.option.${option.value}`, option.label),
+    }));
+  }
+  return localized;
+}
+
 function installedView(record) {
   const manifest = manifestOf(record);
   const latest = resolveLatestRelease(record);
@@ -45,13 +70,18 @@ function installedView(record) {
     : manifestPermissions;
   const liveLogs = host.getLogs(record.id, 60);
   const logs = liveLogs.length ? liveLogs : (record.lastLogs || []).slice(-60);
+  const localeMessages =
+    typeof host.getLocaleMessages === 'function' ? host.getLocaleMessages(record) || {} : {};
 
   return {
     id: record.id,
     name: record.name || manifest?.name || record.id,
     version: record.version,
     author: record.author || manifest?.author || { name: 'неизвестен', url: '' },
-    description: record.description || manifest?.description || '',
+    description:
+      typeof localeMessages['plugin.description'] === 'string'
+        ? localeMessages['plugin.description']
+        : record.description || manifest?.description || '',
     license: record.license || manifest?.license || 'UNLICENSED',
     homepage: record.homepage || manifest?.homepage || '',
     sourceCode: record.sourceCode || manifest?.source || '',
@@ -76,7 +106,8 @@ function installedView(record) {
         proposedUpdates.has(record.id)),
     ),
     updateSourceLabel: record.dev ? '' : updateSourceLabel(record, update),
-    settings: (manifest?.settings || []).map((setting) => {
+    settings: (manifest?.settings || []).map((rawSetting) => {
+      const setting = localizeSetting(rawSetting, localeMessages);
       if (setting.type === 'secret') {
         return {
           ...setting,

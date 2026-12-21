@@ -13,7 +13,12 @@ export async function callTelegram(token, method, payload = {}) {
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || !data.ok) {
     const desc = data?.description || `HTTP ${res.status}`;
-    if (method === 'editMessageText' && desc.includes('message is not modified')) {
+    if (
+      (method === 'editMessageText' ||
+        method === 'editMessageCaption' ||
+        method === 'editMessageReplyMarkup') &&
+      desc.includes('message is not modified')
+    ) {
       return null;
     }
     throw new Error(`Telegram API ${method}: ${desc}`);
@@ -58,6 +63,24 @@ export function editRichMessage(token, chatId, messageId, richMessage, extra = {
     rich_message: richMessage,
     link_preview_options: { is_disabled: true },
     ...extra,
+  });
+}
+
+export function editMessageCaption(token, chatId, messageId, caption, extra = {}) {
+  return callTelegram(token, 'editMessageCaption', {
+    chat_id: chatId,
+    message_id: messageId,
+    caption,
+    parse_mode: 'HTML',
+    ...extra,
+  });
+}
+
+export function editMessageReplyMarkup(token, chatId, messageId, replyMarkup) {
+  return callTelegram(token, 'editMessageReplyMarkup', {
+    chat_id: chatId,
+    message_id: messageId,
+    reply_markup: replyMarkup,
   });
 }
 
@@ -198,6 +221,25 @@ function detectImageType(bytes) {
     return { mime: 'image/webp', ext: 'webp' };
   }
   return null;
+}
+
+export async function downloadTelegramBinaryFile(token, fileId, maxBytes = 2 * 1024 * 1024) {
+  const info = await getFile(token, fileId);
+  if (!info?.file_path) {
+    return { ok: false, reason: 'Telegram не вернул путь к файлу.' };
+  }
+  if (Number(info.file_size) > maxBytes) {
+    return { ok: false, reason: `Файл превышает лимит ${Math.round(maxBytes / 1024)} КБ.` };
+  }
+  const res = await fetch(`${API_BASE}/file/bot${token}/${info.file_path}`);
+  if (!res.ok) {
+    return { ok: false, reason: `Не удалось скачать файл из Telegram (HTTP ${res.status}).` };
+  }
+  const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.length === 0 || bytes.length > maxBytes) {
+    return { ok: false, reason: `Размер файла превышает лимит ${Math.round(maxBytes / 1024)} КБ.` };
+  }
+  return { ok: true, bytes, filePath: info.file_path };
 }
 
 export async function downloadTelegramFile(token, fileId, maxBytes = 256 * 1024) {

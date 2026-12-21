@@ -338,10 +338,17 @@ function init({
   ensureSubscriptions();
 }
 
+function getLocaleMessages(record) {
+  if (!record || !record.id) return {};
+  const bundle = loadPluginLocaleBundle({ id: record.id, record });
+  return bundle && bundle.messages && typeof bundle.messages === 'object' ? bundle.messages : {};
+}
+
 module.exports = {
   SCHEME_PRIVILEGE,
   registerScheme,
   init,
+  getLocaleMessages,
   load,
   unload,
   unloadAll,

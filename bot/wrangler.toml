@@ -18,3 +18,8 @@ binding = "AI"
 # Периодическая проверка новых релизов и сборок (каждые 15 минут)
 [triggers]
 crons = ["*/15 * * * *"]
+
+[[d1_databases]]
+binding = "BOT_DB"
+database_name = "tiktok-octo-bot-db"
+database_id = "d859ecc7-a74d-4e6e-896d-51f031e2e81a"

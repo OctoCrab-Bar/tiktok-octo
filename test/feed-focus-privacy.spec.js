@@ -190,12 +190,14 @@ test('фильтры типов контента: скрытие LIVE, фото-
       document.body.append(next);
     });
 
-    // Настраиваем через UI раздела «Фильтры».
+    // Настраиваем через UI раздела «Фильтры». Отдельный тумблер LIVE должен
+    // сам включать общий фильтр, даже если его не трогали.
     await page.evaluate(() => window.octo.cmd('panel'));
     await expect(page.locator('#panel')).toBeVisible();
     await page.locator('[data-cat-head="filters"]').click();
-    await page.locator('#rowFilters').click();
+    await expect(page.locator('#rowFilters')).toHaveAttribute('aria-checked', 'false');
     await page.locator('#rowFilterHideLive').click();
+    await expect(page.locator('#rowFilters')).toHaveAttribute('aria-checked', 'true');
     await page.locator('#rowFilterHidePhoto').click();
     await page.locator('#filterMinDuration').selectOption('15');
     await page.locator('#filterMaxDuration').selectOption('60');
@@ -214,26 +216,31 @@ test('фильтры типов контента: скрытие LIVE, фото-
         maxDuration: 60,
       });
 
-    // 1. LIVE-трансляция должна перелистываться.
+    // 1. LIVE-трансляция в актуальном контейнере ленты (DivItemContainerV2)
+    // должна перелистываться после прокрутки, даже если метка не data-e2e.
+    await expect.poll(() => site.evaluate(() => Boolean(window.__octoFilters))).toBe(true);
     await site.evaluate(() => {
       const card = document.createElement('div');
-      card.setAttribute('data-e2e', 'recommend-list-item-container');
+      card.className = 'DivItemContainerV2';
       card.style.cssText = 'position: relative; width: 420px; height: 320px;';
+      const videoWrap = document.createElement('div');
+      videoWrap.style.cssText = 'width: 320px; height: 280px;';
       const video = document.createElement('video');
       video.style.cssText = 'width: 320px; height: 280px;';
+      videoWrap.append(video);
       const badge = document.createElement('span');
-      badge.setAttribute('data-e2e', 'live-tag');
+      badge.className = 'DivBadge';
       badge.textContent = 'LIVE';
-      card.append(video, badge);
+      card.append(videoWrap, badge);
       document.body.append(card);
-      window.__octoFilters.tick();
+      window.dispatchEvent(new window.WheelEvent('wheel', { deltaY: 120, bubbles: true }));
     });
     await expect.poll(() => site.evaluate(() => window.__filterClicks), { timeout: 6000 }).toBe(1);
 
     // 2. Фото-карусель без <video> должна перелистываться.
     await site.evaluate(() => {
       document
-        .querySelectorAll('[data-e2e="recommend-list-item-container"]')
+        .querySelectorAll('[data-e2e="recommend-list-item-container"], .DivItemContainerV2')
         .forEach((n) => n.remove());
       const card = document.createElement('div');
       card.setAttribute('data-e2e', 'recommend-list-item-container');
@@ -253,7 +260,7 @@ test('фильтры типов контента: скрытие LIVE, фото-
     // 3. Ролик короче 15 с (7 с) должен перелистываться.
     await site.evaluate(() => {
       document
-        .querySelectorAll('[data-e2e="recommend-list-item-container"]')
+        .querySelectorAll('[data-e2e="recommend-list-item-container"], .DivItemContainerV2')
         .forEach((n) => n.remove());
       const card = document.createElement('div');
       card.setAttribute('data-e2e', 'recommend-list-item-container');
@@ -270,7 +277,7 @@ test('фильтры типов контента: скрытие LIVE, фото-
     // 4. Ролик длиннее 60 с (120 с) должен перелистываться.
     await site.evaluate(() => {
       document
-        .querySelectorAll('[data-e2e="recommend-list-item-container"]')
+        .querySelectorAll('[data-e2e="recommend-list-item-container"], .DivItemContainerV2')
         .forEach((n) => n.remove());
       const card = document.createElement('div');
       card.setAttribute('data-e2e', 'recommend-list-item-container');
@@ -287,7 +294,7 @@ test('фильтры типов контента: скрытие LIVE, фото-
     // 5. Обычный ролик 30 с (внутри диапазона 15–60 с) остаётся в ленте.
     await site.evaluate(() => {
       document
-        .querySelectorAll('[data-e2e="recommend-list-item-container"]')
+        .querySelectorAll('[data-e2e="recommend-list-item-container"], .DivItemContainerV2')
         .forEach((n) => n.remove());
       const card = document.createElement('div');
       card.setAttribute('data-e2e', 'recommend-list-item-container');

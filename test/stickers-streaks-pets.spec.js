@@ -9,7 +9,6 @@ const { createChatBridgeCore } = require('../src/main/chat-bridge-core');
 const { indexChatModels } = require('../src/main/chat-models');
 const { reelVeilToggleScript, siteCss, syncScript } = require('../src/main/md3-site');
 const { smoothScrollScript, smoothScrollToggleScript } = require('../src/main/smooth-scroll');
-const { createStreakPetCodec } = require('../src/main/streak-pet-core');
 const { createStreakCodec } = require('../src/main/streak-core');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
@@ -95,44 +94,8 @@ test('стикеры и видео в чате: 1805, 10002, 5, 1802, private_im
   expect(noUserVid.video.url).toBe('https://www.tiktok.com/@_/video/7460000000000000002');
 });
 
-test('Серийчик и огоньки: protobuf-кодек, модели, уровни, наряд и индексация', () => {
-  const codec = createStreakPetCodec();
+test('огоньки и индексация моделей чата', () => {
   expect(typeof createStreakCodec).toBe('function');
-
-  expect(codec.validatePetName('').ok).toBe(false);
-  expect(codec.validatePetName('Питомец 1').ok).toBe(true);
-
-  const outfit = codec.outfitFromApiValue({
-    fe_common_data: JSON.stringify({
-      outfit_info: {
-        outfit_config: { unlocked: true },
-        current_outfit: {
-          equipped_accessories: [{ id: 101 }, { id: 102 }],
-        },
-        outfit_accessory_tabs: [{ id: 1 }],
-      },
-    }),
-  });
-  expect(outfit).toMatchObject({ unlocked: true, equipped: [101, 102], tabs: 1 });
-
-  const body = JSON.parse(
-    codec.buildUpdateOutfitBody(
-      [
-        {
-          id: 101,
-          slot: 1,
-          transform: { position: ['1', '2'], rotation: '5', scale: '1.1' },
-        },
-      ],
-      3,
-    ),
-  );
-  expect(body).toMatchObject({
-    update_pet_outfit_request: {
-      appearance_level: 3,
-      equipped_accessories: [{ id: 101, slot: 1, order: 0 }],
-    },
-  });
 
   const indexed = indexChatModels([
     { id: 'short-1', peerUid: '111', title: 'Alpha' },
@@ -141,48 +104,26 @@ test('Серийчик и огоньки: protobuf-кодек, модели, у�
   expect(indexed.list).toHaveLength(1);
   expect(indexed.list[0].conversationId).toBe('0:1:111:222');
   expect(indexed.list[0].id).toBe('short-1');
-
-  const petA = {
-    conversationId: '0:1:111:222',
-    status: 2,
-    experiencePoints: 25,
-    level: 2,
-    name: 'Молния',
-    serverDataVersion: '10',
-  };
-  const merged = codec.mergePetRecord(petA, {
-    conversationId: '0:1:111:222',
-    status: 2,
-    experiencePoints: 5,
-    serverDataVersion: '4',
-  });
-  expect(merged.serverDataVersion).toBe('10');
-  expect(merged.experiencePoints).toBe(25);
 });
 
-test('аудит переноса: ассеты Серийчика, 0600 запись, пауза rAF и без ADB-костылей', () => {
+test('аудит: нет приватных API, реверс-протоколов, ADB-костылей и ассетов питомца', () => {
   const stickersDir = path.join(REPO_ROOT, 'src/main/stickers');
   const stickersSrc = ['storage.js', 'attach.js', 'official.js', 'index.js']
     .map((file) => fs.readFileSync(path.join(stickersDir, file), 'utf8'))
     .join('\n');
   expect(stickersSrc).not.toContain('searchStickersByPhone');
   expect(stickersSrc).not.toContain('execFile');
+  expect(stickersSrc).not.toContain('api19-normal.tiktokv.com');
+  expect(stickersSrc).not.toContain('im-api-sg.tiktok.com');
+  expect(stickersSrc).not.toContain('Dalvik/');
 
-  const dmSendSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/main/dm-image-send.js'), 'utf8');
-  expect(dmSendSrc).not.toContain('createVideoSticker');
-
-  const petsSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/main/streak-pets.js'), 'utf8');
-  expect(petsSrc).toContain('0o600');
-
-  const spineSrc = fs.readFileSync(path.join(REPO_ROOT, 'src/renderer/pet-spine.js'), 'utf8');
-  expect(spineSrc).toContain('visibilitychange');
-  expect(spineSrc).toContain('document.hidden');
-  expect(spineSrc).not.toMatch(/^\s*var\s+/m);
-
-  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/vendor/spine-core.min.js'))).toBe(true);
-  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/pet-assets/lv1/lv1.json'))).toBe(true);
-  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/pet-assets/lv4/lv4.png'))).toBe(true);
-  expect(fs.readdirSync(path.join(REPO_ROOT, 'src/renderer/pet-items')).length).toBeGreaterThan(20);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/main/dm-image-send.js'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/main/streak-pets.js'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/main/streak-pet-core.js'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/pet-spine.js'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/vendor/spine-core.min.js'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/pet-assets'))).toBe(false);
+  expect(fs.existsSync(path.join(REPO_ROOT, 'src/renderer/pet-items'))).toBe(false);
 });
 
 test('затемнение переходов ленты: мгновенное выключение, короткий импульс, lowSpec и фильтры свайпа', () => {

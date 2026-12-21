@@ -667,9 +667,12 @@ function closeClashConnections() {
   return clashApiRequest('DELETE', '/connections', { timeoutMs: 1500 });
 }
 
+const SUBSCRIPTION_USER_AGENTS = ['TikTok-Octo/1.0', 'sing-box/1.12.0', 'v2rayN/7.0'];
+const UA_RETRY_STATUS_CODES = new Set([400, 403, 406, 415]);
+
 function fetchSubscriptionOnce(
   targetUrl,
-  { connectHost = '', servername = '', redirects = 0 } = {},
+  { connectHost = '', servername = '', redirects = 0, userAgent = '' } = {},
 ) {
   return new Promise((resolve, reject) => {
     let parsed;
@@ -704,8 +707,8 @@ function fetchSubscriptionOnce(
         timeout: SUB_TIMEOUT_MS,
         headers: {
           Host: parsed.host,
-          'User-Agent': 'TikTok-Octo/1.0',
-          Accept: 'text/plain, */*',
+          'User-Agent': userAgent || SUBSCRIPTION_USER_AGENTS[0],
+          Accept: 'text/plain, application/json, */*',
         },
         ...(!isHttp && servername ? { servername } : {}),
       },
@@ -718,12 +721,17 @@ function fetchSubscriptionOnce(
         ) {
           res.resume();
           const next = new URL(res.headers.location, parsed).toString();
-          fetchSubscriptionOnce(next, { redirects: redirects + 1 }).then(resolve, reject);
+          fetchSubscriptionOnce(next, { redirects: redirects + 1, userAgent }).then(
+            resolve,
+            reject,
+          );
           return;
         }
         if (res.statusCode !== 200) {
           res.resume();
-          reject(new Error(`Подписка недоступна: HTTP ${res.statusCode}`));
+          const httpErr = new Error(`Подписка недоступна: HTTP ${res.statusCode}`);
+          httpErr.statusCode = res.statusCode;
+          reject(httpErr);
           return;
         }
         const chunks = [];
@@ -746,21 +754,61 @@ function fetchSubscriptionOnce(
   });
 }
 
-async function fetchSubscriptionText(url) {
+async function fetchSubscriptionText(url, { userAgent = '' } = {}) {
   try {
-    return await fetchSubscriptionOnce(url);
+    return await fetchSubscriptionOnce(url, { userAgent });
   } catch (err) {
     if (process.env.OCTO_E2E === '1') throw err;
+    if (err?.statusCode) throw err;
     const parsed = new URL(url);
     const resolvedIp = await dpiBypass.resolveTargetHost(parsed.hostname);
     if (resolvedIp && resolvedIp !== parsed.hostname && !dpiBypass.isPrivateHost(resolvedIp)) {
       return fetchSubscriptionOnce(url, {
         connectHost: resolvedIp,
         servername: parsed.hostname,
+        userAgent,
       });
     }
     throw err;
   }
+}
+
+async function fetchAndParseSubscription(url) {
+  let lastParsed = null;
+  let lastFetchErr = null;
+  for (let i = 0; i < SUBSCRIPTION_USER_AGENTS.length; i += 1) {
+    const ua = SUBSCRIPTION_USER_AGENTS[i];
+    try {
+      const sourceText = await fetchSubscriptionText(url, { userAgent: ua });
+      const parsed = bypassUri.parseSubscriptionText(sourceText);
+      if (parsed.ok) {
+        if (i > 0) {
+          logger.info('bypass', 'subscription fetched with fallback UA', {
+            url: logger.sanitizeUrl(url),
+            ua,
+            nodes: parsed.nodes.length,
+          });
+        }
+        return parsed;
+      }
+      lastParsed = parsed;
+      logger.warn('bypass', 'subscription parse failed for UA', {
+        url: logger.sanitizeUrl(url),
+        ua,
+        err: parsed.error,
+      });
+    } catch (err) {
+      if (!UA_RETRY_STATUS_CODES.has(Number(err?.statusCode))) throw err;
+      lastFetchErr = err;
+      logger.warn('bypass', 'subscription rejected UA', {
+        url: logger.sanitizeUrl(url),
+        ua,
+        statusCode: err.statusCode,
+      });
+    }
+  }
+  if (lastParsed) return lastParsed;
+  throw lastFetchErr || new Error('Подписка недоступна');
 }
 
 async function fetchFeedMirrors(mirrors) {
@@ -1755,11 +1803,12 @@ function enableWarp({ rotate = false, silent = false } = {}) {
 }
 
 function applyInput(rawInput) {
-  const text = String(rawInput || '').trim();
-  if (!text) {
+  const rawText = String(rawInput || '').trim();
+  if (!rawText) {
     toast('Вставьте ссылку vless://, trojan://, ss://, hy2:// или URL подписки');
     return Promise.resolve(false);
   }
+  const text = bypassUri.unwrapHappSubscriptionUrl(rawText) || rawText;
 
   if (ctx.bypass.status === 'downloading' || ctx.bypass.status === 'connecting') {
     stopProcess();
@@ -1767,8 +1816,8 @@ function applyInput(rawInput) {
 
   return enqueue(async () => {
     try {
-      let sourceText = text;
       let subscriptionUrl = '';
+      let parsed;
 
       if (bypassUri.isSubscriptionUrl(text)) {
         ctx.bypass.mode = 'uri';
@@ -1778,10 +1827,11 @@ function applyInput(rawInput) {
         pushState();
         subscriptionUrl = text;
         logger.info('bypass', 'fetching subscription', { url: logger.sanitizeUrl(text) });
-        sourceText = await fetchSubscriptionText(text);
+        parsed = await fetchAndParseSubscription(text);
+      } else {
+        parsed = bypassUri.parseSubscriptionText(text);
       }
 
-      const parsed = bypassUri.parseSubscriptionText(sourceText);
       if (!parsed.ok) {
         ctx.bypass.mode = 'off';
         ctx.bypass.status = 'error';

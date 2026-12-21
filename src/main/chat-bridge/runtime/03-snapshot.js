@@ -115,7 +115,12 @@ const readActiveHeader = () => {
   const rawSrc = img?.currentSrc || img?.getAttribute('src') || img?.getAttribute('data-src') || '';
   const avatarUrl = core.isValidUrl(rawSrc) ? rawSrc : '';
   if (!title && !handle && !avatarUrl) return null;
-  return { peerUid: '', title, handle, avatarUrl };
+  const hdrPeer = handle
+    ? Array.from(knownProfiles.values()).find(
+        (p) => p && String(p.uniqueId || '').toLowerCase() === handle.toLowerCase(),
+      )?.uid || ''
+    : '';
+  return { peerUid: hdrPeer, title, handle, avatarUrl };
 };
 
 const isMessageLike = (obj) => {
@@ -322,7 +327,7 @@ const detectPageStatus = (convs, hasBytedIM) => {
     const hasRoot = Boolean(
       hasBytedIM ||
       deepAll(
-        '[data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="DivChatMain" i], [data-e2e="dm-new-message-list"]',
+        '[data-e2e="dm-new-conversation-list"], [class*="ConversationList" i], [class*="DivChatMain" i], [data-e2e="dm-new-message-list"], [data-e2e="dm-new-chat-bottom"], [data-e2e="message-input-area"]',
       )[0],
     );
     return hasRoot ? 'ready' : 'loading';

@@ -15,14 +15,7 @@ const {
   importFromArchiveEntries,
 } = require('./storage');
 const { openNativePanel, findChatFrame, DEEP_QUERY_EXPR } = require('./attach');
-const {
-  searchOfficialStickers,
-  sendOfficialSticker,
-  diagnoseNative,
-  testSendNative,
-  send,
-  sendFile,
-} = require('./official');
+const { diagnoseNative, testSendNative, send, sendFile } = require('./official');
 
 module.exports = {
   SCHEME_PRIVILEGE,
@@ -35,8 +28,6 @@ module.exports = {
   remove,
   openFolder,
   openNativePanel,
-  searchOfficialStickers,
-  sendOfficialSticker,
   diagnoseNative,
   testSendNative,
   send,

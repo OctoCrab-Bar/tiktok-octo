@@ -58,6 +58,15 @@ contextBridge.exposeInMainWorld('octoChat', {
   selectConversation(payload) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'select', payload);
   },
+  searchNewChatUsers(query) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'searchNewChatUsers', { query });
+  },
+  startNewChat(target) {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'startNewChat', target);
+  },
+  closeNewChat() {
+    return ipcRenderer.invoke('octo:chat-ui-action', 'closeNewChat');
+  },
   sendText(text) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'sendText', { text });
   },
@@ -76,37 +85,11 @@ contextBridge.exposeInMainWorld('octoChat', {
   saveStickerUrl(url) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'saveStickerUrl', { url });
   },
-  searchStickers(query) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'searchStickers', { query });
-  },
-  sendOfficialSticker(sticker) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'sendOfficialSticker', { sticker });
-  },
   loadOlder() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'loadOlder');
   },
   refresh() {
     return ipcRenderer.invoke('octo:chat-ui-action', 'refresh');
-  },
-
-  renamePet(conversationId, name) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'renamePet', { conversationId, name });
-  },
-  getPetWardrobe(conversationId) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'getPetWardrobe', { conversationId });
-  },
-  setPetOutfit(conversationId, equipped, appearanceLevel) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'setPetOutfit', {
-      conversationId,
-      equipped,
-      appearanceLevel,
-    });
-  },
-  getPetSpineAssets(level) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'getPetSpineAssets', { level: level || 1 });
-  },
-  refreshPetInfo(conversationId) {
-    return ipcRenderer.invoke('octo:chat-ui-action', 'refreshPetInfo', { conversationId });
   },
   openUrl(url) {
     return ipcRenderer.invoke('octo:chat-ui-action', 'openUrl', { url });

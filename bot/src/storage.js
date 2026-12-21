@@ -87,19 +87,40 @@ export async function saveUser(kv, user) {
   return user;
 }
 
-export async function bindTikTokHandleOwner(kv, handle, userId) {
-  if (!handle || !userId) return;
-  await kv.put(`tt_owner:${String(handle).toLowerCase()}`, String(userId));
+function normalizeTikTokKey(handle) {
+  return String(handle || '')
+    .trim()
+    .replace(/^@+/, '')
+    .toLowerCase();
 }
 
-export async function unbindTikTokHandleOwner(kv, handle) {
-  if (!handle) return;
-  await kv.delete(`tt_owner:${String(handle).toLowerCase()}`);
+export async function bindTikTokHandleOwner(kv, handle, userId) {
+  const clean = normalizeTikTokKey(handle);
+  if (!clean || !userId) return;
+  await kv.put(`tt_owner:${clean}`, String(userId));
+}
+
+export async function unbindTikTokHandleOwner(kv, handle, expectedUserId = null) {
+  const clean = normalizeTikTokKey(handle);
+  if (!clean) return;
+  const key = `tt_owner:${clean}`;
+  if (expectedUserId !== null && expectedUserId !== undefined) {
+    const current = await kv.get(key);
+    if (!current || String(current) !== String(expectedUserId)) return;
+  }
+  await kv.delete(key);
 }
 
 export async function findUserIdByTikTokHandle(kv, handle) {
-  if (!handle) return null;
-  return kv.get(`tt_owner:${String(handle).toLowerCase()}`);
+  const clean = normalizeTikTokKey(handle);
+  if (!clean) return null;
+  const ownerId = await kv.get(`tt_owner:${clean}`);
+  if (!ownerId) return null;
+  const owner = await kv.get(`user:${ownerId}`, 'json');
+  if (!owner?.tiktok?.verified || normalizeTikTokKey(owner.tiktok.handle) !== clean) {
+    return null;
+  }
+  return String(ownerId);
 }
 
 export async function toggleNotifyOs(kv, user, os) {

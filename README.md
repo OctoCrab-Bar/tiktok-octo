@@ -9,7 +9,6 @@
   <img alt="Design: MD3 Expressive" src="https://img.shields.io/badge/design-MD3%20Expressive-c5bddb?style=flat&labelColor=211d30" />
   <img alt="Electron" src="https://img.shields.io/badge/electron-45-564e70?style=flat&labelColor=211d30" />
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-linux%20%7C%20windows%20%7C%20macos-ddd2e0?style=flat&labelColor=211d30" />
-  <img alt="No API, no scraping" src="https://img.shields.io/badge/no%20api-no%20scraping-8c84a9?style=flat&labelColor=211d30" />
 </div>
 
 <br />
@@ -29,10 +28,9 @@ shortcuts that make sense.
 
 > **Why a shell and not a "real" client?**
 > TikTok gives third-party apps no access to the feed, the For You algorithm or
-> publishing — there is no public API for that. The only route that doesn't break
-> the rules is to render their own web client in a native window, which is
-> exactly what this is: no private endpoint parsing, no signature spoofing, no
-> protection bypass. A browser, shaped like an app.
+> publishing. The only route that respects the site is to render their own web
+> client in a native window, which is exactly what this is: no signature spoofing
+> and no protection bypass. A browser, shaped like an app.
 
 <div align="center">
   <img src="docs/titlebar.png?v=2" width="820" alt="TikTok Octo MD3 Expressive title bar with brand mark, tonal navigation group, live page pill with unread badge, tool groups, Settings pill and window controls" />
@@ -173,9 +171,13 @@ palette.
     endpoint/port rotation. Limitation: some ISPs block Cloudflare ranges
     entirely — use “RU bypass” or your own key in that case.
   - **Keys & subscriptions** — paste `vless://` (including Reality),
-    `trojan://`, `ss://`, `hy2://`, `vmess://`, `tuic://`, `wg://` links or an
-    HTTPS subscription URL with **automatic best-node selection** (`urltest`),
-    manual switching, and list refresh. Keys and secrets are encrypted via the OS
+    `trojan://`, `ss://`, `hy2://`, `vmess://`, `tuic://`, `wg://`, unencrypted
+    `happ://add/https://...` wrappers, or an HTTPS subscription URL (plain/base64
+    URI lists, `sing-box` JSON configs, Clash/Mihomo YAML `proxies:`, with
+    automatic fallback `User-Agent`) with **automatic best-node selection**
+    (`urltest`), manual switching, and list refresh. Limitations: encrypted
+    `happ://crypt*` links and `xhttp`/`splithttp` transport are not supported by
+    the built-in `sing-box` engine. Keys and secrets are encrypted via the OS
     keystore when available and are never included in settings exports, backups,
     or logs.
 - Presets: 230 countries and territories worldwide (with instant search in the
@@ -278,9 +280,9 @@ window's session, so sign-in, theme and conversations are already there.
 ### Chat images & stickers
 
 TikTok's web client does not let you add custom images to its native sticker
-panel without a private API, so custom stickers are still sent through the
-site's own upload path as a regular photo/GIF — to the recipient it arrives as
-an image attachment rather than a native TikTok sticker.
+panel, so custom stickers are still sent through the site's own upload path as a
+regular photo/GIF — to the recipient it arrives as an image attachment rather
+than a native TikTok sticker.
 
 - **Menu** — click the smiley button in the title bar or open View → Images in
   chat.
@@ -741,9 +743,8 @@ Small things that took actual work:
 ## Legal
 
 The app's code is licensed under GPL-3.0-only. TikTok, its logos and its content
-belong to TikTok Ltd. This project is not affiliated with TikTok, does not parse
-private endpoints, spoof signatures or bypass technical protections. Region
-presets only align browser locale, timezone and geolocation; the optional proxy
+belong to TikTok Ltd. This project is not affiliated with TikTok, does not spoof
+signatures or bypass technical protections. Region presets only align browser locale, timezone and geolocation; the optional proxy
 routes traffic through an endpoint you choose. Your use of TikTok remains
 subject to their terms and your local law. Do not publish builds in stores under
 someone else's name and logo — for personal use there is nothing to worry about.

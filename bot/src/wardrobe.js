@@ -57,6 +57,9 @@ export async function equipWardrobeBadge(env, user, wardrobeUid) {
   if (!item) {
     return { ok: false, reason: 'Значок не найден в вашем гардеробе.' };
   }
+  if (item.expiresAt && Date.now() >= Number(item.expiresAt)) {
+    return { ok: false, reason: 'Срок действия этого временного значка истёк.' };
+  }
 
   return grantBadgeAndSync({
     env,
@@ -119,7 +122,6 @@ export function renderWardrobeView(user, { equipped = [], stored = [] } = {}) {
     );
     if (user.tiktok?.verified) {
       for (let i = 0; i < Math.min(equipped.length, 4); i += 1) {
-        const b = equipped[i];
         const row = [];
         if (i > 0) {
           row.push({
@@ -128,7 +130,7 @@ export function renderWardrobeView(user, { equipped = [], stored = [] } = {}) {
           });
         }
         row.push({
-          text: `📦 Снять #${i + 1} (${String(b.title || '').slice(0, 16)})`,
+          text: `📤 Снять #${i + 1}`,
           callback_data: `wardrobe:unequip:${i}`,
         });
         blocks.push(richButtonsRow(row));
@@ -153,7 +155,7 @@ export function renderWardrobeView(user, { equipped = [], stored = [] } = {}) {
     if (user.tiktok?.verified) {
       for (let i = 0; i < Math.min(stored.length, 6); i += 2) {
         const pair = stored.slice(i, i + 2).map((b) => ({
-          text: `✨ Надеть: ${String(b.title || 'Значок').slice(0, 18)}`,
+          text: `📥 Надеть: ${String(b.title || 'Значок').slice(0, 14)}`,
           callback_data: `wardrobe:equip:${b.uid}`,
           style: 'primary',
         }));
@@ -165,28 +167,22 @@ export function renderWardrobeView(user, { equipped = [], stored = [] } = {}) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Купить ещё значок ⭐',
-        icon: 'star',
-        fallback: '⭐',
+        text: '⭐ Купить ещё',
         callback_data: 'menu:shop',
         style: 'primary',
       },
       {
-        text: 'Подарить другу 🎁',
+        text: '🎁 Подарить',
         callback_data: 'shop:gift_menu',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Профиль TikTok',
-        icon: 'key',
-        fallback: '🔑',
+        text: '🔗 TikTok',
         callback_data: 'menu:tiktok',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),

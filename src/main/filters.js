@@ -96,8 +96,17 @@ function pageScript(config) {
     }
 
     const NOTICE_ID = 'octo-filter-notice';
-    const ITEM_SELECTOR =
-      '[data-e2e="recommend-list-item-container"], [data-e2e="browse-video"], article';
+    const ITEM_SELECTOR = [
+      '[data-e2e="recommend-list-item-container"]',
+      '[data-e2e="feed-item"]',
+      '[data-e2e="browse-video"]',
+      '[data-e2e="live-card"]',
+      '[id^="column-item-video-container"]',
+      'article[data-scroll-index]',
+      '[class*="DivItemContainerV2"]',
+      '[class*="DivLiveCard"]',
+      'article',
+    ].join(', ');
     let current = CONFIG;
     let running = true;
     let timer = null;
@@ -113,6 +122,25 @@ function pageScript(config) {
     };
 
     const pickActive = (${require('./media').ACTIVE_VIDEO_FN_SRC});
+    const cardFor = (node) => {
+      if (!node) return null;
+      let fallback = node.parentElement || node;
+      let cur = node;
+      for (
+        let depth = 0;
+        depth < 12 && cur && cur !== document.body && cur !== document.documentElement;
+        depth += 1
+      ) {
+        if (typeof cur.matches === 'function' && cur.matches(ITEM_SELECTOR)) return cur;
+        if (cur !== node && typeof cur.querySelectorAll === 'function') {
+          if (cur.querySelectorAll('video').length > 1) break;
+        }
+        const rect = cur.getBoundingClientRect ? cur.getBoundingClientRect() : null;
+        if (rect && rect.width >= 120 && rect.height >= 120) fallback = cur;
+        cur = cur.parentElement;
+      }
+      return fallback;
+    };
     const visibleArea = (el) => {
       const rect = el.getBoundingClientRect();
       const vw = window.innerWidth || 1280;
@@ -140,7 +168,7 @@ function pageScript(config) {
       const video = pickActive(document.querySelectorAll('video'), false);
       const card = pickActiveCard();
       if (video) {
-        const videoItem = video.closest(ITEM_SELECTOR) || video.parentElement;
+        const videoItem = cardFor(video);
         if (card && !card.el.contains(video) && card.area > Math.max(10000, visibleArea(video) * 2)) {
           return { item: card.el, video: card.el.querySelector('video') || null };
         }
@@ -186,19 +214,28 @@ function pageScript(config) {
       '[class*="LiveTag"]',
       '[class*="LiveBadge"]',
       '[class*="DivLiveCard"]',
+      '[class*="LiveCard"]',
       '[class*="LiveRoom"]',
     ].join(', ');
+    const LIVE_TEXT_RE =
+      /(?:^|[^A-Za-zА-Яа-яЁё0-9])(?:LIVE(?:\\s+NOW)?|ЭФИР|В\\s+ЭФИРЕ|ПРЯМОЙ\\s+ЭФИР)(?:[^A-Za-zА-Яа-яЁё0-9]|$)/i;
 
     const isLiveItem = (item) => {
       if (!item) return false;
-      if (item.matches(LIVE_SELECTOR) || item.querySelector(LIVE_SELECTOR)) return true;
-      for (const link of item.querySelectorAll('a[href]')) {
+      const root = cardFor(item) || item;
+      if (root.matches(LIVE_SELECTOR) || root.querySelector(LIVE_SELECTOR)) return true;
+      for (const link of root.querySelectorAll('a[href]')) {
         const href = link.getAttribute('href') || '';
         if (/\\/(?:live)(?:[/?#]|$)/i.test(href)) return true;
       }
-      for (const badge of item.querySelectorAll('[class*="Live"], [class*="Badge"], [class*="Tag"]')) {
-        const text = (badge.textContent || '').trim().toUpperCase();
-        if (text === 'LIVE' || text === 'ЭФИР' || text === 'В ЭФИРЕ') return true;
+      for (const badge of root.querySelectorAll(
+        '[data-e2e*="live" i], [class*="Live" i], [class*="Badge" i], [class*="Tag" i], [aria-label*="live" i], [aria-label*="эфир" i]',
+      )) {
+        const text = [badge.getAttribute('aria-label') || '', badge.textContent || '']
+          .join(' ')
+          .replace(/\\s+/g, ' ')
+          .trim();
+        if (text && text.length <= 80 && LIVE_TEXT_RE.test(text)) return true;
       }
       return false;
     };
@@ -365,15 +402,21 @@ function pageScript(config) {
     };
 
     let scrollingUntil = 0;
+    let settleTimer = null;
     const onSwipe = () => {
       scrollingUntil = Date.now() + 420;
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        tick();
+      }, 600);
     };
 
     const tick = () => {
       if (!running || !current.enabled || document.visibilityState === 'hidden') return;
       if (Date.now() < Math.max(scrollingUntil, Number(window.__octoSwipeUntil) || 0)) return;
       const now = Date.now();
-      if (now - lastAt < 2500) return;
+      if (now - lastAt < 1200) return;
 
       const active = activeItem();
       if (!active || !active.item) return;
@@ -407,6 +450,8 @@ function pageScript(config) {
       window.removeEventListener('wheel', onSwipe, { capture: true });
       if (timer) clearInterval(timer);
       timer = null;
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = null;
       const node = document.getElementById(NOTICE_ID);
       if (node) node.remove();
       document.querySelectorAll('[${MARK}]').forEach((el) => el.removeAttribute('${MARK}'));
@@ -458,10 +503,26 @@ function setLists(payload = {}) {
   if ('keywords' in payload) next.keywords = parser(payload.keywords);
   if ('hashtags' in payload) next.hashtags = parser(payload.hashtags, '#');
   if ('authors' in payload) next.authors = parser(payload.authors, '@');
-  if ('hideLive' in payload) next.hideLive = payload.hideLive === true;
-  if ('hidePhoto' in payload) next.hidePhoto = payload.hidePhoto === true;
-  if ('minDuration' in payload) next.minDuration = cleanDuration(payload.minDuration);
-  if ('maxDuration' in payload) next.maxDuration = cleanDuration(payload.maxDuration);
+  let enableForTypeRule = false;
+  if ('hideLive' in payload) {
+    next.hideLive = payload.hideLive === true;
+    if (next.hideLive) enableForTypeRule = true;
+  }
+  if ('hidePhoto' in payload) {
+    next.hidePhoto = payload.hidePhoto === true;
+    if (next.hidePhoto) enableForTypeRule = true;
+  }
+  if ('minDuration' in payload) {
+    next.minDuration = cleanDuration(payload.minDuration);
+    if (next.minDuration > 0) enableForTypeRule = true;
+  }
+  if ('maxDuration' in payload) {
+    next.maxDuration = cleanDuration(payload.maxDuration);
+    if (next.maxDuration > 0) enableForTypeRule = true;
+  }
+  // Отдельные переключатели типов/длительности должны работать сразу, даже
+  // если общий тумблер фильтров ещё не был включён вручную.
+  if (enableForTypeRule) next.enabled = true;
   writeState({ filters: next });
   syncState();
   logger.info('filters', 'update', {

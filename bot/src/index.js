@@ -1,10 +1,57 @@
-import { grantBadgeAndSync, moveBadgeToTopAndSync, ungrantBadgeAndSync } from './badge-admin.js';
+import {
+  formatDurationShort,
+  formatExpiryDateMsk,
+  grantBadgeAndSync,
+  listTempBadges,
+  moveBadgeToTopAndSync,
+  parseBadgeDuration,
+  processExpiredBadges,
+  ungrantBadgeAndSync,
+} from './badge-admin.js';
 import {
   renderCommunityHub,
   renderFaqArticle,
   renderFaqMenu,
   renderHandleBadgeLookup,
 } from './community.js';
+import {
+  CONTEST_PRIZE_KINDS,
+  buildContestPostHtml,
+  buildContestReplyMarkup,
+  cancelContest,
+  createContestDraft,
+  deleteContest,
+  findContestParticipant,
+  finishContest,
+  getContest,
+  listAuthorizedContestChannels,
+  listContestParticipants,
+  listContests,
+  parseContestDurationOrDate,
+  processDueContests,
+  publishContestToChannel,
+  removeContestParticipant,
+  renderAdminContestCard,
+  renderAdminContestsList,
+  renderContestChannelMenu,
+  renderContestFinishConfirm,
+  renderContestLimitMenu,
+  renderContestParticipantsPage,
+  renderContestPrizeDaysMenu,
+  renderContestPrizeMenu,
+  renderContestRulesMenu,
+  renderContestTimeMenu,
+  renderContestWinnersMenu,
+  renderUserContestStatusCard,
+  rerollContestWinner,
+  resolveBotUsername,
+  resolveTelegramChannelInput,
+  saveAuthorizedContestChannel,
+  saveContest,
+  syncContestChannelPost,
+  tryJoinContest,
+} from './contest.js';
+import { withBotStorage } from './d1-kv.js';
 import { tgEmoji } from './emojis.js';
 import { getReleaseSnapshot, uploadBadgeImageToGitHub } from './github.js';
 import { handleGroupFunCallback } from './group-fun.js';
@@ -82,6 +129,7 @@ import {
   OS_LABELS,
   bindTikTokHandleOwner,
   deleteVerifyRequest,
+  findUserIdByTikTokHandle,
   getTicket,
   getUser,
   listAllUserIds,
@@ -130,6 +178,7 @@ import {
 import {
   escapeHtml,
   renderAdminBadgesList,
+  renderAdminGrantDurationMenu,
   renderAdminGrantRoleMenu,
   renderAdminIconPicker,
   renderAdminTickets,
@@ -179,6 +228,9 @@ import {
   syncUserWardrobe,
   unequipWardrobeBadge,
 } from './wardrobe.js';
+import { WatchPartyRoom } from './watch-party-do.js';
+
+export { WatchPartyRoom };
 
 const NOTIFY_STATE_KEY = 'state:last_notified_release';
 const WEBHOOK_UPDATES_STATE_KEY = 'state:webhook_allowed_updates_v1';
@@ -270,6 +322,9 @@ export async function syncBotCommands(env) {
     if (hasPermission(m, 'promos')) {
       staffCmds.push({ command: 'promo_create', description: 'Создать промокод' });
     }
+    if (hasPermission(m, 'contests')) {
+      staffCmds.push({ command: 'giveaway', description: 'Розыгрыши в канале' });
+    }
     if (hasPermission(m, 'users')) {
       staffCmds.push({ command: 'find', description: 'Найти пользователя' });
       staffCmds.push({ command: 'ban', description: 'Заблокировать пользователя' });
@@ -323,9 +378,7 @@ async function checkAndNotifyReleases(env, forceRefresh = false) {
         { type: 'paragraph', text: 'Нажмите кнопку ниже, чтобы открыть загрузки.' },
         richButtonsRow([
           {
-            text: `Скачать ${latest.version}`,
-            icon: 'download',
-            fallback: '📦',
+            text: `📦 Скачать ${latest.version}`,
             callback_data: 'menu:download',
             style: 'primary',
           },
@@ -381,7 +434,7 @@ async function sendHomeView(env, user, chatId, msgId = null) {
 async function openTikTokScreen(env, user, chatId, msgId = null) {
   const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
   let clientBadges = [];
-  if (user.tiktok?.handle) {
+  if (user.tiktok?.verified && user.tiktok?.handle) {
     const badgesConfig = await fetchClientBadges(repo, env.BOT_KV);
     clientBadges = resolveClientBadges(badgesConfig, user.tiktok.handle);
   }
@@ -417,16 +470,12 @@ async function openWardrobeScreen(env, user, chatId, msgId = null) {
         },
         richButtonsRow([
           {
-            text: 'Привязать TikTok',
-            icon: 'key',
-            fallback: '🔑',
+            text: '🔗 Привязать TikTok',
             callback_data: 'menu:tiktok',
             style: 'primary',
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -466,7 +515,7 @@ async function resolveBroadcastRecipients(kv, env, target) {
     const ids = [];
     for (const id of allIds) {
       const u = await kv.get(`user:${id}`, 'json');
-      if (u?.tiktok?.handle) ids.push(String(id));
+      if (u?.tiktok?.verified && u?.tiktok?.handle) ids.push(String(id));
     }
     return { label: '🔑 С привязанным TikTok', ids };
   }
@@ -501,9 +550,7 @@ async function promptShopHandle(env, user, chatId, msgId = null) {
       },
       richButtonsRow([
         {
-          text: 'Отмена',
-          icon: 'alert',
-          fallback: '⚠️',
+          text: '❌ Отмена',
           callback_data: 'shop:cancel',
           style: 'danger',
         },
@@ -533,16 +580,12 @@ async function promptShopGiftMessage(env, user, chatId, msgId = null) {
       },
       richButtonsRow([
         {
-          text: 'Пропустить поздравление',
-          icon: 'check',
-          fallback: '⏭️',
+          text: '⏭️ Пропустить',
           callback_data: 'shop:skip_gift_msg',
           style: 'primary',
         },
         {
-          text: 'Отмена',
-          icon: 'alert',
-          fallback: '⚠️',
+          text: '❌ Отмена',
           callback_data: 'shop:cancel',
           style: 'danger',
         },
@@ -574,9 +617,7 @@ async function promptShopPhoto(env, user, chatId, msgId = null) {
       },
       richButtonsRow([
         {
-          text: 'Отмена',
-          icon: 'alert',
-          fallback: '⚠️',
+          text: '❌ Отмена',
           callback_data: 'shop:cancel',
           style: 'danger',
         },
@@ -602,9 +643,7 @@ async function promptShopTitle(env, user, chatId, msgId = null) {
       },
       richButtonsRow([
         {
-          text: 'Отмена',
-          icon: 'alert',
-          fallback: '⚠️',
+          text: '❌ Отмена',
           callback_data: 'shop:cancel',
           style: 'danger',
         },
@@ -630,16 +669,12 @@ async function promptShopDesc(env, user, chatId) {
       },
       richButtonsRow([
         {
-          text: 'Пропустить описание',
-          icon: 'check',
-          fallback: '✅',
+          text: '⏭️ Пропустить',
           callback_data: 'shop:skip_desc',
           style: 'primary',
         },
         {
-          text: 'Отмена',
-          icon: 'alert',
-          fallback: '⚠️',
+          text: '❌ Отмена',
           callback_data: 'shop:cancel',
           style: 'danger',
         },
@@ -662,26 +697,52 @@ async function handleTikTokInput(env, user, message) {
     return;
   }
 
+  const verifiedOwnerId = await findUserIdByTikTokHandle(kv, handle);
+  if (verifiedOwnerId && String(verifiedOwnerId) !== String(user.id)) {
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      `${tgEmoji('lock', '🔒')} Профиль @${escapeHtml(handle)} уже подтверждён за другим пользователем Telegram. Если это ваш аккаунт, напишите в /feedback.`,
+    );
+    return;
+  }
+
+  const wasVerified = Boolean(user.tiktok?.verified);
   if (user.tiktok?.handle && user.tiktok.handle !== handle) {
-    await unbindTikTokHandleOwner(kv, user.tiktok.handle);
+    await unbindTikTokHandleOwner(kv, user.tiktok.handle, user.id);
+    await deleteVerifyRequest(kv, user.id);
   }
 
   user.state = null;
+  user.lastProofGroupId = null;
   user.tiktok = {
     handle,
     nickname: null,
     verified: false,
     linkedAt: Date.now(),
   };
+  if (wasVerified) {
+    user.badge = 'Пользователь';
+    user.badgeIcon = null;
+    user.badgeDescription = null;
+  }
 
-  await bindTikTokHandleOwner(kv, handle, user.id);
-
-  const badgesConfig = await fetchClientBadges(repo, kv);
-  const clientBadge = resolveClientBadge(badgesConfig, handle);
   await saveUser(kv, user);
 
-  const view = renderTikTokAccount(user, clientBadge);
+  const view = renderTikTokAccount(user, []);
   await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
+
+  if (user.pendingContestId) {
+    const joinRes = await tryJoinContest(env, user.pendingContestId, user);
+    if (joinRes.ok) {
+      user.pendingContestId = null;
+      await saveUser(kv, user);
+    }
+    if (joinRes.contest) {
+      const cView = renderUserContestStatusCard(joinRes.contest, joinRes);
+      await sendRichMessage(env.BOT_TOKEN, message.chat.id, cView.rich_message);
+    }
+  }
 }
 
 async function handleTikTokProof(env, user, message) {
@@ -712,9 +773,7 @@ async function handleTikTokProof(env, user, message) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'tiktok:cancel',
             style: 'danger',
           },
@@ -775,16 +834,12 @@ async function handleTikTokProof(env, user, message) {
     richTable(rows),
     richButtonsRow([
       {
-        text: `Подтвердить @${user.tiktok.handle}`,
-        icon: 'check',
-        fallback: '✅',
+        text: `✅ Принять @${user.tiktok.handle}`,
         callback_data: `admin:tt_approve:${user.id}`,
         style: 'success',
       },
       {
-        text: 'Отклонить',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отклонить',
         callback_data: `admin:tt_reject:${user.id}`,
         style: 'danger',
       },
@@ -812,15 +867,11 @@ async function handleTikTokProof(env, user, message) {
       },
       richButtonsRow([
         {
-          text: 'Профиль TikTok',
-          icon: 'key',
-          fallback: '🔑',
+          text: '🔗 TikTok',
           callback_data: 'menu:tiktok',
         },
         {
-          text: 'На главную',
-          icon: 'home',
-          fallback: '🏠',
+          text: '🏠 Главная',
           callback_data: 'menu:home',
         },
       ]),
@@ -868,6 +919,110 @@ async function handleCallbackQuery(env, query) {
       show_alert: true,
     });
   };
+
+  // Участие в конкурсе (кнопка на посте в канале)
+  if (data.startsWith('contest:join:')) {
+    const contestId = data.slice('contest:join:'.length);
+    const res = await tryJoinContest(env, contestId, user);
+    if (!res.ok && (res.code === 'need_tiktok' || res.code === 'need_verified_tiktok')) {
+      user.pendingContestId = Number.parseInt(contestId, 10) || null;
+      await saveUser(kv, user);
+    }
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: res.message,
+      show_alert: true,
+    });
+    return;
+  }
+
+  // Повторная проверка участия из ЛС бота
+  if (data.startsWith('contest:join_dm:')) {
+    const contestId = data.slice('contest:join_dm:'.length);
+    const res = await tryJoinContest(env, contestId, user);
+    if (res.ok) {
+      user.pendingContestId = null;
+      await saveUser(kv, user);
+    }
+    if (res.contest) {
+      const view = renderUserContestStatusCard(res.contest, res);
+      await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    }
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: res.ok ? 'Участие подтверждено!' : res.message,
+      ...(!res.ok ? { show_alert: true } : {}),
+    });
+    return;
+  }
+
+  // Получение приза победителем по кнопке в ЛС (0 ⭐)
+  if (data.startsWith('contest:claim:')) {
+    if (user.banned) {
+      await denyCallback(`Ограничен доступ: ${user.banned.reason || 'блокировка'}`);
+      return;
+    }
+    const parts = data.split(':');
+    const promoCode = parts[3] || '';
+    if (!promoCode) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+        text: 'Промокод не найден.',
+        show_alert: true,
+      });
+      return;
+    }
+    if (user.activePromo?.code !== promoCode) {
+      const redeemed = await redeemPromo(kv, promoCode, user.id);
+      if (!redeemed.ok) {
+        await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+          text: redeemed.reason,
+          show_alert: true,
+        });
+        return;
+      }
+      user.activePromo = {
+        code: redeemed.promo.code,
+        kind: redeemed.promo.kind,
+        value: redeemed.promo.value,
+        badgeDurationDays: Number(redeemed.promo.badgeDurationDays) || 0,
+      };
+    }
+
+    const kind = user.activePromo.kind === 'free_standard' ? 'standard' : 'custom';
+    const baseStars = kind === 'custom' ? CUSTOM_BADGE_STARS : STANDARD_BADGE_STARS;
+    const stars = computeDiscountedStars(baseStars, user.activePromo, kind);
+    user.draftOrder = {
+      kind,
+      stars,
+      baseStars,
+      promoCode: user.activePromo.code,
+      badgeDurationDays: Number(user.activePromo.badgeDurationDays) || 0,
+      isGift: false,
+      giftMessage: '',
+      handle: user.tiktok?.verified ? user.tiktok.handle : null,
+      title: null,
+      description: '',
+      photoFileId: null,
+      photoIsDocument: false,
+    };
+    user.pendingContestId = null;
+    await saveUser(kv, user);
+
+    if (user.draftOrder.handle) {
+      if (kind === 'custom') {
+        await promptShopPhoto(env, user, chatId, msgId);
+      } else {
+        user.state = null;
+        await saveUser(kv, user);
+        const view = renderShopOrderPreview(user.draftOrder);
+        await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+      }
+    } else {
+      await promptShopHandle(env, user, chatId, msgId);
+    }
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Промокод ${user.activePromo.code} применён (0 ⭐)!`,
+    });
+    return;
+  }
 
   if (data.startsWith('menu:') && data !== 'menu:admin') {
     if (user.state || user.replyTargetTicketId) {
@@ -1043,9 +1198,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Назад',
-            icon: 'alert',
-            fallback: '◀️',
+            text: '◀️ Назад',
             callback_data: 'menu:community',
           },
         ]),
@@ -1091,9 +1244,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Назад в магазин',
-            icon: 'star',
-            fallback: '⭐',
+            text: '⭐ Магазин',
             callback_data: 'menu:shop',
           },
         ]),
@@ -1162,6 +1313,7 @@ async function handleCallbackQuery(env, query) {
       stars,
       baseStars,
       promoCode: applied ? user.activePromo?.code || null : null,
+      badgeDurationDays: applied ? Number(user.activePromo?.badgeDurationDays) || 0 : 0,
       isGift,
       giftMessage: '',
       handle: prefilledHandle,
@@ -1179,7 +1331,7 @@ async function handleCallbackQuery(env, query) {
       } else {
         await promptShopPhoto(env, user, chatId, msgId);
       }
-    } else if (!isGift && user.tiktok?.handle) {
+    } else if (!isGift && user.tiktok?.verified && user.tiktok?.handle) {
       await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
         blocks: [
           richTitle(
@@ -1197,24 +1349,18 @@ async function handleCallbackQuery(env, query) {
           },
           richButtonsRow([
             {
-              text: `Использовать @${user.tiktok.handle}`,
-              icon: 'check',
-              fallback: '✅',
+              text: `👤 Мой @${user.tiktok.handle}`,
               callback_data: 'shop:use_my_tt',
               style: 'primary',
             },
           ]),
           richButtonsRow([
             {
-              text: 'Указать другой @ник',
-              icon: 'key',
-              fallback: '🔑',
+              text: '🔍 Другой @ник',
               callback_data: 'shop:enter_tt',
             },
             {
-              text: 'Отмена',
-              icon: 'alert',
-              fallback: '⚠️',
+              text: '❌ Отмена',
               callback_data: 'shop:cancel',
               style: 'danger',
             },
@@ -1229,7 +1375,7 @@ async function handleCallbackQuery(env, query) {
   }
 
   if (data === 'shop:use_my_tt') {
-    if (!user.draftOrder || !user.tiktok?.handle) {
+    if (!user.draftOrder || !user.tiktok?.verified || !user.tiktok?.handle) {
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
         text: 'Начните оформление заново',
         show_alert: true,
@@ -1357,6 +1503,7 @@ async function handleCallbackQuery(env, query) {
       giftMessage: draft.giftMessage || '',
       promoCode: draft.promoCode || null,
       isFreePromo,
+      badgeDurationDays: Number(draft.badgeDurationDays) || 0,
       status: isFreePromo ? 'pending_review' : 'awaiting_payment',
     });
 
@@ -1371,9 +1518,11 @@ async function handleCallbackQuery(env, query) {
       user.state = null;
       await saveUser(kv, user);
 
-      const autoIssued =
-        order.kind === 'standard' &&
-        (await approveOrder(env, order.id, null, { auto: true, skipBuyerMessage: true })).ok;
+      const autoIssued = (
+        await approveOrder(env, order.id, null, { auto: true, skipBuyerMessage: true })
+      ).ok;
+      const badgeLabel =
+        order.kind === 'custom' ? `Значок «${order.title}»` : 'Значок «Поддержал проект»';
 
       await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
         blocks: [
@@ -1388,30 +1537,26 @@ async function handleCallbackQuery(env, query) {
             type: 'paragraph',
             text: autoIssued
               ? [
-                  'Значок «Поддержал проект» для ',
+                  `${badgeLabel} для `,
                   { type: 'code', text: `@${order.handle}` },
                   ' сразу добавлен в ',
                   { type: 'code', text: 'badges.json' },
                   ' и скоро появится у всех пользователей TikTok Octo.',
                 ]
               : [
-                  'Бесплатный значок для ',
+                  'Не удалось опубликовать значок для ',
                   { type: 'code', text: `@${order.handle}` },
-                  ' отправлен на быструю проверку модератору.',
+                  ' автоматически — администратор уже уведомлён и завершит выдачу вручную.',
                 ],
           },
           richButtonsRow([
             {
-              text: 'Мои заказы',
-              icon: 'star',
-              fallback: '⭐',
+              text: '🧾 Заказы',
               callback_data: 'shop:my_orders',
               style: 'primary',
             },
             {
-              text: 'На главную',
-              icon: 'home',
-              fallback: '🏠',
+              text: '🏠 Главная',
               callback_data: 'menu:home',
             },
           ]),
@@ -1423,7 +1568,7 @@ async function handleCallbackQuery(env, query) {
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
         text: autoIssued
           ? `Значок по заказу #${order.id} выдан`
-          : `Заказ #${order.id} отправлен на проверку`,
+          : `Заказ #${order.id} передан администратору`,
       });
       return;
     }
@@ -1549,15 +1694,11 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Мои заказы',
-            icon: 'docs',
-            fallback: '📖',
+            text: '🧾 Заказы',
             callback_data: 'shop:my_orders',
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -1590,9 +1731,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'tiktok:cancel',
             style: 'danger',
           },
@@ -1649,9 +1788,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'tiktok:cancel',
             style: 'danger',
           },
@@ -1691,11 +1828,19 @@ async function handleCallbackQuery(env, query) {
   }
 
   if (data === 'tiktok:unlink') {
+    const wasVerified = Boolean(user.tiktok?.verified);
     if (user.tiktok?.handle) {
-      await unbindTikTokHandleOwner(kv, user.tiktok.handle);
+      await unbindTikTokHandleOwner(kv, user.tiktok.handle, user.id);
     }
+    await deleteVerifyRequest(kv, user.id);
     user.tiktok = null;
     user.state = null;
+    user.lastProofGroupId = null;
+    if (wasVerified) {
+      user.badge = 'Пользователь';
+      user.badgeIcon = null;
+      user.badgeDescription = null;
+    }
     await saveUser(kv, user);
     await openTikTokScreen(env, user, chatId, msgId);
     await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'TikTok аккаунт отвязан' });
@@ -1713,6 +1858,14 @@ async function handleCallbackQuery(env, query) {
     if (!targetUser.tiktok?.handle) {
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
         text: 'У пользователя нет привязанного TikTok',
+        show_alert: true,
+      });
+      return;
+    }
+    const verifiedOwnerId = await findUserIdByTikTokHandle(kv, targetUser.tiktok.handle);
+    if (verifiedOwnerId && String(verifiedOwnerId) !== String(targetId)) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+        text: `Этот TikTok уже подтверждён за ID ${verifiedOwnerId}. Сначала снимите привязку в его досье.`,
         show_alert: true,
       });
       return;
@@ -1752,9 +1905,7 @@ async function handleCallbackQuery(env, query) {
           ? [
               richButtonsRow([
                 {
-                  text: `Выдать бейдж @${targetUser.tiktok.handle}`,
-                  icon: 'star',
-                  fallback: '⭐',
+                  text: `🏅 Бейдж @${targetUser.tiktok.handle}`,
                   callback_data: `admin:grant_for:${targetUser.tiktok.handle}`,
                   style: 'primary',
                 },
@@ -1775,6 +1926,21 @@ async function handleCallbackQuery(env, query) {
           ? `\n${tgEmoji('star', '⭐')} Применён бейдж: <b>${escapeHtml(clientBadge.title)}</b>`
           : ''),
     ).catch(() => {});
+
+    if (targetUser.pendingContestId) {
+      const joinRes = await tryJoinContest(env, targetUser.pendingContestId, targetUser).catch(
+        () => null,
+      );
+      if (joinRes?.ok) {
+        targetUser.pendingContestId = null;
+        await saveUser(kv, targetUser);
+      }
+      if (joinRes?.contest) {
+        const cView = renderUserContestStatusCard(joinRes.contest, joinRes);
+        await sendRichMessage(env.BOT_TOKEN, targetId, cView.rich_message).catch(() => {});
+      }
+    }
+
     await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Аккаунт подтверждён' });
     return;
   }
@@ -1785,7 +1951,21 @@ async function handleCallbackQuery(env, query) {
       return;
     }
     const targetId = data.slice('admin:tt_reject:'.length);
+    const targetUser = await getUser(kv, targetId);
+    const rejectedHandle = targetUser.tiktok?.handle || null;
     await deleteVerifyRequest(kv, targetId);
+    if (rejectedHandle && !targetUser.tiktok?.verified) {
+      await unbindTikTokHandleOwner(kv, rejectedHandle, targetId);
+      targetUser.tiktok = null;
+      if (targetUser.state === 'awaiting_tiktok_proof') {
+        targetUser.state = null;
+      }
+      targetUser.lastProofGroupId = null;
+      targetUser.badge = 'Пользователь';
+      targetUser.badgeIcon = null;
+      targetUser.badgeDescription = null;
+      await saveUser(kv, targetUser);
+    }
 
     const reviewerName = staff.username ? `@${staff.username}` : staff.firstName || staff.userId;
     await incrementStaffKpi(kv, staff.userId, 'verificationsReviewed');
@@ -1793,7 +1973,7 @@ async function handleCallbackQuery(env, query) {
       actorId: staff.userId,
       actorName: reviewerName,
       action: 'Отклонил TikTok',
-      target: String(targetId),
+      target: rejectedHandle ? `@${rejectedHandle} (${targetId})` : String(targetId),
     });
 
     const resultCard = {
@@ -1802,7 +1982,7 @@ async function handleCallbackQuery(env, query) {
           type: 'paragraph',
           text: [
             richEmoji('alert', '⚠️'),
-            ` Заявка на привязку TikTok для ${targetId} отклонена (${reviewerName}).`,
+            ` Заявка на привязку TikTok${rejectedHandle ? ` @${rejectedHandle}` : ''} для ${targetId} отклонена (${reviewerName}). Неподтверждённая привязка снята.`,
           ],
         },
       ],
@@ -1816,21 +1996,57 @@ async function handleCallbackQuery(env, query) {
           type: 'paragraph',
           text: [
             richEmoji('alert', '⚠️'),
-            ' Заявка на подтверждение TikTok отклонена модератором. Убедитесь, что на скриншоте чётко виден ваш @username и экран редактирования профиля, и попробуйте снова.',
+            ' Заявка на подтверждение TikTok отклонена модератором, неподтверждённая привязка снята. Укажите свой @username и прикрепите скриншот экрана редактирования профиля.',
           ],
         },
         richButtonsRow([
           {
-            text: 'Отправить заново',
-            icon: 'check',
-            fallback: '✅',
-            callback_data: 'tiktok:request_verify',
+            text: '🔗 Привязать TikTok',
+            callback_data: 'tiktok:link',
             style: 'primary',
           },
         ]),
       ],
     }).catch(() => {});
-    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Отклонено' });
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Отклонено, привязка снята' });
+    return;
+  }
+
+  if (data.startsWith('admin:tt_unlink:')) {
+    if (!hasPermission(staff, 'verify')) {
+      await denyCallback('Нет права на управление привязкой TikTok');
+      return;
+    }
+    const targetId = data.slice('admin:tt_unlink:'.length);
+    const targetUser = await getUser(kv, targetId);
+    const prevHandle = targetUser.tiktok?.handle || null;
+    if (prevHandle) {
+      await unbindTikTokHandleOwner(kv, prevHandle, targetId);
+    }
+    await deleteVerifyRequest(kv, targetId);
+    targetUser.tiktok = null;
+    if (targetUser.state === 'awaiting_tiktok_proof') {
+      targetUser.state = null;
+    }
+    targetUser.lastProofGroupId = null;
+    targetUser.badge = 'Пользователь';
+    targetUser.badgeIcon = null;
+    targetUser.badgeDescription = null;
+    await saveUser(kv, targetUser);
+
+    const reviewerName = staff.username ? `@${staff.username}` : staff.firstName || staff.userId;
+    await appendAuditLog(kv, {
+      actorId: staff.userId,
+      actorName: reviewerName,
+      action: 'Снял привязку TikTok',
+      target: prevHandle ? `@${prevHandle} (${targetId})` : String(targetId),
+    });
+
+    const view = await buildDossierView(env, targetUser, staff);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: prevHandle ? `Привязка @${prevHandle} снята` : 'Привязка снята',
+    });
     return;
   }
 
@@ -1928,6 +2144,7 @@ async function handleCallbackQuery(env, query) {
     const note = REVISION_PRESETS[idx] || REVISION_PRESETS[0];
     user.state = null;
     user.pendingReviewOrderId = null;
+    user.editingContest = null;
     await saveUser(kv, user);
 
     const res = await requestOrderRevision(env, orderId, staff, note);
@@ -1967,6 +2184,7 @@ async function handleCallbackQuery(env, query) {
     const note = REFUND_PRESETS[idx] || REFUND_PRESETS[0];
     user.state = null;
     user.pendingReviewOrderId = null;
+    user.editingContest = null;
     await saveUser(kv, user);
 
     const res = await rejectAndRefundOrder(env, orderId, staff, note);
@@ -2013,9 +2231,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'staff:list',
             style: 'danger',
           },
@@ -2224,9 +2440,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
           },
@@ -2336,6 +2550,719 @@ async function handleCallbackQuery(env, query) {
     return;
   }
 
+  // Админ: Конкурсы и розыгрыши
+  if (data === 'admin:contests') {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    user.state = null;
+    user.editingContest = null;
+    await saveUser(kv, user);
+    const contests = await listContests(kv);
+    const view = renderAdminContestsList(contests);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data === 'contest:create') {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права создавать конкурсы');
+      return;
+    }
+    const contest = await createContestDraft(kv, staff.userId);
+    const view = renderAdminContestCard(contest);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: `Создан черновик #${contest.id}` });
+    return;
+  }
+
+  if (data.startsWith('contest:view:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const cid = data.slice('contest:view:'.length);
+    const contest = await getContest(kv, cid);
+    if (!contest) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+        text: 'Конкурс не найден',
+        show_alert: true,
+      });
+      return;
+    }
+    user.state = null;
+    user.editingContest = null;
+    await saveUser(kv, user);
+    const view = renderAdminContestCard(contest);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:prize_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:prize_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestPrizeMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_prize_kind:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, kind] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest || !CONTEST_PRIZE_KINDS[kind]) return;
+    contest.prizeKind = kind;
+    contest.prizeText = CONTEST_PRIZE_KINDS[kind].defaultText;
+    if (kind === 'custom_text') contest.autoIssuePromo = false;
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestPrizeMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Тип приза обновлён' });
+    return;
+  }
+
+  if (data.startsWith('contest:toggle_autopromo:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:toggle_autopromo:'.length));
+    if (!contest) return;
+    contest.autoIssuePromo = !contest.autoIssuePromo;
+    await saveContest(kv, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestPrizeMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: contest.autoIssuePromo ? 'Авто-промокод включён' : 'Авто-промокод выключен',
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:prize_days_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:prize_days_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestPrizeDaysMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_prize_days:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, daysRaw] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    contest.prizeBadgeDays = Math.max(0, Math.min(365, Number.parseInt(daysRaw, 10) || 0));
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestPrizeMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text:
+        contest.prizeBadgeDays > 0 ? `Значок на ${contest.prizeBadgeDays} дн.` : 'Значок навсегда',
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:limit_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:limit_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestLimitMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_limit:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, limitRaw] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    const n = Number.parseInt(limitRaw, 10) || 0;
+    contest.maxParticipants = n > 0 ? Math.min(100000, n) : null;
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: contest.maxParticipants ? `Лимит: ${contest.maxParticipants}` : 'Без лимита участников',
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:winners_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:winners_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestWinnersMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_winners:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, countRaw] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    contest.winnersCount = Math.max(1, Math.min(50, Number.parseInt(countRaw, 10) || 1));
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Победителей: ${contest.winnersCount}`,
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:channel_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:channel_menu:'.length));
+    if (!contest) return;
+    const savedChannels = await listAuthorizedContestChannels(kv);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestChannelMenu(contest, savedChannels).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_channel:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, targetChanId] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    const savedChannels = await listAuthorizedContestChannels(kv);
+    const ch = savedChannels.find((c) => String(c.id) === String(targetChanId));
+    if (!ch) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+        text: 'Канал не найден в списке',
+        show_alert: true,
+      });
+      return;
+    }
+    contest.channelId = String(ch.id);
+    contest.channelUsername = ch.username || null;
+    contest.channelTitle = ch.title || null;
+    await saveContest(kv, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Канал: ${ch.username ? `@${ch.username}` : ch.title}`,
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:time_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:time_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestTimeMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:set_time:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, preset] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    const parsed = parseContestDurationOrDate(preset);
+    if (!parsed.ok) return;
+    contest.endsAt = parsed.endsAt;
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Срок обновлён' });
+    return;
+  }
+
+  if (data.startsWith('contest:rules_menu:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:rules_menu:'.length));
+    if (!contest) return;
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestRulesMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:cycle_tiktok:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:cycle_tiktok:'.length));
+    if (!contest) return;
+    if (!contest.requireTikTok) {
+      contest.requireTikTok = true;
+      contest.requireVerifiedTikTok = false;
+    } else if (!contest.requireVerifiedTikTok) {
+      contest.requireTikTok = true;
+      contest.requireVerifiedTikTok = true;
+    } else {
+      contest.requireTikTok = false;
+      contest.requireVerifiedTikTok = false;
+    }
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestRulesMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Условие TikTok обновлено' });
+    return;
+  }
+
+  if (data.startsWith('contest:toggle_sub:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:toggle_sub:'.length));
+    if (!contest) return;
+    contest.requireChannelSub = !contest.requireChannelSub;
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestRulesMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:toggle_pin:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:toggle_pin:'.length));
+    if (!contest) return;
+    contest.pinPost = !contest.pinPost;
+    await saveContest(kv, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestRulesMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:clear_extra_subs:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:clear_extra_subs:'.length));
+    if (!contest) return;
+    contest.extraSubChannels = [];
+    await saveContest(kv, contest);
+    if (contest.status === 'active') await syncContestChannelPost(env, contest);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestRulesMenu(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Доп. каналы очищены' });
+    return;
+  }
+
+  if (data.startsWith('contest:edit:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , field, cid] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+
+    const prompts = {
+      title: 'Отправьте новый заголовок конкурса (от 2 до 100 символов).',
+      desc: 'Отправьте новое описание конкурса (до 1200 символов).',
+      prize_text: 'Отправьте текст приза, который отобразится в посте и у победителей.',
+      winners: 'Отправьте количество победителей (число от 1 до 50).',
+      limit: 'Отправьте максимальное число участников (от 1 до 100000) или 0 для снятия лимита.',
+      channel:
+        'Отправьте @username канала (например @octo_news), ссылку t.me/канал, ID (-100...) или перешлите любой пост из нужного канала. Бот должен быть админом этого канала.',
+      photo: 'Пришлите картинку (фото или файл PNG/JPG/WebP/GIF) для шапки поста в канале.',
+      time: 'Отправьте длительность (например 2ч, 3д, 30м), дату по МСК (например 25.12.2026 20:00) или слово «вручную».',
+      button: 'Отправьте новый текст кнопки участия в канале (например «Участвовать»).',
+      extra_subs:
+        'Отправьте @username или ID (-100...) доп. каналов подписки (через пробел или запятую). Бот должен состоять в них для проверки.',
+      remove_part:
+        'Отправьте Telegram ID, @username в Telegram или @ник в TikTok участника, которого нужно убрать из конкурса.',
+    };
+    if (!prompts[field]) return;
+
+    user.state = 'awaiting_contest_edit';
+    user.editingContest = { id: contest.id, field };
+    await saveUser(kv, user);
+
+    const cancelRow = [
+      { text: '❌ Отмена', callback_data: `contest:view:${contest.id}`, style: 'danger' },
+    ];
+    if (field === 'photo' && contest.photoFileId) {
+      cancelRow.unshift({
+        text: '🗑️ Убрать фото',
+        callback_data: `contest:remove_photo:${contest.id}`,
+      });
+    }
+
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
+      blocks: [
+        richTitle('sparkle', '✏️', `Настройка конкурса #${contest.id}`),
+        { type: 'paragraph', text: prompts[field] },
+        richButtonsRow(cancelRow),
+      ],
+    });
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:remove_photo:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:remove_photo:'.length));
+    if (!contest) return;
+    contest.photoFileId = null;
+    await saveContest(kv, contest);
+    user.state = null;
+    user.editingContest = null;
+    await saveUser(kv, user);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Картинка удалена' });
+    return;
+  }
+
+  if (data.startsWith('contest:preview:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:preview:'.length));
+    if (!contest) return;
+    const botUsername = await resolveBotUsername(env);
+    const previewHtml = buildContestPostHtml(contest);
+    const previewMarkup = buildContestReplyMarkup({ ...contest, status: 'active' }, botUsername);
+    if (contest.photoFileId) {
+      await sendPhoto(env.BOT_TOKEN, chatId, contest.photoFileId, {
+        caption: previewHtml,
+        reply_markup: previewMarkup,
+      });
+    } else {
+      await sendMessage(env.BOT_TOKEN, chatId, previewHtml, { reply_markup: previewMarkup });
+    }
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Предпросмотр отправлен' });
+    return;
+  }
+
+  if (data.startsWith('contest:publish:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права публиковать конкурсы');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:publish:'.length));
+    if (!contest) return;
+    const res = await publishContestToChannel(env, contest, staff);
+    if (!res.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: res.reason, show_alert: true });
+      return;
+    }
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(res.contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Конкурс опубликован в канал!' });
+    return;
+  }
+
+  if (data.startsWith('contest:sync_post:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:sync_post:'.length));
+    if (!contest) return;
+    await syncContestChannelPost(env, contest, { markupOnly: false });
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Пост в канале обновлён' });
+    return;
+  }
+
+  if (data.startsWith('contest:participants:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, pageRaw] = data.split(':');
+    const contest = await getContest(kv, cid);
+    if (!contest) return;
+    const participants = await listContestParticipants(kv, contest.id);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestParticipantsPage(contest, participants, Number.parseInt(pageRaw, 10) || 0)
+        .rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:rm_part:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const [, , cid, uid, pageRaw] = data.split(':');
+    const res = await removeContestParticipant(env, cid, uid, staff);
+    if (!res.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: res.reason, show_alert: true });
+      return;
+    }
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestParticipantsPage(
+        res.contest,
+        res.participants,
+        Number.parseInt(pageRaw, 10) || 0,
+      ).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Участник убран из конкурса' });
+    return;
+  }
+
+  if (data.startsWith('contest:finish_confirm:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права завершать конкурсы');
+      return;
+    }
+    const contest = await getContest(kv, data.slice('contest:finish_confirm:'.length));
+    if (!contest) return;
+    const participants = await listContestParticipants(kv, contest.id);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderContestFinishConfirm(contest, participants.length).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('contest:finish_run:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права завершать конкурсы');
+      return;
+    }
+    const cid = data.slice('contest:finish_run:'.length);
+    const res = await finishContest(env, cid, staff);
+    if (!res.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: res.reason, show_alert: true });
+      return;
+    }
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(res.contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Завершён! Победителей: ${res.winners.length}`,
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:reroll:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const cid = data.slice('contest:reroll:'.length);
+    const res = await rerollContestWinner(env, cid, staff);
+    if (!res.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: res.reason, show_alert: true });
+      return;
+    }
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(res.contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Выбран новый победитель!`,
+    });
+    return;
+  }
+
+  if (data.startsWith('contest:cancel:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права управлять конкурсами');
+      return;
+    }
+    const cid = data.slice('contest:cancel:'.length);
+    const res = await cancelContest(env, cid, staff);
+    if (!res.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: res.reason, show_alert: true });
+      return;
+    }
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestCard(res.contest).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Конкурс отменён' });
+    return;
+  }
+
+  if (data.startsWith('contest:delete:')) {
+    if (!hasPermission(staff, 'contests')) {
+      await denyCallback('Нет права удалять конкурсы');
+      return;
+    }
+    const cid = data.slice('contest:delete:'.length);
+    await deleteContest(kv, cid);
+    await appendAuditLog(kv, {
+      actorId: staff.userId,
+      actorName: staff.username ? `@${staff.username}` : staff.firstName || staff.userId,
+      action: `Удалил конкурс #${cid}`,
+    });
+    const contests = await listContests(kv);
+    await editRichMessage(
+      env.BOT_TOKEN,
+      chatId,
+      msgId,
+      renderAdminContestsList(contests).rich_message,
+    );
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: `Конкурс #${cid} удалён` });
+    return;
+  }
+
   if (data === 'admin:macros') {
     if (!hasPermission(staff, 'tickets')) {
       await denyCallback('Нет доступа к макросам');
@@ -2372,9 +3299,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:macros',
             style: 'danger',
           },
@@ -2448,9 +3373,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
           },
@@ -2478,8 +3401,17 @@ async function handleCallbackQuery(env, query) {
     user.grantTargetHandle = targetHandle;
     if (!user.grantMode) user.grantMode = 'append';
     await saveUser(kv, user);
-    const badgesConfig = await fetchClientBadges(repo, kv);
-    const view = renderAdminGrantRoleMenu(badgesConfig, targetHandle, user.grantMode);
+    const [badgesConfig, tempBadges] = await Promise.all([
+      fetchClientBadges(repo, kv),
+      listTempBadges(kv, targetHandle),
+    ]);
+    const view = renderAdminGrantRoleMenu(
+      badgesConfig,
+      targetHandle,
+      user.grantMode,
+      user.grantDurationMs || 0,
+      tempBadges,
+    );
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id);
     return;
@@ -2492,12 +3424,103 @@ async function handleCallbackQuery(env, query) {
     }
     user.grantMode = user.grantMode === 'replace' ? 'append' : 'replace';
     await saveUser(kv, user);
-    const badgesConfig = await fetchClientBadges(repo, kv);
-    const view = renderAdminGrantRoleMenu(badgesConfig, user.grantTargetHandle, user.grantMode);
+    const [badgesConfig, tempBadges] = await Promise.all([
+      fetchClientBadges(repo, kv),
+      listTempBadges(kv, user.grantTargetHandle),
+    ]);
+    const view = renderAdminGrantRoleMenu(
+      badgesConfig,
+      user.grantTargetHandle,
+      user.grantMode,
+      user.grantDurationMs || 0,
+      tempBadges,
+    );
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id, {
       text: user.grantMode === 'append' ? 'Режим: добавить рядом' : 'Режим: заменить текущие',
     });
+    return;
+  }
+
+  if (data === 'admin:grant_ttl_menu') {
+    if (!hasPermission(staff, 'badges') || !user.grantTargetHandle) {
+      await denyCallback();
+      return;
+    }
+    const view = renderAdminGrantDurationMenu(user.grantTargetHandle, user.grantDurationMs || 0);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
+    return;
+  }
+
+  if (data.startsWith('admin:grant_ttl_set:')) {
+    if (!hasPermission(staff, 'badges') || !user.grantTargetHandle) {
+      await denyCallback();
+      return;
+    }
+    const spec = data.slice('admin:grant_ttl_set:'.length);
+    const parsedTtl = parseBadgeDuration(spec);
+    if (!parsedTtl.ok) {
+      await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+        text: parsedTtl.reason,
+        show_alert: true,
+      });
+      return;
+    }
+    user.grantDurationMs = parsedTtl.durationMs;
+    await saveUser(kv, user);
+    const [badgesConfig, tempBadges] = await Promise.all([
+      fetchClientBadges(repo, kv),
+      listTempBadges(kv, user.grantTargetHandle),
+    ]);
+    const view = renderAdminGrantRoleMenu(
+      badgesConfig,
+      user.grantTargetHandle,
+      user.grantMode || 'append',
+      user.grantDurationMs || 0,
+      tempBadges,
+    );
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
+    await answerCallbackQuery(env.BOT_TOKEN, query.id, {
+      text: `Срок: ${formatDurationShort(user.grantDurationMs)}`,
+    });
+    return;
+  }
+
+  if (data === 'admin:grant_ttl_custom') {
+    if (!hasPermission(staff, 'badges') || !user.grantTargetHandle) {
+      await denyCallback();
+      return;
+    }
+    user.state = 'awaiting_admin_grant_ttl';
+    await saveUser(kv, user);
+    await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
+      blocks: [
+        richTitle('bell', '⏳', `Срок значка для @${user.grantTargetHandle}`),
+        {
+          type: 'paragraph',
+          text: [
+            'Отправьте срок действия значка: например ',
+            { type: 'code', text: '3' },
+            ' (дня), ',
+            { type: 'code', text: '3д' },
+            ', ',
+            { type: 'code', text: '12ч' },
+            ' или ',
+            { type: 'code', text: 'навсегда' },
+            '.',
+          ],
+        },
+        richButtonsRow([
+          {
+            text: '❌ Отмена',
+            callback_data: `admin:grant_for:${user.grantTargetHandle}`,
+            style: 'danger',
+          },
+        ]),
+      ],
+    });
+    await answerCallbackQuery(env.BOT_TOKEN, query.id);
     return;
   }
 
@@ -2517,7 +3540,15 @@ async function handleCallbackQuery(env, query) {
     }
 
     const mode = user.grantMode || 'append';
-    const res = await grantBadgeAndSync({ env, handle: targetHandle, role: roleKey, mode });
+    const durationMs = Number(user.grantDurationMs) || 0;
+    const res = await grantBadgeAndSync({
+      env,
+      handle: targetHandle,
+      role: roleKey,
+      mode,
+      durationMs,
+      grantedBy: staff.userId,
+    });
     if (!res.ok) {
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
         text: res.reason,
@@ -2531,6 +3562,7 @@ async function handleCallbackQuery(env, query) {
       actorName: staff.username ? `@${staff.username}` : staff.firstName || staff.userId,
       action: `Выдал роль ${res.title}`,
       target: `@${res.handle}`,
+      details: res.expiresAt ? formatDurationShort(res.durationMs) : '',
     });
 
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
@@ -2539,28 +3571,30 @@ async function handleCallbackQuery(env, query) {
         richTable([
           ['Профиль', `@${res.handle}`],
           ['Бейдж', res.title],
+          ...(res.expiresAt
+            ? [
+                [
+                  'Срок',
+                  `${formatDurationShort(res.durationMs)} (до ${formatExpiryDateMsk(res.expiresAt)})`,
+                ],
+              ]
+            : []),
           ['Запись', { type: 'code', text: JSON.stringify(res.entry) }],
         ]),
         richButtonsRow([
           {
-            text: 'Открыть коммит на GitHub',
-            icon: 'code',
-            fallback: '💻',
+            text: '💻 Коммит',
             url: res.commitUrl,
             style: 'primary',
           },
         ]),
         richButtonsRow([
           {
-            text: 'Выдать ещё',
-            icon: 'star',
-            fallback: '⭐',
+            text: '🏅 Выдать ещё',
             callback_data: 'admin:grant_start',
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -2589,7 +3623,14 @@ async function handleCallbackQuery(env, query) {
       action: `Сделал главным бейдж #${idx + 1}`,
       target: `@${res.handle}`,
     });
-    const view = renderAdminGrantRoleMenu(res.badgesConfig, res.handle, user.grantMode || 'append');
+    const tempBadges = await listTempBadges(kv, res.handle);
+    const view = renderAdminGrantRoleMenu(
+      res.badgesConfig,
+      res.handle,
+      user.grantMode || 'append',
+      user.grantDurationMs || 0,
+      tempBadges,
+    );
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Бейдж сделан главным' });
     return;
@@ -2614,7 +3655,14 @@ async function handleCallbackQuery(env, query) {
       action: `Снял бейдж #${idx + 1}`,
       target: `@${res.handle}`,
     });
-    const view = renderAdminGrantRoleMenu(res.badgesConfig, res.handle, user.grantMode || 'append');
+    const tempBadges = await listTempBadges(kv, res.handle);
+    const view = renderAdminGrantRoleMenu(
+      res.badgesConfig,
+      res.handle,
+      user.grantMode || 'append',
+      user.grantDurationMs || 0,
+      tempBadges,
+    );
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, view.rich_message);
     await answerCallbackQuery(env.BOT_TOKEN, query.id, { text: 'Бейдж снят' });
     return;
@@ -2642,15 +3690,11 @@ async function handleCallbackQuery(env, query) {
         richTitle('lock', '🔒', `Бейджи сняты с @${res.handle}`),
         richButtonsRow([
           {
-            text: 'Открыть коммит на GitHub',
-            icon: 'code',
-            fallback: '💻',
+            text: '💻 Коммит',
             url: res.commitUrl,
           },
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -2667,6 +3711,7 @@ async function handleCallbackQuery(env, query) {
     }
     user.state = null;
     user.pendingReviewOrderId = null;
+    user.editingContest = null;
     await saveUser(kv, user);
     await sendAdminPanel(env, chatId, msgId, staff);
     await answerCallbackQuery(env.BOT_TOKEN, query.id);
@@ -2756,9 +3801,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
           },
@@ -2802,9 +3845,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
           },
@@ -2858,9 +3899,7 @@ async function handleCallbackQuery(env, query) {
         ]),
         richButtonsRow([
           {
-            text: 'Админ-панель',
-            icon: 'shield',
-            fallback: '🛡️',
+            text: '🛡️ Админка',
             callback_data: 'menu:admin',
             style: 'primary',
           },
@@ -2908,9 +3947,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: `admin:grant_for:${user.grantTargetHandle}`,
             style: 'danger',
           },
@@ -2984,9 +4021,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'Отмена',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отмена',
             callback_data: 'admin:cancel',
             style: 'danger',
           },
@@ -3127,9 +4162,7 @@ async function handleCallbackQuery(env, query) {
         },
         richButtonsRow([
           {
-            text: 'На главную',
-            icon: 'home',
-            fallback: '🏠',
+            text: '🏠 Главная',
             callback_data: 'menu:home',
           },
         ]),
@@ -3226,6 +4259,8 @@ async function handleMessage(env, message) {
     user.giftTargetHandle = null;
     user.grantImageFileId = null;
     user.grantImageIsDocument = false;
+    user.editingContest = null;
+    user.pendingContestId = null;
     await saveUser(kv, user);
     await sendHomeView(env, user, message.chat.id);
     return;
@@ -3341,8 +4376,50 @@ async function handleMessage(env, message) {
       user.grantTargetHandle = targetHandle;
       if (!user.grantMode) user.grantMode = 'append';
       await saveUser(kv, user);
-      const badgesConfig = await fetchClientBadges(repo, kv);
-      const view = renderAdminGrantRoleMenu(badgesConfig, targetHandle, user.grantMode);
+      const [badgesConfig, tempBadges] = await Promise.all([
+        fetchClientBadges(repo, kv),
+        listTempBadges(kv, targetHandle),
+      ]);
+      const view = renderAdminGrantRoleMenu(
+        badgesConfig,
+        targetHandle,
+        user.grantMode,
+        user.grantDurationMs || 0,
+        tempBadges,
+      );
+      await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
+      return;
+    }
+
+    if (user.state === 'awaiting_admin_grant_ttl' && !text.startsWith('/')) {
+      if (!hasPermission(staff, 'badges') || !user.grantTargetHandle) {
+        user.state = null;
+        await saveUser(kv, user);
+        return;
+      }
+      const parsedTtl = parseBadgeDuration(text);
+      if (!parsedTtl.ok) {
+        await sendMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          `${tgEmoji('alert', '⚠️')} ${parsedTtl.reason}`,
+        );
+        return;
+      }
+      user.state = null;
+      user.grantDurationMs = parsedTtl.durationMs;
+      await saveUser(kv, user);
+      const [badgesConfig, tempBadges] = await Promise.all([
+        fetchClientBadges(repo, kv),
+        listTempBadges(kv, user.grantTargetHandle),
+      ]);
+      const view = renderAdminGrantRoleMenu(
+        badgesConfig,
+        user.grantTargetHandle,
+        user.grantMode || 'append',
+        user.grantDurationMs || 0,
+        tempBadges,
+      );
       await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
       return;
     }
@@ -3373,15 +4450,11 @@ async function handleMessage(env, message) {
           richTitle('lock', '🔒', `Бейдж снят с @${res.handle}`),
           richButtonsRow([
             {
-              text: 'Открыть коммит',
-              icon: 'code',
-              fallback: '💻',
+              text: '💻 Коммит',
               url: res.commitUrl,
             },
             {
-              text: 'Админ-панель',
-              icon: 'shield',
-              fallback: '🛡️',
+              text: '🛡️ Админка',
               callback_data: 'menu:admin',
             },
           ]),
@@ -3417,6 +4490,8 @@ async function handleMessage(env, message) {
         title,
         description,
         mode,
+        durationMs: Number(user.grantDurationMs) || 0,
+        grantedBy: staff.userId,
       });
       if (!res.ok) {
         await sendMessage(
@@ -3432,6 +4507,7 @@ async function handleMessage(env, message) {
         actorName: staff.username ? `@${staff.username}` : staff.firstName || staff.userId,
         action: `Выдал кастомный бейдж ${res.title}`,
         target: `@${res.handle}`,
+        details: res.expiresAt ? formatDurationShort(res.durationMs) : '',
       });
 
       await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
@@ -3440,20 +4516,24 @@ async function handleMessage(env, message) {
           richTable([
             ['Профиль', `@${res.handle}`],
             ['Бейдж', res.title],
+            ...(res.expiresAt
+              ? [
+                  [
+                    'Срок',
+                    `${formatDurationShort(res.durationMs)} (до ${formatExpiryDateMsk(res.expiresAt)})`,
+                  ],
+                ]
+              : []),
             ['Иконка', { type: 'code', text: res.icon }],
           ]),
           richButtonsRow([
             {
-              text: 'Открыть коммит',
-              icon: 'code',
-              fallback: '💻',
+              text: '💻 Коммит',
               url: res.commitUrl,
               style: 'primary',
             },
             {
-              text: 'Админ-панель',
-              icon: 'shield',
-              fallback: '🛡️',
+              text: '🛡️ Админка',
               callback_data: 'menu:admin',
             },
           ]),
@@ -3565,6 +4645,8 @@ async function handleMessage(env, message) {
         description,
         accent: 'primary',
         mode,
+        durationMs: Number(user.grantDurationMs) || 0,
+        grantedBy: staff.userId,
       });
       if (!res.ok) {
         await sendMessage(
@@ -3580,6 +4662,7 @@ async function handleMessage(env, message) {
         actorName: staff.username ? `@${staff.username}` : staff.firstName || staff.userId,
         action: `Выдал значок с картинкой ${res.title}`,
         target: `@${res.handle}`,
+        details: res.expiresAt ? formatDurationShort(res.durationMs) : '',
       });
 
       await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
@@ -3588,20 +4671,24 @@ async function handleMessage(env, message) {
           richTable([
             ['Профиль', `@${res.handle}`],
             ['Бейдж', res.title],
+            ...(res.expiresAt
+              ? [
+                  [
+                    'Срок',
+                    `${formatDurationShort(res.durationMs)} (до ${formatExpiryDateMsk(res.expiresAt)})`,
+                  ],
+                ]
+              : []),
             ['Файл', { type: 'code', text: assetPath }],
           ]),
           richButtonsRow([
             {
-              text: 'Открыть коммит',
-              icon: 'code',
-              fallback: '💻',
+              text: '💻 Коммит',
               url: res.commitUrl,
               style: 'primary',
             },
             {
-              text: `Значки @${res.handle}`,
-              icon: 'star',
-              fallback: '⭐',
+              text: `🏅 Бейджи @${res.handle}`,
               callback_data: `admin:grant_for:${res.handle}`,
             },
           ]),
@@ -3698,6 +4785,194 @@ async function handleMessage(env, message) {
       return;
     }
 
+    if (user.state === 'awaiting_contest_edit' && !text.startsWith('/')) {
+      if (!hasPermission(staff, 'contests') || !user.editingContest?.id) {
+        user.state = null;
+        user.editingContest = null;
+        await saveUser(kv, user);
+        return;
+      }
+      const { id: cid, field } = user.editingContest;
+      const contest = await getContest(kv, cid);
+      if (!contest) {
+        user.state = null;
+        user.editingContest = null;
+        await saveUser(kv, user);
+        await sendMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          `${tgEmoji('alert', '⚠️')} Конкурс #${cid} не найден.`,
+        );
+        return;
+      }
+
+      if (field === 'title') {
+        if (text.length < 2 || text.length > 100) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Заголовок должен быть от 2 до 100 символов.`,
+          );
+          return;
+        }
+        contest.title = text;
+      } else if (field === 'desc') {
+        if (text.length < 2 || text.length > 1200) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Описание должно быть от 2 до 1200 символов.`,
+          );
+          return;
+        }
+        contest.description = text;
+      } else if (field === 'prize_text') {
+        if (text.length < 2 || text.length > 200) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Текст приза должен быть от 2 до 200 символов.`,
+          );
+          return;
+        }
+        contest.prizeText = text;
+      } else if (field === 'winners') {
+        const count = Number.parseInt(text, 10);
+        if (!Number.isFinite(count) || count < 1 || count > 50) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Укажите число победителей от 1 до 50.`,
+          );
+          return;
+        }
+        contest.winnersCount = count;
+      } else if (field === 'limit') {
+        const limit = Number.parseInt(text, 10);
+        if (!Number.isFinite(limit) || limit < 0 || limit > 100000) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Укажите число от 1 до 100000 (или 0 без лимита).`,
+          );
+          return;
+        }
+        contest.maxParticipants = limit > 0 ? limit : null;
+      } else if (field === 'button') {
+        if (text.length < 1 || text.length > 48) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Текст кнопки должен быть от 1 до 48 символов.`,
+          );
+          return;
+        }
+        contest.buttonText = text;
+      } else if (field === 'time') {
+        const parsed = parseContestDurationOrDate(text);
+        if (!parsed.ok) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} ${parsed.reason}`,
+          );
+          return;
+        }
+        contest.endsAt = parsed.endsAt;
+      } else if (field === 'photo') {
+        const photo = pickBestPhotoFromMessage(message);
+        if (!photo.ok) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} ${escapeHtml(photo.reason)}`,
+          );
+          return;
+        }
+        contest.photoFileId = photo.fileId;
+      } else if (field === 'channel') {
+        const fwdChat = message.forward_origin?.chat || message.forward_from_chat || null;
+        const resolved = await resolveTelegramChannelInput(env, text, fwdChat);
+        if (!resolved.ok) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} ${escapeHtml(resolved.reason)}`,
+          );
+          return;
+        }
+        contest.channelId = resolved.channel.id;
+        contest.channelUsername = resolved.channel.username;
+        contest.channelTitle = resolved.channel.title;
+        await saveAuthorizedContestChannel(kv, resolved.channel, staff.userId);
+      } else if (field === 'extra_subs') {
+        const tokens = text
+          .split(/[\s,;]+/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 5);
+        const resolvedList = [];
+        for (const tok of tokens) {
+          const r = await resolveTelegramChannelInput(env, tok, null);
+          if (!r.ok) {
+            await sendMessage(
+              env.BOT_TOKEN,
+              message.chat.id,
+              `${tgEmoji('alert', '⚠️')} ${escapeHtml(tok)}: ${escapeHtml(r.reason)}`,
+            );
+            return;
+          }
+          if (!resolvedList.some((x) => String(x.id) === String(r.channel.id))) {
+            resolvedList.push(r.channel);
+            await saveAuthorizedContestChannel(kv, r.channel, staff.userId);
+          }
+        }
+        contest.extraSubChannels = resolvedList;
+      } else if (field === 'remove_part') {
+        const found = await findContestParticipant(kv, contest.id, text);
+        if (!found) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} Участник <code>${escapeHtml(text)}</code> не найден в этом конкурсе. Попробуйте ID, @username или /cancel.`,
+          );
+          return;
+        }
+        const rmRes = await removeContestParticipant(env, contest.id, found.userId, staff);
+        if (!rmRes.ok) {
+          await sendMessage(
+            env.BOT_TOKEN,
+            message.chat.id,
+            `${tgEmoji('alert', '⚠️')} ${escapeHtml(rmRes.reason)}`,
+          );
+          return;
+        }
+        user.state = null;
+        user.editingContest = null;
+        await saveUser(kv, user);
+        await sendRichMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          renderContestParticipantsPage(rmRes.contest, rmRes.participants, 0).rich_message,
+        );
+        return;
+      }
+
+      await saveContest(kv, contest);
+      if (contest.status === 'active' && field !== 'channel' && field !== 'photo') {
+        await syncContestChannelPost(env, contest, { markupOnly: false });
+      }
+      user.state = null;
+      user.editingContest = null;
+      await saveUser(kv, user);
+      await sendRichMessage(
+        env.BOT_TOKEN,
+        message.chat.id,
+        renderAdminContestCard(contest).rich_message,
+      );
+      return;
+    }
+
     const handled = await handleAdminMessage(
       env,
       user,
@@ -3708,9 +4983,75 @@ async function handleMessage(env, message) {
     if (handled) return;
   }
 
-  if (text === '/start' || text === '/menu') {
+  if (text === '/start' || text === '/menu' || text.startsWith('/start ')) {
+    const startPayload = text.startsWith('/start ') ? text.slice('/start '.length).trim() : '';
+    const contestMatch = startPayload.match(/^contest_(\d+)$/i);
+
     user.state = null;
     user.replyTargetTicketId = null;
+    user.editingContest = null;
+
+    if (contestMatch) {
+      const cid = Number.parseInt(contestMatch[1], 10);
+      const contest = await getContest(kv, cid);
+      if (!contest || contest.status !== 'active') {
+        await saveUser(kv, user);
+        await sendRichMessage(
+          env.BOT_TOKEN,
+          message.chat.id,
+          renderUserContestStatusCard(contest || { title: 'Конкурс' }, {
+            ok: false,
+            code: 'not_active',
+            message: 'Этот конкурс уже завершён или не найден.',
+          }).rich_message,
+        );
+        return;
+      }
+
+      if (contest.requireTikTok && !user.tiktok?.handle) {
+        user.pendingContestId = cid;
+        user.state = 'awaiting_tiktok_handle';
+        await saveUser(kv, user);
+        await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
+          blocks: [
+            richTitle('star', '🎁', contest.title || 'Участие в конкурсе'),
+            {
+              type: 'paragraph',
+              text: [
+                'Чтобы участвовать в конкурсе, сначала привяжите свой TikTok-аккаунт!\nОтправьте ваш username в формате ',
+                { type: 'code', text: '@username' },
+                ' или ссылку на профиль (например ',
+                { type: 'code', text: 'https://www.tiktok.com/@username' },
+                ').',
+              ],
+            },
+            richButtonsRow([
+              {
+                text: '❌ Отмена',
+                callback_data: 'menu:home',
+                style: 'danger',
+              },
+            ]),
+          ],
+        });
+        return;
+      }
+
+      const joinRes = await tryJoinContest(env, cid, user);
+      if (!joinRes.ok) {
+        user.pendingContestId = cid;
+      } else {
+        user.pendingContestId = null;
+      }
+      await saveUser(kv, user);
+      await sendRichMessage(
+        env.BOT_TOKEN,
+        message.chat.id,
+        renderUserContestStatusCard(contest, joinRes).rich_message,
+      );
+      return;
+    }
+
     await saveUser(kv, user);
     await sendHomeView(env, user, message.chat.id);
     return;
@@ -3844,6 +5185,7 @@ async function handleMessage(env, message) {
       code: res.promo.code,
       kind: res.promo.kind,
       value: res.promo.value,
+      badgeDurationDays: Number(res.promo.badgeDurationDays) || 0,
     };
     user.state = null;
     await saveUser(kv, user);
@@ -3905,11 +5247,6 @@ async function handleMessage(env, message) {
 
   if (user.state === 'shop_await_photo') {
     if (await sendBannedNotice(env, message.chat.id, user)) return;
-    if (!user.draftOrder) {
-      user.state = null;
-      await saveUser(kv, user);
-      return;
-    }
     const picked = pickBestPhotoFromMessage(message);
     if (!picked.ok) {
       await sendMessage(
@@ -4026,6 +5363,7 @@ async function handleMessage(env, message) {
       code: res.promo.code,
       kind: res.promo.kind,
       value: res.promo.value,
+      badgeDurationDays: Number(res.promo.badgeDurationDays) || 0,
     };
     user.state = null;
     await saveUser(kv, user);
@@ -4059,12 +5397,6 @@ async function handleMessage(env, message) {
   // Исправление заказа после запроса правки модератором
   if (user.state === 'order_rev_photo' && user.editingOrderId) {
     const order = await getOrder(kv, user.editingOrderId);
-    if (!order || String(order.buyerId) !== String(user.id) || order.status !== 'needs_revision') {
-      user.state = null;
-      user.editingOrderId = null;
-      await saveUser(kv, user);
-      return;
-    }
     const picked = pickBestPhotoFromMessage(message);
     if (!picked.ok) {
       await sendMessage(
@@ -4183,33 +5515,35 @@ async function handleMessage(env, message) {
 }
 
 export async function handleUpdate(env, update) {
-  await ensureWebhookAllowedUpdates(env, false).catch(() => {});
+  const scopedEnv = withBotStorage(env);
+  await ensureWebhookAllowedUpdates(scopedEnv, false).catch(() => {});
   if (update.pre_checkout_query) {
-    await handlePreCheckoutQuery(env, update.pre_checkout_query);
+    await handlePreCheckoutQuery(scopedEnv, update.pre_checkout_query);
     return;
   }
   if (update.callback_query) {
-    await handleCallbackQuery(env, update.callback_query);
+    await handleCallbackQuery(scopedEnv, update.callback_query);
     return;
   }
   if (update.message) {
-    await handleMessage(env, update.message);
+    await handleMessage(scopedEnv, update.message);
     return;
   }
   if (update.edited_message) {
-    await handleGroupEditedMessage(env, update.edited_message);
+    await handleGroupEditedMessage(scopedEnv, update.edited_message);
     return;
   }
   if (update.chat_member) {
-    await handleGroupChatMemberUpdate(env, update.chat_member);
+    await handleGroupChatMemberUpdate(scopedEnv, update.chat_member);
   }
   if (update.my_chat_member) {
-    await handleMyChatMemberUpdate(env, update.my_chat_member);
+    await handleMyChatMemberUpdate(scopedEnv, update.my_chat_member);
   }
 }
 
 export default {
   async fetch(request, env, ctx) {
+    const scopedEnv = withBotStorage(env);
     const url = new URL(request.url);
 
     if (request.method === 'GET' && url.pathname === '/') {
@@ -4217,9 +5551,9 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/webhook') {
-      if (env.WEBHOOK_SECRET) {
+      if (scopedEnv.WEBHOOK_SECRET) {
         const header = request.headers.get('X-Telegram-Bot-Api-Secret-Token');
-        if (header !== env.WEBHOOK_SECRET) {
+        if (header !== scopedEnv.WEBHOOK_SECRET) {
           return new Response('Unauthorized', { status: 401 });
         }
       }
@@ -4229,7 +5563,7 @@ export default {
         return new Response('Bad Request', { status: 400 });
       }
 
-      ctx.waitUntil(handleUpdate(env, update).catch((err) => console.error(err)));
+      ctx.waitUntil(handleUpdate(scopedEnv, update).catch((err) => console.error(err)));
       return new Response('OK', { status: 200 });
     }
 
@@ -4237,6 +5571,9 @@ export default {
   },
 
   async scheduled(_event, env, ctx) {
-    ctx.waitUntil(checkAndNotifyReleases(env, true).catch((err) => console.error(err)));
+    const scopedEnv = withBotStorage(env);
+    ctx.waitUntil(checkAndNotifyReleases(scopedEnv, true).catch((err) => console.error(err)));
+    ctx.waitUntil(processDueContests(scopedEnv).catch((err) => console.error(err)));
+    ctx.waitUntil(processExpiredBadges(scopedEnv).catch((err) => console.error(err)));
   },
 };

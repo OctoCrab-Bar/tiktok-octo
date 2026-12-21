@@ -1508,7 +1508,6 @@ test('chat-enhancements: склейка runtime-частей и styles.css пр�
   buildCodec,
   collectConversations,
   indexChatModels,
-  buildPetCodec,
 ) {\n${parts.join('\n')}\n}\ninstallChatEnhancements;\n`;
 
   expect(() => acorn.parse(assembled, { ecmaVersion: 2023 })).not.toThrow();

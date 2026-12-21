@@ -538,3 +538,89 @@ test('громкость меняется встроенным ползунко�
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('ползунок громкости внутри обёртки ProgressBar и глубокой вложенности работает без окна предыдущего клика', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-volume-nested-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith('file://'),
+      'полоса заголовка',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === 'about:blank',
+      'страница сайта',
+    );
+
+    await expect.poll(() => site.evaluate(() => typeof window.__octoPlayer)).toBe('object');
+    await page.evaluate(() => window.octo.cmd('playerVolume', 0.8));
+
+    await site.evaluate(() => {
+      const video = document.createElement('video');
+      video.id = 'nested-vol-v';
+      video.style.cssText = 'width: 320px; height: 568px;';
+      document.body.append(video);
+      video.dispatchEvent(new window.Event('play', { bubbles: true }));
+
+      const wrap = document.createElement('div');
+      wrap.className = 'DivProgressBarWrap';
+      wrap.style.cssText = 'position:fixed;right:24px;bottom:24px;width:200px;height:200px;';
+
+      const panel = document.createElement('div');
+      panel.setAttribute('data-e2e', 'cinema-playback-panel-volume');
+      panel.setAttribute('data-cinema-playback-panel', 'volume');
+      panel.style.cssText =
+        'position:relative;width:44px;height:160px;display:flex;align-items:center;justify-content:center;';
+
+      let inner = panel;
+      for (let i = 0; i < 10; i += 1) {
+        const d = document.createElement('div');
+        d.className = `layer-${i}`;
+        d.style.cssText = 'display:flex;align-items:center;justify-content:center;';
+        inner.append(d);
+        inner = d;
+      }
+
+      const range = document.createElement('input');
+      range.id = 'nestedVolRange';
+      range.type = 'range';
+      range.min = '0';
+      range.max = '1';
+      range.step = '0.01';
+      range.value = '0.8';
+      range.style.cssText =
+        'width:136px;height:20px;margin:0;transform:rotate(-90deg);cursor:pointer;';
+      range.addEventListener('input', () => {
+        video.volume = Number(range.value);
+      });
+      inner.append(range);
+      wrap.append(panel);
+      document.body.append(wrap);
+    });
+
+    const box = await site.locator('#nestedVolRange').boundingBox();
+    await site.mouse.click(box.x + box.width / 2, box.y + box.height * 0.7);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const vol = await site.evaluate(() => document.getElementById('nested-vol-v').volume);
+    expect(vol).toBeGreaterThan(0.15);
+    expect(vol).toBeLessThan(0.45);
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

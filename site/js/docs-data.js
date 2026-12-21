@@ -226,7 +226,7 @@
           {
             title: 'Приватность и отказоустойчивость',
             items: [
-              'Вход происходит только на официальном tiktok.com; приложение не парсит приватные API и не обходит подписи.',
+              'Вход происходит только на официальном tiktok.com; приложение не подменяет подписи и не обходит защиты.',
               'Прозрачный просмотр размера кэша и локальных данных с точечным удалением, 8 ежедневных автокопий и экспорт/импорт настроек JSON без cookies и паролей.',
               'Подробный журнал событий автоматически вырезает токены, cookies и переписку перед сохранением или экспортом диагностики.',
             ],
@@ -251,7 +251,7 @@
           {
             title: 'Privacy & resilience',
             items: [
-              'Sign-in happens directly on tiktok.com; no private endpoints, scraping or signature spoofing.',
+              'Sign-in happens directly on tiktok.com; no signature spoofing or protection bypass.',
               'Transparent local storage breakdown with per-item deletion, 8 daily automatic backups and JSON settings export without cookies or passwords.',
               'Event logs sanitize tokens, cookies and chat contents automatically before display or export.',
             ],

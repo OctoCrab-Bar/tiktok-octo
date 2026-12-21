@@ -1,4 +1,11 @@
-import { grantBadgeAndSync, parseGrantArgs, ungrantBadgeAndSync } from './badge-admin.js';
+import {
+  formatDurationShort,
+  formatExpiryDateMsk,
+  grantBadgeAndSync,
+  parseGrantArgs,
+  ungrantBadgeAndSync,
+} from './badge-admin.js';
+import { listContests, renderAdminContestsList } from './contest.js';
 import { BADGE_ICON_MAP, tgEmoji } from './emojis.js';
 import { saveMacro } from './macros.js';
 import { createPromo, formatPromoEffect } from './promo.js';
@@ -19,7 +26,9 @@ import {
 } from './staff.js';
 import {
   bindAdminMessage,
+  bindTikTokHandleOwner,
   createTicket,
+  deleteVerifyRequest,
   findUserIdByTelegramUsername,
   findUserIdByTikTokHandle,
   getStats,
@@ -32,7 +41,12 @@ import {
   saveUser,
 } from './storage.js';
 import { copyMessage, editRichMessage, sendMessage, sendRichMessage } from './telegram.js';
-import { fetchClientBadges, parseTikTokHandle, resolveClientBadges } from './tiktok.js';
+import {
+  fetchClientBadges,
+  parseTikTokHandle,
+  resolveClientBadge,
+  resolveClientBadges,
+} from './tiktok.js';
 import {
   FEEDBACK_TOPICS,
   escapeHtml,
@@ -112,9 +126,7 @@ export async function promptFeedback(env, user, chatId, editMsgId = null, topicK
     blocks.push(
       richButtonsRow([
         {
-          text: `Закрыть обращение #${user.activeTicketId}`,
-          icon: 'lock',
-          fallback: '🔒',
+          text: `🔒 Закрыть #${user.activeTicketId}`,
           callback_data: `ticket:close:${user.activeTicketId}`,
           style: 'danger',
         },
@@ -125,9 +137,7 @@ export async function promptFeedback(env, user, chatId, editMsgId = null, topicK
   blocks.push(
     richButtonsRow([
       {
-        text: 'Отмена',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отмена',
         callback_data: 'feedback:cancel',
         style: 'danger',
       },
@@ -178,43 +188,35 @@ export function buildTicketStaffCard(ticket, user, textBody = null) {
     blocks.push(
       richButtonsRow([
         {
-          text: ticket.assignedTo ? `Взято (${ticket.assignedTo.name})` : 'Взять в работу',
+          text: ticket.assignedTo ? `🙋 Взял: ${ticket.assignedTo.name}` : '🙋 Взять',
           callback_data: ticket.assignedTo
             ? `ticket:release:${ticket.id}`
             : `ticket:claim:${ticket.id}`,
         },
         {
-          text: 'Ответить',
-          icon: 'chat',
-          fallback: '💬',
+          text: '💬 Ответить',
           callback_data: `admin:reply:${ticket.id}`,
           style: 'primary',
         },
         {
-          text: `Закрыть #${ticket.id}`,
-          icon: 'check',
-          fallback: '✅',
+          text: '🔒 Закрыть',
           callback_data: `ticket:close:${ticket.id}`,
           style: 'success',
         },
       ]),
       richButtonsRow([
         {
-          text: 'Макрос ⚡',
+          text: '⚡ Макрос',
           callback_data: `ticket:macros:${ticket.id}`,
         },
         {
-          text: 'Профиль юзера',
-          icon: 'key',
-          fallback: '🔑',
+          text: '👤 Профиль',
           callback_data: `staff:dossier:${ticket.userId}`,
         },
-        ...(user?.tiktok?.handle
+        ...(user?.tiktok?.verified && user?.tiktok?.handle
           ? [
               {
-                text: `Бейдж @${user.tiktok.handle}`,
-                icon: 'star',
-                fallback: '⭐',
+                text: '🏅 Бейдж',
                 callback_data: `admin:grant_for:${user.tiktok.handle}`,
               },
             ]
@@ -279,18 +281,14 @@ export async function handleUserFeedbackMessage(env, user, message) {
     },
     richButtonsRow([
       {
-        text: `Закрыть обращение #${ticket.id}`,
-        icon: 'lock',
-        fallback: '🔒',
+        text: `🔒 Закрыть #${ticket.id}`,
         callback_data: `ticket:close:${ticket.id}`,
         style: 'danger',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Главная',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -352,18 +350,14 @@ export async function sendSupportReplyToUser(env, ticketId, adminMessage, staffM
       { type: 'paragraph', text: adminMessage.text },
       richButtonsRow([
         {
-          text: 'Ответить',
-          icon: 'chat',
-          fallback: '💬',
+          text: '💬 Ответить',
           callback_data: 'menu:feedback',
           style: 'primary',
         },
       ]),
       richButtonsRow([
         {
-          text: `Закрыть обращение #${ticket.id}`,
-          icon: 'lock',
-          fallback: '🔒',
+          text: `🔒 Закрыть #${ticket.id}`,
           callback_data: `ticket:close:${ticket.id}`,
           style: 'danger',
         },
@@ -435,9 +429,7 @@ export async function closeTicket(env, ticketId, closedByStaff = false, actor = 
         : []),
       richButtonsRow([
         {
-          text: 'Главная',
-          icon: 'home',
-          fallback: '🏠',
+          text: '🏠 Главная',
           callback_data: 'menu:home',
         },
       ]),
@@ -497,9 +489,10 @@ export async function buildDossierView(env, targetUser, actor) {
     listOrders(env.BOT_KV, { buyerId: targetUser.id, limit: 20 }),
     targetUser.activeTicketId ? getTicket(env.BOT_KV, targetUser.activeTicketId) : null,
   ]);
-  const clientBadges = targetUser.tiktok?.handle
-    ? resolveClientBadges(badgesConfig, targetUser.tiktok.handle)
-    : [];
+  const clientBadges =
+    targetUser.tiktok?.verified && targetUser.tiktok?.handle
+      ? resolveClientBadges(badgesConfig, targetUser.tiktok.handle)
+      : [];
   return renderUserDossier({
     user: targetUser,
     clientBadges,
@@ -586,13 +579,27 @@ export async function handleAdminMessage(
       await denyNoPerm(env, message.chat.id, 'Модерация заказов');
       return true;
     }
-    const orders = await listOrders(kv, { status: 'pending_review', limit: 20 });
+    const pending = await listOrders(kv, { status: 'pending_review', limit: 20 });
+    const filter = pending.length > 0 ? 'pending_review' : 'all';
+    const orders =
+      pending.length > 0 ? pending : await listOrders(kv, { status: 'all', limit: 20 });
     const view = renderModerationOrdersQueue(
       orders.slice(0, 8),
-      'pending_review',
+      filter,
       0,
       Math.max(1, Math.ceil(orders.length / 8)),
     );
+    await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
+    return true;
+  }
+
+  if (text === '/giveaway' || text === '/contest') {
+    if (!hasPermission(staff, 'contests')) {
+      await denyNoPerm(env, message.chat.id, 'Розыгрыши');
+      return true;
+    }
+    const contests = await listContests(kv);
+    const view = renderAdminContestsList(contests);
     await sendRichMessage(env.BOT_TOKEN, message.chat.id, view.rich_message);
     return true;
   }
@@ -773,7 +780,7 @@ export async function handleAdminMessage(
     }
     if (isAddOnly) parsed.mode = 'append';
 
-    const res = await grantBadgeAndSync({ env, ...parsed });
+    const res = await grantBadgeAndSync({ env, ...parsed, grantedBy: staff.userId });
     if (!res.ok) {
       await sendMessage(
         env.BOT_TOKEN,
@@ -788,6 +795,7 @@ export async function handleAdminMessage(
       actorName: staff.username ? `@${staff.username}` : staff.firstName || staff.userId,
       action: `Выдал бейдж ${res.title}`,
       target: `@${res.handle}`,
+      details: res.expiresAt ? formatDurationShort(res.durationMs) : '',
     });
 
     await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
@@ -795,13 +803,19 @@ export async function handleAdminMessage(
         richTitle('check', '✅', `Бейдж выдан для @${res.handle}`),
         richTable([
           ['Бейдж', res.title],
+          ...(res.expiresAt
+            ? [
+                [
+                  'Срок',
+                  `${formatDurationShort(res.durationMs)} (до ${formatExpiryDateMsk(res.expiresAt)})`,
+                ],
+              ]
+            : []),
           ['Запись', { type: 'code', text: JSON.stringify(res.entry) }],
         ]),
         richButtonsRow([
           {
-            text: 'Открыть коммит на GitHub',
-            icon: 'code',
-            fallback: '💻',
+            text: '💻 Коммит',
             url: res.commitUrl,
             style: 'primary',
           },
@@ -845,9 +859,7 @@ export async function handleAdminMessage(
         richTitle('lock', '🔒', `Бейдж снят с @${res.handle}`),
         richButtonsRow([
           {
-            text: 'Открыть коммит на GitHub',
-            icon: 'code',
-            fallback: '💻',
+            text: '💻 Коммит',
             url: res.commitUrl,
           },
         ]),
@@ -962,8 +974,33 @@ export async function handleAdminMessage(
       );
       return true;
     }
+    const verifiedOwnerId = await findUserIdByTikTokHandle(kv, targetUser.tiktok.handle);
+    if (verifiedOwnerId && String(verifiedOwnerId) !== String(targetId)) {
+      await sendMessage(
+        env.BOT_TOKEN,
+        message.chat.id,
+        `${tgEmoji('alert', '⚠️')} Профиль @${escapeHtml(targetUser.tiktok.handle)} уже подтверждён за ID <code>${escapeHtml(String(verifiedOwnerId))}</code>. Сначала снимите привязку в его досье.`,
+      );
+      return true;
+    }
     targetUser.tiktok.verified = true;
+    await bindTikTokHandleOwner(kv, targetUser.tiktok.handle, targetId);
+    const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+    const badgesConfig = await fetchClientBadges(repo, kv);
+    const clientBadge = resolveClientBadge(badgesConfig, targetUser.tiktok.handle);
+    if (clientBadge) {
+      targetUser.badge = clientBadge.title;
+      targetUser.badgeIcon = clientBadge.icon || null;
+      targetUser.badgeDescription = clientBadge.description || null;
+    }
     await saveUser(kv, targetUser);
+    await deleteVerifyRequest(kv, targetId);
+    await appendAuditLog(kv, {
+      actorId: staff.userId,
+      actorName: staff.username ? `@${staff.username}` : staff.firstName || String(staff.userId),
+      action: 'Подтвердил TikTok',
+      target: `@${targetUser.tiktok.handle}`,
+    });
     await sendMessage(
       env.BOT_TOKEN,
       message.chat.id,

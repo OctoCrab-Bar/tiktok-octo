@@ -38,10 +38,13 @@ export function renderStaffList(members, actor) {
       (m) => m.role !== 'owner' || String(m.userId) === String(actor?.userId),
     );
     for (let i = 0; i < Math.min(editable.length, 10); i += 2) {
-      const pair = editable.slice(i, i + 2).map((m) => ({
-        text: `${m.shortLabel}: ${formatMemberLabel(m)}`,
-        callback_data: `staff:view:${m.userId}`,
-      }));
+      const pair = editable.slice(i, i + 2).map((m) => {
+        const label = `👤 ${m.shortLabel}: ${formatMemberLabel(m)}`;
+        return {
+          text: label.length > 24 ? `${label.slice(0, 23)}…` : label,
+          callback_data: `staff:view:${m.userId}`,
+        };
+      });
       blocks.push(richButtonsRow(pair));
     }
   }
@@ -50,9 +53,7 @@ export function renderStaffList(members, actor) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Добавить админа / модератора',
-          icon: 'sparkle',
-          fallback: '✨',
+          text: '➕ Добавить сотрудника',
           callback_data: 'staff:add_start',
           style: 'primary',
         },
@@ -63,15 +64,11 @@ export function renderStaffList(members, actor) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -104,7 +101,7 @@ export function renderStaffMemberCard(target, actor, kpi = null) {
     });
     for (let i = 0; i < roleBtns.length; i += 2) {
       const pair = roleBtns.slice(i, i + 2).map((roleKey) => ({
-        text: STAFF_ROLES[roleKey].label,
+        text: `🛡️ ${STAFF_ROLES[roleKey].shortLabel}`,
         callback_data: `staff:set_role:${target.userId}:${roleKey}`,
         ...(target.role === roleKey ? { style: 'primary' } : {}),
       }));
@@ -114,15 +111,11 @@ export function renderStaffMemberCard(target, actor, kpi = null) {
     blocks.push(
       richButtonsRow([
         {
-          text: 'Точечные права (галочки)',
-          icon: 'key',
-          fallback: '🔑',
+          text: '🔑 Права',
           callback_data: `staff:perms:${target.userId}`,
         },
         {
-          text: 'Снять с должности',
-          icon: 'lock',
-          fallback: '🔒',
+          text: '🗑️ Снять',
           callback_data: `staff:remove:${target.userId}`,
           style: 'danger',
         },
@@ -133,15 +126,11 @@ export function renderStaffMemberCard(target, actor, kpi = null) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'К списку команды',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '👥 Команда',
         callback_data: 'staff:list',
       },
       {
-        text: 'Админ-панель',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
     ]),
@@ -149,6 +138,21 @@ export function renderStaffMemberCard(target, actor, kpi = null) {
 
   return { rich_message: { blocks } };
 }
+
+const PERM_BTN_LABELS = {
+  tickets: '💬 Тикеты',
+  verify: '🔗 TikTok',
+  orders: '🧾 Заказы',
+  badges: '🏅 Бейджи',
+  users: '🚫 Баны',
+  promos: '🎟️ Промо',
+  contests: '🎁 Конкурсы',
+  releases: '🚀 Релизы',
+  broadcast: '📢 Рассылка',
+  refund: '💸 Возврат',
+  manage_staff: '👥 Команда',
+  audit: '📜 Аудит',
+};
 
 export function renderStaffPermissionsEditor(target) {
   const keys = Object.keys(PERMISSIONS);
@@ -163,8 +167,9 @@ export function renderStaffPermissionsEditor(target) {
   for (let i = 0; i < keys.length; i += 2) {
     const pair = keys.slice(i, i + 2).map((permKey) => {
       const enabled = target.permissions.has(permKey);
+      const label = PERM_BTN_LABELS[permKey] || PERMISSIONS[permKey];
       return {
-        text: `${enabled ? '✅' : '⬜'} ${PERMISSIONS[permKey]}`,
+        text: `${label}: ${enabled ? 'вкл' : 'выкл'}`,
         callback_data: `staff:toggle_perm:${target.userId}:${permKey}`,
         ...(enabled ? { style: 'success' } : {}),
       };
@@ -175,16 +180,12 @@ export function renderStaffPermissionsEditor(target) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Назад к карточке',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '◀️ Назад',
         callback_data: `staff:view:${target.userId}`,
         style: 'primary',
       },
       {
-        text: 'Список команды',
-        icon: 'docs',
-        fallback: '📖',
+        text: '👥 Команда',
         callback_data: 'staff:list',
       },
     ]),
@@ -209,7 +210,7 @@ export function renderStaffRolePicker(targetId, targetLabel, actor) {
 
   for (let i = 0; i < roleKeys.length; i += 2) {
     const pair = roleKeys.slice(i, i + 2).map((roleKey) => ({
-      text: STAFF_ROLES[roleKey].label,
+      text: `🛡️ ${STAFF_ROLES[roleKey].shortLabel}`,
       callback_data: `staff:set_role:${targetId}:${roleKey}`,
     }));
     blocks.push(richButtonsRow(pair));
@@ -218,9 +219,7 @@ export function renderStaffRolePicker(targetId, targetLabel, actor) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Отмена',
-        icon: 'alert',
-        fallback: '⚠️',
+        text: '❌ Отмена',
         callback_data: 'staff:list',
         style: 'danger',
       },
@@ -254,16 +253,12 @@ export function renderAuditLog(entries = []) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
         style: 'primary',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -292,16 +287,12 @@ export function renderPendingVerifications(requests = []) {
       blocks.push(
         richButtonsRow([
           {
-            text: `Подтвердить @${r.handle}`,
-            icon: 'check',
-            fallback: '✅',
+            text: `✅ Принять @${r.handle}`,
             callback_data: `admin:tt_approve:${r.userId}`,
             style: 'success',
           },
           {
-            text: 'Отклонить',
-            icon: 'alert',
-            fallback: '⚠️',
+            text: '❌ Отклонить',
             callback_data: `admin:tt_reject:${r.userId}`,
             style: 'danger',
           },
@@ -313,15 +304,11 @@ export function renderPendingVerifications(requests = []) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),
@@ -363,40 +350,42 @@ export function renderUserDossier({
   ];
 
   const row1 = [];
-  if (user.tiktok?.handle && hasPermission(actor, 'badges')) {
+  if (user.tiktok?.verified && user.tiktok?.handle && hasPermission(actor, 'badges')) {
     row1.push({
-      text: `Бейдж @${user.tiktok.handle}`,
-      icon: 'star',
-      fallback: '⭐',
+      text: `🏅 Бейдж @${user.tiktok.handle}`,
       callback_data: `admin:grant_for:${user.tiktok.handle}`,
       style: 'primary',
     });
   }
+  if (row1.length > 0) blocks.push(richButtonsRow(row1));
+
+  const rowVerify = [];
   if (user.tiktok?.handle && !user.tiktok.verified && hasPermission(actor, 'verify')) {
-    row1.push({
-      text: 'Подтвердить TikTok',
-      icon: 'check',
-      fallback: '✅',
+    rowVerify.push({
+      text: '✅ Подтвердить',
       callback_data: `admin:tt_approve:${user.id}`,
       style: 'success',
     });
   }
-  if (row1.length > 0) blocks.push(richButtonsRow(row1));
+  if (user.tiktok?.handle && hasPermission(actor, 'verify')) {
+    rowVerify.push({
+      text: '🔓 Снять TikTok',
+      callback_data: `admin:tt_unlink:${user.id}`,
+      style: 'danger',
+    });
+  }
+  if (rowVerify.length > 0) blocks.push(richButtonsRow(rowVerify));
 
   const row2 = [];
   if (openTicket && hasPermission(actor, 'tickets')) {
     row2.push({
-      text: `Ответить #${openTicket.id}`,
-      icon: 'chat',
-      fallback: '💬',
+      text: `💬 Ответ #${openTicket.id}`,
       callback_data: `admin:reply:${openTicket.id}`,
     });
   }
   if (hasPermission(actor, 'manage_staff') && (!staffRole || staffRole.role !== 'owner')) {
     row2.push({
-      text: staffRole ? 'Права сотрудника' : 'Назначить модератором',
-      icon: 'shield',
-      fallback: '🛡️',
+      text: staffRole ? '🔑 Права' : '👥 В команду',
       callback_data: `staff:view:${user.id}`,
     });
   }
@@ -404,12 +393,12 @@ export function renderUserDossier({
     row2.push(
       user.banned
         ? {
-            text: 'Разблокировать ✅',
+            text: '✅ Разбан',
             callback_data: `staff:unban:${user.id}`,
             style: 'success',
           }
         : {
-            text: 'Заблокировать 🚫',
+            text: '🚫 Бан',
             callback_data: `staff:ban:${user.id}`,
             style: 'danger',
           },
@@ -420,15 +409,11 @@ export function renderUserDossier({
   blocks.push(
     richButtonsRow([
       {
-        text: 'Новый поиск',
-        icon: 'key',
-        fallback: '🔑',
+        text: '🔍 Поиск',
         callback_data: 'admin:find_start',
       },
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
     ]),
@@ -458,15 +443,11 @@ export function renderStaffKpiBoard(rows = []) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Команда',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '👥 Команда',
         callback_data: 'staff:list',
       },
       {
-        text: 'Админ-панель',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
     ]),

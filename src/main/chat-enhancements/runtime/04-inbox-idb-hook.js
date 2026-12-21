@@ -3,21 +3,6 @@ const currentInbox = (sync) =>
   readSelfUid() === sync.selfUid &&
   (imUserId(state.foundIm) || sync.selfUid) === sync.selfUid;
 
-const rememberInboxPet = (msg) => {
-  if (!petCodec || !msg || typeof msg !== 'object') return;
-  let pet = petCodec.extractFromObject(msg, '', 'inbox');
-  if (!pet && typeof petCodec.extractFromSceneMessage === 'function') {
-    pet = petCodec.extractFromSceneMessage(msg, '', 'inbox');
-  }
-  if (!pet || !pet.conversationId) return;
-  const id = state.aliases.get(pet.conversationId) || pet.conversationId;
-  if (!conversationMapKey(id)) return;
-  state.diag.pets.inboxEvents += 1;
-  const normalized = { ...pet, conversationId: id };
-  const merged = petCodec.mergePetRecord(state.petPending.get(id), normalized);
-  if (merged) state.petPending.set(id, merged);
-};
-
 const readInboxRange = async (sync, from, until = 0) => {
   const { selfUid, api, inboxType, Long } = sync;
   let cursor = Long.fromValue(`${from}000`);
@@ -45,7 +30,6 @@ const readInboxRange = async (sync, from, until = 0) => {
     live.inboxPages += 1;
     for (const msg of body.messages) {
       if (!msg) continue;
-      rememberInboxPet(msg, selfUid);
       const type = messageType(msg);
       if (type !== 100001 && type !== 50000) continue;
       const status = type === 50000 ? readStatus(msg) : undefined;
@@ -63,24 +47,6 @@ const readInboxRange = async (sync, from, until = 0) => {
       rec.conversationId = id;
       const merged = codec.mergeStreakRecord(pending.get(id), rec);
       if (merged) pending.set(id, merged);
-    }
-    // Веб-SDK оставляет messages_pb в бинарном виде, когда не может
-    // разобрать содержимое. Читаем только служебные поля питомца.
-    const pbList = body.messages_pb || body.messagesPb;
-    if (petCodec && Array.isArray(pbList)) {
-      for (const raw of pbList) {
-        const decoded = petCodec.decodeInboxMessage(raw);
-        if (!decoded) continue;
-        rememberInboxPet(
-          {
-            type: decoded.message_type,
-            contentPb: decoded.content_pb,
-            conversationId: decoded.conversation_id,
-            createTime: decoded.create_time,
-          },
-          selfUid,
-        );
-      }
     }
     if (!body.has_more) return pending;
     const next = body.next_cursor;
@@ -113,100 +79,6 @@ const publishInbox = (pending, completedAt = 0) => {
   if (batch.length) scheduleBadgeRender();
 };
 
-// Веб-история не содержит команд питомца, но в свежих сообщениях чата лежат
-// уведомления со scene. Для диалогов с огоньком без записи питомца смотрим
-// первые страницы истории и берём имя/статус из таких уведомлений.
-const skimPetScenes = async (sync) => {
-  if (!petCodec || typeof petCodec.extractFromSceneMessage !== 'function') return;
-  if (!sync?.api || typeof sync.api.GetMessagesByConversation !== 'function') return;
-  if (typeof sync.Long?.fromString !== 'function') return;
-  const im = state.foundIm;
-  if (!im) return;
-  let models = [];
-  try {
-    models = readConversationList(im, false, getMessageManager(im)).models || [];
-  } catch {
-    return;
-  }
-  const targets = [];
-  for (const m of models) {
-    const raw = m?.instance && typeof m.instance === 'object' ? m.instance : m;
-    const id =
-      conversationHint(m, raw?.id || m?.id || raw?.conversationId || m?.conversationId) || '';
-    const canon = state.aliases.get(id) || id;
-    if (!conversationMapKey(canon)) continue;
-    if (!state.streaks.has(`conv:${canon}`)) continue;
-    if (state.pets.has(canon)) continue;
-    const shortId =
-      raw?.shortId ??
-      raw?.conversationShortId ??
-      raw?.conversation_short_id ??
-      m?.shortId ??
-      m?.conversationShortId;
-    if (shortId == null || String(shortId) === '') continue;
-    const convType =
-      Number(
-        raw?.type ??
-          raw?.conversationType ??
-          m?.type ??
-          (conversationMapKey(canon) ? canon.split(':')[1] : 1),
-      ) || 1;
-    targets.push({ fullId: canon, shortId: String(shortId), convType });
-  }
-  const items = [];
-  for (const t of targets.slice(0, 24)) {
-    if (!currentInbox(sync)) break;
-    let anchor = '0';
-    let done = false;
-    for (let page = 0; page < 10 && !done; page += 1) {
-      let resp;
-      let timer;
-      try {
-        resp = await Promise.race([
-          sync.api.GetMessagesByConversation({
-            conversationId: t.fullId,
-            conversationShortId: sync.Long.fromString(t.shortId),
-            conversationType: t.convType,
-            anchorIndex: sync.Long.fromString(anchor),
-            direction: 1,
-            limit: 50,
-            inboxType: sync.inboxType,
-          }),
-          new Promise((resolve) => {
-            timer = setTimeout(() => resolve(null), 8000);
-          }),
-        ]);
-      } catch {
-        break;
-      } finally {
-        clearTimeout(timer);
-      }
-      if (!resp || !currentInbox(sync)) break;
-      const body = resp?.body?.messages_in_conversation_body || resp?.body || {};
-      const list = Array.isArray(body.messages) ? body.messages : [];
-      for (const msg of list) {
-        const pet =
-          petCodec.extractFromSceneMessage(msg, t.fullId, 'skim') ||
-          petCodec.extractFromObject(msg, t.fullId, 'skim');
-        if (!pet || !pet.conversationId) continue;
-        state.diag.pets.eventsSeen += 1;
-        state.diag.pets.sceneEvents += 1;
-        const merged = ingestPet({ ...pet, conversationId: t.fullId }, 'skim');
-        if (merged) {
-          items.push(merged);
-          if (merged.name) done = true;
-        }
-      }
-      if (done) break;
-      if (!body.has_more || body.next_cursor == null || String(body.next_cursor) === anchor) {
-        break;
-      }
-      anchor = String(body.next_cursor);
-    }
-  }
-  if (items.length && currentInbox(sync)) emitPets(items, { ...state.diag.pets });
-};
-
 const readInboxStreaks = async (sync) => {
   const startedAt = Date.now();
   const saved = config?.inboxSync;
@@ -237,19 +109,6 @@ const readInboxStreaks = async (sync) => {
     }
   });
   const failure = (await Promise.allSettled(reads)).find((result) => result.status === 'rejected');
-  if (state.petPending.size) {
-    const items = [];
-    for (const rec of state.petPending.values()) {
-      const merged = ingestPet(rec, 'inbox');
-      if (merged) items.push(merged);
-    }
-    state.petPending.clear();
-    if (items.length) emitPets(items, { ...state.diag.pets });
-  }
-  if (!state.petSkimDone) {
-    state.petSkimDone = true;
-    await skimPetScenes(sync).catch(() => {});
-  }
   if (failure) throw failure.reason;
 };
 

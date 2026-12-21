@@ -4,31 +4,31 @@ import { richButtonsRow, richTable, richTitle } from './views.js';
 export const DEFAULT_MACROS = [
   {
     key: 'dpi',
-    label: '🌐 Обход DPI / сеть',
+    label: 'Обход DPI / сеть',
     text: 'Попробуйте включить встроенный обход DPI или сменить режим в «Настройки → Сеть и регион», затем перезагрузите ленту (Ctrl+Shift+R).',
     builtin: true,
   },
   {
     key: 'update',
-    label: '📦 Обновление клиента',
+    label: 'Обновление',
     text: 'Актуальная версия TikTok Octo уже доступна в разделе «Установщики» (/download). Рекомендуем обновиться до последнего релиза.',
     builtin: true,
   },
   {
     key: 'plugins',
-    label: '🧩 Установка плагина',
+    label: 'Плагины',
     text: 'Плагины (.octoplugin) устанавливаются через «Плагины → Менеджер плагинов → Установить из файла». Новые плагины выходят в @octo_plugins.',
     builtin: true,
   },
   {
     key: 'badges',
-    label: '⭐ Значки у ников',
+    label: 'Значки',
     text: 'Убедитесь, что в «Настройки → Косметика» включены «Бейджи сообщества у ников». Новые значки подтягиваются из GitHub автоматически или после перезапуска клиента.',
     builtin: true,
   },
   {
     key: 'logs',
-    label: '🛠️ Пришлите логи',
+    label: 'Логи',
     text: 'Откройте в клиенте «Настройки → Приватность → Сохранить файл логов» и прикрепите файл сюда — это поможет быстро найти причину.',
     builtin: true,
   },
@@ -80,6 +80,16 @@ export async function deleteMacro(kv, key) {
   );
 }
 
+const MACRO_ICONS = {
+  dpi: '🌐',
+  update: '📦',
+  plugins: '🧩',
+  badges: '🏅',
+  logs: '📄',
+};
+
+const HAS_LEADING_EMOJI_RE = /^\p{Extended_Pictographic}/u;
+
 export function renderTicketMacrosMenu(ticketId, macros = DEFAULT_MACROS) {
   const blocks = [
     richTitle('chat', '⚡', `Быстрый ответ в тикет #${ticketId}`),
@@ -91,7 +101,9 @@ export function renderTicketMacrosMenu(ticketId, macros = DEFAULT_MACROS) {
 
   for (let i = 0; i < macros.length; i += 2) {
     const pair = macros.slice(i, i + 2).map((m) => ({
-      text: m.label,
+      text: HAS_LEADING_EMOJI_RE.test(m.label)
+        ? m.label
+        : `${MACRO_ICONS[m.key] || '⚡'} ${m.label}`,
       callback_data: `ticket:macro_send:${ticketId}:${m.key}`,
     }));
     blocks.push(richButtonsRow(pair));
@@ -100,16 +112,12 @@ export function renderTicketMacrosMenu(ticketId, macros = DEFAULT_MACROS) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Написать вручную',
-        icon: 'chat',
-        fallback: '💬',
+        text: '💬 Написать',
         callback_data: `admin:reply:${ticketId}`,
         style: 'primary',
       },
       {
-        text: 'К тикетам',
-        icon: 'docs',
-        fallback: '📖',
+        text: '📋 Тикеты',
         callback_data: 'admin:tickets:all:0',
       },
     ]),
@@ -135,7 +143,7 @@ export function renderAdminMacrosList(macros = DEFAULT_MACROS) {
   if (custom.length > 0) {
     for (let i = 0; i < Math.min(custom.length, 6); i += 2) {
       const pair = custom.slice(i, i + 2).map((m) => ({
-        text: `🗑️ ${m.key}`,
+        text: `🗑️ Удалить ${m.key}`,
         callback_data: `macro:delete:${m.key}`,
         style: 'danger',
       }));
@@ -146,24 +154,18 @@ export function renderAdminMacrosList(macros = DEFAULT_MACROS) {
   blocks.push(
     richButtonsRow([
       {
-        text: 'Добавить макрос',
-        icon: 'sparkle',
-        fallback: '✨',
+        text: '➕ Добавить',
         callback_data: 'macro:create_start',
         style: 'primary',
       },
     ]),
     richButtonsRow([
       {
-        text: 'Админ-панель',
-        icon: 'shield',
-        fallback: '🛡️',
+        text: '🛡️ Админка',
         callback_data: 'menu:admin',
       },
       {
-        text: 'На главную',
-        icon: 'home',
-        fallback: '🏠',
+        text: '🏠 Главная',
         callback_data: 'menu:home',
       },
     ]),

@@ -375,7 +375,6 @@ if (!gotLock) {
 
     // Пост-оконная инициализация: загружаем тяжёлые подсистемы после старта загрузки окна.
     const streaks = require('./streaks');
-    const streakPets = require('./streak-pets');
     const badges = require('./badges');
     const { buildAppMenu } = require('./menu');
     const jumpList = require('./jump-list');
@@ -388,7 +387,6 @@ if (!gotLock) {
     const { initMpris } = require('./mpris');
 
     streaks.init();
-    streakPets.init();
     badges.init({
       onSynced: () => {
         if (cosmetics.isEnabled('user-badges')) {

@@ -9,7 +9,6 @@
  * скрытого `ctx.chatView`.
  */
 
-const fs = require('node:fs');
 const path = require('node:path');
 const { ipcMain, WebContentsView } = require('electron');
 const { ctx } = require('./app-context');
@@ -22,35 +21,6 @@ const logger = require('./logger');
 let ipcInstalled = false;
 let viewReady = false;
 let pendingSnapshot = null;
-
-const petSpineAssetsCache = new Map();
-
-function readPetSpineAssets(level) {
-  const numeric = Number(level);
-  const lv = Number.isInteger(numeric) && numeric >= 1 && numeric <= 9 ? numeric : 1;
-  if (petSpineAssetsCache.has(lv)) return petSpineAssetsCache.get(lv);
-  let result = null;
-  try {
-    const dir = path.join(__dirname, '..', 'renderer', 'pet-assets', `lv${lv}`);
-    const json = JSON.parse(fs.readFileSync(path.join(dir, `lv${lv}.json`), 'utf8'));
-    const atlasText = fs.readFileSync(path.join(dir, `lv${lv}.atlas`), 'utf8');
-    const png = fs.readFileSync(path.join(dir, `lv${lv}.png`));
-    result = {
-      json,
-      atlasText,
-      pngDataUrl: `data:image/png;base64,${png.toString('base64')}`,
-    };
-  } catch (err) {
-    logger.warn('chat-ui', 'pet spine assets unavailable', {
-      level: lv,
-      message: String(err?.message || err),
-    });
-    if (lv !== 1) return readPetSpineAssets(1);
-    return null;
-  }
-  petSpineAssetsCache.set(lv, result);
-  return result;
-}
 
 function isCustomChatSender(sender) {
   return Boolean(
@@ -144,22 +114,14 @@ function installIpc() {
     const dialogs = require('./dialogs');
 
     switch (action) {
-      case 'renamePet':
-        return require('./streak-pets').renamePet(payload?.conversationId, payload?.name);
-      case 'getPetWardrobe':
-        return require('./streak-pets').getPetWardrobe(payload?.conversationId);
-      case 'refreshPetInfo':
-        return require('./streak-pets').refreshPetInfo(payload?.conversationId);
-      case 'setPetOutfit':
-        return require('./streak-pets').setPetOutfit(
-          payload?.conversationId,
-          payload?.equipped,
-          payload?.appearanceLevel,
-        );
-      case 'getPetSpineAssets':
-        return readPetSpineAssets(payload?.level);
       case 'select':
         return chatBridge.selectConversation(payload);
+      case 'searchNewChatUsers':
+        return chatBridge.searchNewChatUsers(payload?.query);
+      case 'startNewChat':
+        return chatBridge.startNewChat(payload);
+      case 'closeNewChat':
+        return chatBridge.closeNewChat();
       case 'sendText':
         return chatBridge.sendText(payload?.text);
       case 'sendSticker': {
@@ -196,13 +158,6 @@ function installIpc() {
           ctx.chatView?.webContents || ctx.view?.webContents,
         );
         pushSnapshot(chatBridge.getSnapshot());
-        return res;
-      }
-      case 'searchStickers':
-        return stickers.searchOfficialStickers(String(payload?.query || ''));
-      case 'sendOfficialSticker': {
-        const res = await stickers.sendOfficialSticker(payload?.sticker ?? payload?.url ?? '');
-        chatBridge.refresh().catch(() => {});
         return res;
       }
       case 'loadOlder':

@@ -12,7 +12,6 @@
     <link rel="stylesheet" href="styles/tokens.css" />
     <link rel="stylesheet" href="styles/base.css" />
     <link rel="stylesheet" href="styles/chat-shell.css" />
-    <link rel="stylesheet" href="styles/chat-pet.css" />
     <link rel="stylesheet" href="styles/chat-thread.css" />
   </head>
   <body>
@@ -29,6 +28,26 @@
             <span class="chat-unread-pill" id="chatUnreadTotal" hidden data-i18n-skip>0</span>
           </div>
           <div class="chat-head-actions">
+            <button
+              type="button"
+              class="chat-icon-btn"
+              id="btnNewChat"
+              title="Новый чат"
+              aria-label="Новый чат"
+              aria-pressed="false"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.7"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M11 3.5H5.5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9" />
+                <path d="M14.7 2.8a1.6 1.6 0 0 1 2.3 2.3l-6.6 6.6-2.8.6.6-2.8 6.5-6.7Z" />
+              </svg>
+            </button>
             <button
               type="button"
               class="chat-icon-btn"
@@ -241,6 +260,79 @@
 
         <div class="chat-list" id="chatList" role="list"></div>
         <div class="chat-list-empty" id="chatListEmpty" hidden></div>
+
+        <section class="chat-new-panel" id="newChatPanel" hidden aria-label="Новый чат">
+          <div class="chat-new-head">
+            <button
+              type="button"
+              class="chat-icon-btn chat-icon-btn--sm"
+              id="btnCloseNewChat"
+              title="Назад"
+              aria-label="Назад"
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M12.5 4.5 7 10l5.5 5.5" />
+              </svg>
+            </button>
+            <span class="chat-new-title">Новый чат</span>
+          </div>
+          <div class="chat-search-wrap chat-new-search-wrap">
+            <svg
+              class="chat-search-icon"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+            >
+              <circle cx="9" cy="9" r="5.5" />
+              <path d="m13.2 13.2 3.3 3.3" />
+            </svg>
+            <input
+              type="search"
+              class="chat-search-input"
+              id="newChatInput"
+              placeholder="Никнейм или @username…"
+              aria-label="Никнейм или @username…"
+              autocomplete="off"
+            />
+            <button
+              type="button"
+              class="chat-search-clear"
+              id="btnClearNewChat"
+              title="Очистить поиск"
+              aria-label="Очистить поиск"
+              hidden
+            >
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+              >
+                <path d="M6 6l8 8M14 6l-8 8" />
+              </svg>
+            </button>
+          </div>
+          <p class="chat-new-status" id="newChatStatus" hidden></p>
+          <div class="chat-new-results" id="newChatResults" role="list"></div>
+          <div class="chat-new-actions" id="newChatDirectActions" hidden>
+            <button type="button" class="chat-new-action-btn is-primary" id="btnNewChatByHandle">
+              <span id="btnNewChatByHandleText"></span>
+            </button>
+            <button type="button" class="chat-new-action-btn" id="btnNewChatOpenProfile">
+              <span id="btnNewChatOpenProfileText"></span>
+            </button>
+          </div>
+        </section>
       </aside>
 
       <main class="chat-thread" id="chatThread">
@@ -314,193 +406,6 @@
           <span class="chat-streak-banner-text" id="threadStreakBannerText"></span>
         </div>
 
-        <div class="chat-pet-card is-compact" id="threadPetCard" hidden>
-          <div class="chat-pet-head">
-            <span class="chat-pet-avatar" id="threadPetAvatar" aria-hidden="true">🥚</span>
-            <span class="chat-pet-meta">
-              <span class="chat-pet-name" id="threadPetName" data-i18n-skip></span>
-              <span class="chat-pet-status" id="threadPetStatus" data-i18n-skip></span>
-            </span>
-            <div class="chat-pet-badges">
-              <span class="chat-pet-streak" id="threadPetStreak" hidden></span>
-              <span class="chat-pet-level" id="threadPetLevel" data-i18n-skip></span>
-            </div>
-            <div class="chat-pet-actions">
-              <button
-                type="button"
-                class="chat-pet-action-btn chat-pet-rename-btn"
-                id="threadPetRenameBtn"
-                hidden
-                aria-label="Переименовать Серийчика"
-                aria-pressed="false"
-                title="Переименовать Серийчика"
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M13.8 3.7a1.8 1.8 0 0 1 2.5 2.5L7.4 15.1 3.8 16.2l1.1-3.6 8.9-8.9Z" />
-                  <path d="m11.9 5.6 2.5 2.5" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="chat-pet-action-btn chat-pet-wardrobe-btn"
-                id="threadPetWardrobeBtn"
-                hidden
-                aria-label="Гардероб Серийчика"
-                aria-pressed="false"
-                title="Гардероб Серийчика"
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path
-                    d="M7.3 4.2a2.7 2.7 0 0 0 5.4 0l3.6 2.1-1.6 3.1-1.9-.9V16H7.2V8.5l-1.9.9-1.6-3.1 3.6-2.1Z"
-                  />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="chat-pet-action-btn chat-pet-map-btn"
-                id="threadPetMapBtn"
-                hidden
-                aria-label="Карта прогресса"
-                aria-pressed="false"
-                title="Карта прогресса"
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.7"
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M3.5 5.4 7.7 3.8l4.6 1.8 4.2-1.6v10.6l-4.2 1.6-4.6-1.8-4.2 1.6V5.4Z" />
-                  <path d="M7.7 3.8v10.6M12.3 5.6v10.6" />
-                </svg>
-              </button>
-              <button
-                type="button"
-                class="chat-pet-action-btn chat-pet-sheet-close"
-                id="threadPetSheetClose"
-                aria-label="Закрыть"
-                title="Закрыть"
-              >
-                <svg
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  stroke-width="1.8"
-                  stroke-linecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
-                </svg>
-              </button>
-            </div>
-          </div>
-          <div class="chat-pet-stage" id="threadPetStage" hidden></div>
-          <div class="chat-pet-rename-row" id="threadPetRenameRow" hidden>
-            <input
-              type="text"
-              class="chat-pet-rename-input"
-              id="threadPetRenameInput"
-              maxlength="20"
-              data-i18n-skip
-            />
-            <button
-              type="button"
-              class="chat-pet-rename-ok"
-              id="threadPetRenameOk"
-              aria-label="Сохранить"
-            >
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="m4.5 10.5 3.6 3.6 7.4-7.8" />
-              </svg>
-            </button>
-            <button
-              type="button"
-              class="chat-pet-rename-cancel"
-              id="threadPetRenameCancel"
-              aria-label="Отмена"
-            >
-              <svg
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="1.9"
-                stroke-linecap="round"
-                aria-hidden="true"
-              >
-                <path d="M5.5 5.5l9 9M14.5 5.5l-9 9" />
-              </svg>
-            </button>
-          </div>
-          <div class="chat-pet-rename-error" id="threadPetRenameError" hidden data-i18n-skip></div>
-          <div class="chat-pet-progress" id="threadPetProgress" hidden>
-            <span class="chat-pet-progress-fill" id="threadPetProgressFill"></span>
-          </div>
-          <div class="chat-pet-exp-left" id="threadPetExpLeft" hidden data-i18n-skip></div>
-          <div class="chat-pet-tasks" id="threadPetTasks" hidden></div>
-          <div class="chat-pet-outfit" id="threadPetOutfit" hidden></div>
-          <div class="chat-pet-map" id="threadPetMap" hidden></div>
-          <div class="chat-pet-wardrobe" id="threadPetWardrobe" hidden>
-            <div
-              class="chat-pet-stage chat-pet-wardrobe-preview"
-              id="threadPetWardrobePreview"
-              hidden
-            ></div>
-            <div class="chat-pet-wardrobe-tabs" id="threadPetWardrobeTabs"></div>
-            <div class="chat-pet-wardrobe-grid" id="threadPetWardrobeGrid"></div>
-            <div class="chat-pet-wardrobe-actions">
-              <button type="button" class="chat-pet-wardrobe-save" id="threadPetWardrobeSave">
-                Сохранить наряд
-              </button>
-              <button type="button" class="chat-pet-wardrobe-close" id="threadPetWardrobeClose">
-                Отмена
-              </button>
-            </div>
-            <div
-              class="chat-pet-wardrobe-error"
-              id="threadPetWardrobeError"
-              hidden
-              data-i18n-skip
-            ></div>
-          </div>
-        </div>
-
-        <div class="chat-pet-widget" id="threadPetWidget" hidden>
-          <div class="chat-pet-widget-stage" id="threadPetWidgetStage"></div>
-          <div class="chat-pet-widget-emoji" id="threadPetWidgetEmoji" hidden>🐣</div>
-        </div>
-        <div class="chat-pet-scrim" id="threadPetScrim" hidden></div>
-        <div class="chat-pet-sheet" id="threadPetSheet" hidden>
-          <div class="chat-pet-sheet-handle"></div>
-          <div class="chat-pet-sheet-home" id="threadPetSheetHome"></div>
-        </div>
-
         <div class="chat-thread-empty" id="chatThreadEmpty">
           <div class="chat-thread-empty-card">
             <svg
@@ -516,6 +421,7 @@
               />
             </svg>
             <p id="chatThreadEmptyText">Выберите диалог, чтобы начать общение</p>
+            <button type="button" class="chat-tonal-btn" id="btnEmptyNewChat">Новый чат</button>
           </div>
         </div>
 
@@ -606,9 +512,6 @@
             <p class="chat-drawer-empty" id="chatStickersEmpty" hidden>
               Нет стикеров — добавьте картинку, чтобы быстро отправлять её в чат
             </p>
-            <p class="chat-stickers-section" id="chatOfficialLabel" hidden>Стикеры TikTok</p>
-            <div class="chat-stickers-grid" id="chatOfficialGrid"></div>
-            <p class="chat-drawer-empty" id="chatOfficialEmpty" hidden></p>
           </div>
 
           <div class="chat-tray-pane" id="trayPaneEmojis" hidden>
@@ -708,11 +611,8 @@
     <script src="i18n-dom.js"></script>
     <script src="theme-sync.js"></script>
     <script src="atmosphere.js"></script>
-    <script src="vendor/spine-core.min.js"></script>
-    <script src="pet-spine.js"></script>
     <script src="md3-progress.js"></script>
     <script src="chat/01-state-helpers.js"></script>
-    <script src="chat/02-pet-widget.js"></script>
     <script src="chat/03-thread-list.js"></script>
     <script src="chat/04-tray-events.js"></script>
   </body>

@@ -64,6 +64,19 @@
     shell: $('chatShell'),
     unreadTotal: $('chatUnreadTotal'),
     btnRefresh: $('btnRefreshChat'),
+    btnNewChat: $('btnNewChat'),
+    btnEmptyNewChat: $('btnEmptyNewChat'),
+    newChatPanel: $('newChatPanel'),
+    btnCloseNewChat: $('btnCloseNewChat'),
+    newChatInput: $('newChatInput'),
+    btnClearNewChat: $('btnClearNewChat'),
+    newChatStatus: $('newChatStatus'),
+    newChatResults: $('newChatResults'),
+    newChatDirectActions: $('newChatDirectActions'),
+    btnNewChatByHandle: $('btnNewChatByHandle'),
+    btnNewChatByHandleText: $('btnNewChatByHandleText'),
+    btnNewChatOpenProfile: $('btnNewChatOpenProfile'),
+    btnNewChatOpenProfileText: $('btnNewChatOpenProfileText'),
     btnSwitchWeb: $('btnSwitchWeb'),
     btnDock: $('btnDockChat'),
     edgeResize: $('chatEdgeResize'),
@@ -89,41 +102,6 @@
     threadStreakPill: $('threadStreakPill'),
     threadStreakBanner: $('threadStreakBanner'),
     threadStreakBannerText: $('threadStreakBannerText'),
-    threadPetCard: $('threadPetCard'),
-    threadPetAvatar: $('threadPetAvatar'),
-    threadPetName: $('threadPetName'),
-    threadPetStatus: $('threadPetStatus'),
-    threadPetLevel: $('threadPetLevel'),
-    threadPetStreak: $('threadPetStreak'),
-    threadPetProgress: $('threadPetProgress'),
-    threadPetProgressFill: $('threadPetProgressFill'),
-    threadPetExpLeft: $('threadPetExpLeft'),
-    threadPetTasks: $('threadPetTasks'),
-    threadPetRenameBtn: $('threadPetRenameBtn'),
-    threadPetRenameRow: $('threadPetRenameRow'),
-    threadPetRenameInput: $('threadPetRenameInput'),
-    threadPetRenameOk: $('threadPetRenameOk'),
-    threadPetRenameCancel: $('threadPetRenameCancel'),
-    threadPetRenameError: $('threadPetRenameError'),
-    threadPetOutfit: $('threadPetOutfit'),
-    threadPetWardrobeBtn: $('threadPetWardrobeBtn'),
-    threadPetWardrobe: $('threadPetWardrobe'),
-    threadPetWardrobeTabs: $('threadPetWardrobeTabs'),
-    threadPetWardrobeGrid: $('threadPetWardrobeGrid'),
-    threadPetWardrobeSave: $('threadPetWardrobeSave'),
-    threadPetWardrobeClose: $('threadPetWardrobeClose'),
-    threadPetWardrobeError: $('threadPetWardrobeError'),
-    threadPetStage: $('threadPetStage'),
-    threadPetWardrobePreview: $('threadPetWardrobePreview'),
-    threadPetWidget: $('threadPetWidget'),
-    threadPetWidgetStage: $('threadPetWidgetStage'),
-    threadPetWidgetEmoji: $('threadPetWidgetEmoji'),
-    threadPetScrim: $('threadPetScrim'),
-    threadPetSheet: $('threadPetSheet'),
-    threadPetSheetHome: $('threadPetSheetHome'),
-    threadPetSheetClose: $('threadPetSheetClose'),
-    threadPetMapBtn: $('threadPetMapBtn'),
-    threadPetMap: $('threadPetMap'),
     btnThreadWeb: $('btnThreadWeb'),
     btnThreadClose: $('btnThreadClose'),
     threadEmpty: $('chatThreadEmpty'),
@@ -139,9 +117,6 @@
     stickersGrid: $('chatStickersGrid'),
     stickersEmpty: $('chatStickersEmpty'),
     stickerSearch: $('chatStickerSearch'),
-    officialGrid: $('chatOfficialGrid'),
-    officialLabel: $('chatOfficialLabel'),
-    officialEmpty: $('chatOfficialEmpty'),
     trayPaneEmojis: $('trayPaneEmojis'),
     emojiGrid: $('chatEmojiGrid'),
     trayPaneReplies: $('trayPaneReplies'),
@@ -172,6 +147,7 @@
       selfUid: '',
       activeConvId: '',
       activeHeader: null,
+      pendingNewChat: null,
       conversations: [],
       messages: [],
       unreadTotal: 0,
@@ -200,11 +176,14 @@
     loadingBannerTimer: null,
     emojiGridBuilt: false,
     stickerQuery: '',
-    stickerSearchTimer: null,
-    officialStickers: [],
-    officialStickersFor: '',
-    officialStickersLoadingFor: '',
-    officialStickersError: '',
+    newChatOpen: false,
+    newChatQuery: '',
+    newChatUsers: [],
+    newChatLoading: false,
+    newChatError: '',
+    newChatSearchTimer: null,
+    newChatSeq: 0,
+    lastPendingNewChatKey: '',
   };
 
   function tr(key, ...args) {
@@ -395,114 +374,38 @@
     return badge;
   }
 
-  const PET_STATUS_LABELS = {
-    0: 'Не активирован',
-    1: 'Приглашение отправлено',
-    2: 'Активен',
-  };
-
-  function petStatusLabel(pet) {
-    if (pet.status === 1) return C.tr(PET_STATUS_LABELS[1]);
-    if (pet.status === 2) {
-      if (pet.substatus === 1) return C.tr('Инкубация');
-      if (pet.substatus === 2) return C.tr('Вылупление');
-      return C.tr(PET_STATUS_LABELS[2]);
+  function makeAvatar(avatarUrl, title, targetImg, targetFallback) {
+    const src = mediaSrc(avatarUrl);
+    const letter = (
+      String(title || 'T')
+        .replace(/^@/, '')
+        .trim()[0] || 'T'
+    ).toUpperCase();
+    targetFallback.textContent = letter;
+    if (src) {
+      targetImg.src = src;
+      targetImg.hidden = false;
+      targetFallback.hidden = true;
+      targetImg.onerror = () => {
+        targetImg.hidden = true;
+        targetFallback.hidden = false;
+      };
+    } else {
+      targetImg.removeAttribute('src');
+      targetImg.hidden = true;
+      targetFallback.hidden = false;
     }
-    return C.tr(PET_STATUS_LABELS[0]);
   }
 
-  function selectPet(snap, activeConv) {
-    if (!snap || !activeConv) return null;
-    const direct = activeConv.pet || snap.activeHeader?.pet || null;
-    if (direct) return direct;
-    const items = Array.isArray(snap.pets?.items) ? snap.pets.items : [];
-    const ids = new Set(
-      [activeConv.conversationId, activeConv.id, snap.activeConvId].filter(Boolean),
+  function syncLayoutMode() {
+    const split = window.innerWidth >= 560;
+    C.el.shell.classList.toggle('is-split', split);
+    C.el.shell.classList.toggle('is-compact', !split);
+    const hasActive = Boolean(C.state.snapshot.activeConvId || C.state.snapshot.activeHeader);
+    C.el.shell.classList.toggle(
+      'has-thread',
+      Boolean(!split && C.state.compactOpenThread && hasActive),
     );
-    return items.find((pet) => pet && ids.has(pet.conversationId)) || null;
-  }
-
-  C.petRenameConvId = '';
-
-  C.petRenamePending = false;
-
-  C.currentPet = null;
-
-  C.PET_SLOT_NAMES = {
-    1: 'Голова',
-    2: 'Руки',
-    3: 'Одежда',
-    4: 'Фон',
-    5: 'События',
-    6: 'Лицо',
-    7: 'Реквизит',
-  };
-
-  C.PET_SLOT_EMOJI = { 1: '🧢', 2: '🧤', 3: '👕', 4: '🖼', 5: '🎉', 6: '🥽', 7: '🎒' };
-
-  C.wardrobeConvId = '';
-
-  C.wardrobePending = false;
-
-  C.wardrobeTabs = [];
-
-  C.wardrobeCatalog = new Map();
-
-  C.wardrobeDraft = new Map();
-
-  C.wardrobeActiveTab = 0;
-
-  C.wardrobeLevel = 0;
-
-  function petRenameErrorText(code) {
-    if (code === 'empty') return C.tr('Имя не может быть пустым');
-    if (code === 'too-long') return C.tr('Максимум 20 символов');
-    if (code === 'invalid') return C.tr('Недопустимые символы в имени');
-    if (code === 'no-session') return C.tr('Нет активной сессии TikTok');
-    if (code === 'no-peer' || code === 'no-conversation') {
-      return C.tr('Не удалось определить диалог');
-    }
-    return C.tr('Не удалось переименовать. Попробуйте ещё раз.');
-  }
-
-  function closePetRename() {
-    C.petRenameConvId = '';
-    C.petRenamePending = false;
-    if (C.el.threadPetRenameRow) C.el.threadPetRenameRow.hidden = true;
-    if (C.el.threadPetRenameError) C.el.threadPetRenameError.hidden = true;
-    if (C.el.threadPetRenameBtn) {
-      C.el.threadPetRenameBtn.disabled = false;
-      C.el.threadPetRenameBtn.classList.remove('is-active');
-      C.el.threadPetRenameBtn.setAttribute('aria-pressed', 'false');
-    }
-  }
-
-  function openPetRename() {
-    if (!C.currentPet || C.currentPet.status !== 2) return;
-    if (C.petRenameConvId && C.petRenameConvId === C.currentPet.conversationId) {
-      closePetRename();
-      return;
-    }
-    if (!C.wardrobePending && C.wardrobeConvId) C.closeWardrobe?.();
-    if (C.petMapConvId) {
-      C.petMapConvId = '';
-      if (C.el.threadPetMap) C.el.threadPetMap.hidden = true;
-      C.syncPetActionButtons?.();
-    }
-    C.petRenameConvId = C.currentPet.conversationId || '';
-    if (C.el.threadPetRenameInput) {
-      C.el.threadPetRenameInput.value = String(C.currentPet.name || '');
-    }
-    if (C.el.threadPetRenameError) C.el.threadPetRenameError.hidden = true;
-    if (C.el.threadPetRenameRow) C.el.threadPetRenameRow.hidden = false;
-    if (C.el.threadPetRenameBtn) {
-      C.el.threadPetRenameBtn.classList.add('is-active');
-      C.el.threadPetRenameBtn.setAttribute('aria-pressed', 'true');
-    }
-    if (C.el.threadPetRenameInput) {
-      C.el.threadPetRenameInput.focus();
-      C.el.threadPetRenameInput.select();
-    }
   }
 
   C.attachChatLoadingRing = attachChatLoadingRing;
@@ -516,9 +419,6 @@
   C.isEmojiOnlyText = isEmojiOnlyText;
   C.createSvgIcon = createSvgIcon;
   C.createStreakBadge = createStreakBadge;
-  C.petStatusLabel = petStatusLabel;
-  C.selectPet = selectPet;
-  C.petRenameErrorText = petRenameErrorText;
-  C.closePetRename = closePetRename;
-  C.openPetRename = openPetRename;
+  C.makeAvatar = makeAvatar;
+  C.syncLayoutMode = syncLayoutMode;
 })();

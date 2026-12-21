@@ -950,6 +950,12 @@ const label = octo.i18n.t('greeting', { name: 'Octo' });
 octo.i18n.onChange((bundle) => octo.log('Язык:', bundle.locale, bundle.dir));
 ```
 
+Те же `locales/*.json` локализуют карточку плагина в менеджере: описание
+берётся из ключа `plugin.description`, а поля настроек — из
+`setting.<key>.title`, `setting.<key>.description`, `setting.<key>.placeholder`,
+`setting.<key>.button` (для `action`) и `setting.<key>.option.<value>` (для
+`select`). Если ключа нет, остаётся текст из `plugin.json`.
+
 ### `octo.chat` и `octo.streaks`
 
 Регистрация `/slash`-команд в поле ввода чата, чтение быстрых ответов и

@@ -1,0 +1,860 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+import { handleApiRequest } from '../src/api.js';
+import workerDefault, { handleUpdate } from '../src/index.js';
+import { approveOrder, createOrder, listOrders, pickBestPhotoFromMessage } from '../src/shop.js';
+import { getAuditLog, resolveStaff, upsertStaff } from '../src/staff.js';
+import { getUser, listOpenTickets, saveUser } from '../src/storage.js';
+import {
+  SUBSCRIPTION_PLANS,
+  SUB_BADGE_SWAP_COOLDOWN_MS,
+  activateSubscription,
+  canSwapSubscriberBadge,
+  createClientLinkCode,
+  isUserSubscriber,
+  processExpiredSubscriptions,
+} from '../src/subscription.js';
+import { renderAdminPanel } from '../src/views.js';
+import { renderModerationOrdersQueue, renderShopHome } from '../src/views-shop.js';
+import { renderUserDossier } from '../src/views-staff.js';
+import { renderSubscriptionHome } from '../src/views-subscription.js';
+import { WatchPartyRoom } from '../src/watch-party-do.js';
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const TINY_GIF = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+
+function createMemoryKv() {
+  const store = new Map();
+  return {
+    async get(key, type) {
+      const val = store.get(key);
+      if (val === undefined) return null;
+      return type === 'json' ? JSON.parse(val) : val;
+    },
+    async put(key, value) {
+      store.set(key, String(value));
+    },
+    async delete(key) {
+      store.delete(key);
+    },
+    async list({ prefix = '' } = {}) {
+      const keys = [];
+      for (const name of store.keys()) {
+        if (name.startsWith(prefix)) keys.push({ name });
+      }
+      return { keys, list_complete: true };
+    },
+  };
+}
+
+function createTelegramMockFetch(calls, { uploadedAssets = new Map() } = {}) {
+  let msgSeq = 500;
+  return async (url, options = {}) => {
+    const u = String(url);
+    if (u.includes('/contents/assets/badges/')) {
+      if ((options.method || 'GET') === 'PUT') {
+        const body = JSON.parse(options.body);
+        uploadedAssets.set(u, body);
+        calls.push({ method: 'GITHUB_ASSET_PUT', url: u, path: u.split('/contents/')[1] });
+        return new Response(
+          JSON.stringify({
+            commit: { html_url: 'https://github.com/octomood/tiktok-octo/commit/ok' },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 });
+    }
+    if (u.includes('/getFile')) {
+      return new Response(
+        JSON.stringify({ ok: true, result: { file_path: 'documents/sub-badge.gif' } }),
+        { status: 200 },
+      );
+    }
+    if (u.includes('api.telegram.org/file/bot')) {
+      return new Response(TINY_GIF, {
+        status: 200,
+        headers: { 'Content-Type': 'image/gif' },
+      });
+    }
+    const methodMatch = u.match(/api\.telegram\.org\/bot[^/]+\/([^?]+)/);
+    const tgMethod = methodMatch ? methodMatch[1] : u;
+    const body = options.body ? JSON.parse(options.body) : {};
+    calls.push({ method: tgMethod, body });
+    if (tgMethod === 'sendMessage') {
+      msgSeq += 1;
+      return new Response(
+        JSON.stringify({ ok: true, result: { message_id: msgSeq, chat: { id: body.chat_id } } }),
+        { status: 200 },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true, result: true }), { status: 200 });
+  };
+}
+
+function makeEnv(kv, overrides = {}) {
+  return {
+    BOT_TOKEN: 'test-token',
+    BOT_KV: kv,
+    ADMIN_ID: '1',
+    MOD_CHAT_ID: '-1001',
+    GITHUB_REPO: 'octomood/tiktok-octo',
+    GITHUB_TOKEN: 'gh-test',
+    ...overrides,
+  };
+}
+
+function makeMockSocket() {
+  const listeners = new Map();
+  return {
+    accepted: false,
+    closed: null,
+    sent: [],
+    accept() {
+      this.accepted = true;
+    },
+    send(raw) {
+      this.sent.push(JSON.parse(raw));
+    },
+    close(code, reason) {
+      this.closed = { code, reason };
+    },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    emit(type, payload) {
+      for (const fn of listeners.get(type) || []) {
+        fn(payload);
+      }
+    },
+  };
+}
+
+test('subscription plans match agreed Telegram Stars tariffs', () => {
+  const byId = Object.fromEntries(SUBSCRIPTION_PLANS.map((p) => [p.id, p]));
+  assert.equal(byId['1m'].stars, 100);
+  assert.equal(byId['1m'].days, 30);
+  assert.equal(byId['3m'].stars, 275);
+  assert.equal(byId['3m'].days, 90);
+  assert.equal(byId['6m'].stars, 525);
+  assert.equal(byId['6m'].days, 180);
+  assert.equal(byId['12m'].stars, 990);
+  assert.equal(byId['12m'].days, 365);
+});
+
+test('Stars pre-checkout & payment activate subscription and extend duration', async () => {
+  const kv = createMemoryKv();
+  const env = makeEnv(kv);
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = createTelegramMockFetch(calls);
+
+  try {
+    // Reject mismatched amount
+    await handleUpdate(env, {
+      pre_checkout_query: {
+        id: 'pq-bad',
+        from: { id: 101, first_name: 'Alice' },
+        currency: 'XTR',
+        total_amount: 50,
+        invoice_payload: 'sub_plan:1m:101',
+      },
+    });
+    assert.equal(calls.at(-1).method, 'answerPreCheckoutQuery');
+    assert.equal(calls.at(-1).body.ok, false);
+
+    // Accept valid 3m invoice
+    await handleUpdate(env, {
+      pre_checkout_query: {
+        id: 'pq-ok',
+        from: { id: 101, first_name: 'Alice' },
+        currency: 'XTR',
+        total_amount: 275,
+        invoice_payload: 'sub_plan:3m:101',
+      },
+    });
+    assert.equal(calls.at(-1).body.ok, true);
+
+    // Successful payment activates 90 days
+    await handleUpdate(env, {
+      message: {
+        chat: { id: 101, type: 'private' },
+        from: { id: 101, first_name: 'Alice', username: 'alice_tg' },
+        successful_payment: {
+          currency: 'XTR',
+          total_amount: 275,
+          invoice_payload: 'sub_plan:3m:101',
+          telegram_payment_charge_id: 'chg_sub_1',
+        },
+      },
+    });
+
+    let user = await getUser(kv, 101);
+    assert.equal(isUserSubscriber(user), true);
+    assert.equal(user.subscription.planId, '3m');
+    const firstExp = user.subscription.expiresAt;
+    assert.ok(firstExp > Date.now() + 85 * 86400_000);
+
+    // Renewing extends from existing expiresAt
+    await activateSubscription(env, user, '1m', { chargeId: 'chg_sub_2', stars: 100 });
+    user = await getUser(kv, 101);
+    assert.ok(user.subscription.expiresAt >= firstExp + 29 * 86400_000);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('client link API, cosmetics snapshot ETag/304, sanitization, and soft expiry', async () => {
+  const kv = createMemoryKv();
+  const env = makeEnv(kv);
+
+  const user = await getUser(kv, 202, { id: 202, first_name: 'Bob', username: 'bob_tg' });
+  user.tiktok = { handle: 'bob_tt', verified: true, verifiedAt: Date.now() };
+  await saveUser(kv, user);
+  await activateSubscription(env, user, '6m', { grantedBy: '1', stars: 0 });
+
+  const { ok: codeOk, code } = await createClientLinkCode(kv, user);
+  assert.equal(codeOk, true);
+  assert.match(code, /^OCTO-/);
+
+  // Code cannot be redeemed without client handle or on another TikTok account
+  const missingHandleRes = await handleApiRequest(
+    new Request('https://bot.example/api/link/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    }),
+    env,
+  );
+  assert.equal(missingHandleRes.status, 403);
+
+  const wrongHandleRes = await handleApiRequest(
+    new Request('https://bot.example/api/link/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, handle: 'stranger_tt' }),
+    }),
+    env,
+  );
+  assert.equal(wrongHandleRes.status, 403);
+
+  // Redeem code with matching verified TikTok handle
+  const redeemRes = await workerDefault.fetch(
+    new Request('https://bot.example/api/link/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, handle: 'bob_tt' }),
+    }),
+    env,
+    { waitUntil() {} },
+  );
+  assert.equal(redeemRes.status, 200);
+  const redeemJson = await redeemRes.json();
+  assert.equal(redeemJson.ok, true);
+  assert.ok(redeemJson.token);
+  const token = redeemJson.token;
+
+  // Code cannot be redeemed twice
+  const replayRes = await handleApiRequest(
+    new Request('https://bot.example/api/link/redeem', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, handle: 'bob_tt' }),
+    }),
+    env,
+  );
+  assert.equal(replayRes.status, 400);
+
+  // Updating cosmetics with wrong handle is rejected
+  const wrongCosRes = await handleApiRequest(
+    new Request('https://bot.example/api/me/cosmetics', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ handle: 'stranger_tt', paint: { preset: 'aurora' } }),
+    }),
+    env,
+  );
+  assert.equal(wrongCosRes.status, 403);
+
+  // Update cosmetics with XSS attempt + invalid preset + valid paint/status
+  const updRes = await handleApiRequest(
+    new Request('https://bot.example/api/me/cosmetics', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        handle: 'bob_tt',
+        paint: { preset: 'aurora', glow: true },
+        avatarFrame: 'neon-ring',
+        badgeBackdrop: { preset: 'holo' },
+        chatTheme: 'cyber-grid',
+        chatCard: 'sunset',
+        status: { emoji: '🔥', text: '<script>alert(1)</script> Стримлю!' },
+      }),
+    }),
+    env,
+  );
+  assert.equal(updRes.status, 200);
+  const updJson = await updRes.json();
+  assert.equal(updJson.cosmetics.paint.preset, 'aurora');
+  assert.equal(updJson.cosmetics.paint.glow, true);
+  assert.equal(updJson.cosmetics.status.text, 'scriptalert(1)/script Стримлю!');
+
+  // Public snapshot contains bob_tt and returns ETag + 304
+  const snapRes1 = await handleApiRequest(
+    new Request('https://bot.example/api/cosmetics.json'),
+    env,
+  );
+  assert.equal(snapRes1.status, 200);
+  const etag = snapRes1.headers.get('ETag');
+  assert.ok(etag);
+  const snapJson = await snapRes1.json();
+  assert.equal(snapJson.users.bob_tt.paint.preset, 'aurora');
+  assert.equal(snapJson.users.bob_tt.chatTheme, 'cyber-grid');
+
+  const snapRes304 = await handleApiRequest(
+    new Request('https://bot.example/api/cosmetics.json', {
+      headers: { 'If-None-Match': etag },
+    }),
+    env,
+  );
+  assert.equal(snapRes304.status, 304);
+
+  // Soft expiry hides user from snapshot while keeping saved cosmetics
+  const expiredUser = await getUser(kv, 202);
+  expiredUser.subscription.expiresAt = Date.now() - 10_000;
+  await saveUser(kv, expiredUser);
+  const expiredResult = await processExpiredSubscriptions(env);
+  assert.equal(expiredResult.expired, 1);
+
+  const afterExp = await getUser(kv, 202);
+  assert.equal(isUserSubscriber(afterExp), false);
+  assert.equal(afterExp.subscription.cosmetics.paint.preset, 'aurora');
+
+  const snapAfterExp = await (
+    await handleApiRequest(new Request('https://bot.example/api/cosmetics.json'), env)
+  ).json();
+  assert.equal(snapAfterExp.users.bob_tt, undefined);
+
+  // Revoke token returns 401 on /api/me
+  await handleApiRequest(
+    new Request('https://bot.example/api/link/revoke', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  const meAfterRevoke = await handleApiRequest(
+    new Request('https://bot.example/api/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+    env,
+  );
+  assert.equal(meAfterRevoke.status, 401);
+});
+
+test('priority sorting for /feedback tickets and moderation orders', async () => {
+  const kv = createMemoryKv();
+  const env = makeEnv(kv);
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = createTelegramMockFetch(calls);
+
+  try {
+    // Non-subscriber user creates feedback ticket first (id 1)
+    const normalUser = await getUser(kv, 301, { id: 301, first_name: 'Normal' });
+    normalUser.state = 'awaiting_feedback';
+    normalUser.feedbackTopic = 'bug';
+    await saveUser(kv, normalUser);
+    await handleUpdate(env, {
+      message: {
+        chat: { id: 301, type: 'private' },
+        from: { id: 301, first_name: 'Normal' },
+        text: 'Обычный баг репорт',
+      },
+    });
+
+    // Subscriber creates feedback ticket (id 2), and another non-sub creates ticket (id 3)
+    const subUser = await getUser(kv, 302, { id: 302, first_name: 'Sub' });
+    await activateSubscription(env, subUser, '1m', { stars: 100 });
+    const subFresh = await getUser(kv, 302);
+    subFresh.state = 'awaiting_feedback';
+    subFresh.feedbackTopic = 'idea';
+    await saveUser(kv, subFresh);
+    await handleUpdate(env, {
+      message: {
+        chat: { id: 302, type: 'private' },
+        from: { id: 302, first_name: 'Sub' },
+        text: 'Приоритетная идея от подписчика',
+      },
+    });
+
+    const thirdUser = await getUser(kv, 303, { id: 303, first_name: 'Third' });
+    thirdUser.state = 'awaiting_feedback';
+    thirdUser.feedbackTopic = 'general';
+    await saveUser(kv, thirdUser);
+    await handleUpdate(env, {
+      message: {
+        chat: { id: 303, type: 'private' },
+        from: { id: 303, first_name: 'Third' },
+        text: 'Обычный вопрос позже подписчика',
+      },
+    });
+
+    const openTickets = await listOpenTickets(kv);
+    assert.equal(openTickets[0].userId, '302');
+    assert.equal(openTickets[0].priority, true);
+
+    // Moderation queue order priority
+    const o1 = await createOrder(kv, {
+      kind: 'custom',
+      stars: 250,
+      priority: false,
+      buyerId: '301',
+      handle: 'normal_user',
+      title: 'NormalBadge',
+      status: 'pending_review',
+    });
+    const o2 = await createOrder(kv, {
+      kind: 'sub_badge',
+      stars: 0,
+      priority: true,
+      isSubBadgeSwap: true,
+      buyerId: '302',
+      handle: 'sub_user',
+      title: 'SubGif',
+      status: 'pending_review',
+    });
+    const o3 = await createOrder(kv, {
+      kind: 'custom',
+      stars: 250,
+      priority: false,
+      buyerId: '303',
+      handle: 'later_user',
+      title: 'LaterBadge',
+      status: 'pending_review',
+    });
+
+    const pending = await listOrders(kv, 'pending_review');
+    assert.equal(pending[0].id, o2.id);
+    assert.equal(pending[1].id, o3.id);
+    assert.equal(pending[2].id, o1.id);
+
+    const queueView = renderModerationOrdersQueue(pending, 'pending_review', 0, 1);
+    const table = queueView.rich_message.blocks.find((b) => b.type === 'table');
+    assert.ok(table);
+    assert.ok(table.cells[0][0].text.startsWith('⚡ '));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('GIF restriction for non-subscribers and weekly swap cooldown for subscribers', async () => {
+  const kv = createMemoryKv();
+  const env = makeEnv(kv);
+  const calls = [];
+  const uploadedAssets = new Map();
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = createTelegramMockFetch(calls, { uploadedAssets });
+
+  try {
+    const gifMsg = {
+      document: {
+        file_id: 'gif-doc-1',
+        mime_type: 'image/gif',
+        file_size: 4096,
+      },
+    };
+    const rejected = pickBestPhotoFromMessage(gifMsg, { allowAnimated: false });
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.reason, /подписке/i);
+
+    const accepted = pickBestPhotoFromMessage(gifMsg, { allowAnimated: true });
+    assert.equal(accepted.ok, true);
+    assert.equal(accepted.isDocument, true);
+
+    const sub = await getUser(kv, 401, { id: 401, first_name: 'SubGifUser' });
+    sub.tiktok = { handle: 'gif_king', verified: true, verifiedAt: Date.now() };
+    await saveUser(kv, sub);
+    await activateSubscription(env, sub, '1m', { stars: 100 });
+
+    const freshSub = await getUser(kv, 401);
+    assert.equal(canSwapSubscriberBadge(freshSub).ok, true);
+
+    const order = await createOrder(kv, {
+      kind: 'sub_badge',
+      stars: 0,
+      priority: true,
+      isSubBadgeSwap: true,
+      buyerId: '401',
+      handle: 'gif_king',
+      title: 'Octo Spin',
+      description: 'Анимированный значок',
+      photoFileId: 'gif-doc-1',
+      photoIsDocument: true,
+      status: 'pending_review',
+    });
+
+    const res = await approveOrder(env, order.id, { userId: '1', firstName: 'Mod' });
+    assert.equal(res.ok, true);
+    assert.equal(uploadedAssets.size, 1);
+
+    const afterApprove = await getUser(kv, 401);
+    assert.equal(afterApprove.subscription.cosmetics.badge.title, 'Octo Spin');
+    assert.equal(afterApprove.subscription.cosmetics.badge.animated, true);
+    assert.match(
+      afterApprove.subscription.cosmetics.badge.image,
+      /^assets\/badges\/gif_king-sub\d+-[a-f0-9]+\.gif$/,
+    );
+    assert.ok(
+      afterApprove.subscription.badgeSwapNextAt >= Date.now() + SUB_BADGE_SWAP_COOLDOWN_MS - 5000,
+    );
+
+    const cooldown = canSwapSubscriberBadge(afterApprove);
+    assert.equal(cooldown.ok, false);
+
+    // Non-empty PNG still accepted even when allowAnimated=false
+    const pngRes = pickBestPhotoFromMessage(
+      { document: { file_id: 'png-1', mime_type: 'image/png', file_size: TINY_PNG.length } },
+      { allowAnimated: false },
+    );
+    assert.equal(pngRes.ok, true);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Watch Party room creation auth and Durable Object WS relay', async () => {
+  const kv = createMemoryKv();
+  const initialized = [];
+  const fakeDoBinding = {
+    idFromName(name) {
+      return `id:${name}`;
+    },
+    get(id) {
+      return {
+        async fetch(req, init) {
+          const url = new URL(typeof req === 'string' ? req : req.url);
+          if (url.pathname.endsWith('/init')) {
+            const payload =
+              typeof req === 'string' ? JSON.parse(init?.body || '{}') : await req.json();
+            initialized.push({ id, payload });
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }
+          return new Response('ok', { status: 200 });
+        },
+      };
+    },
+  };
+  const env = makeEnv(kv, { WATCH_PARTY_ROOMS: fakeDoBinding });
+
+  // Non-subscriber cannot generate a link code
+  const freeUser = await getUser(kv, 501, { id: 501, first_name: 'Free' });
+  freeUser.tiktok = { handle: 'free_tt', verified: true, verifiedAt: Date.now() };
+  await saveUser(kv, freeUser);
+  const freeCodeRes = await createClientLinkCode(kv, freeUser);
+  assert.equal(freeCodeRes.ok, false);
+
+  // Subscriber without verified TikTok cannot generate a link code
+  const unverifiedSub = await getUser(kv, 503, { id: 503, first_name: 'NoVerify' });
+  await activateSubscription(env, unverifiedSub, '1m', { stars: 100 });
+  const unverifiedCodeRes = await createClientLinkCode(kv, unverifiedSub);
+  assert.equal(unverifiedCodeRes.ok, false);
+
+  // Verified subscriber creates room only on matching handle
+  const subUser = await getUser(kv, 502, { id: 502, first_name: 'HostUser' });
+  subUser.tiktok = { handle: 'host_tt', verified: true, verifiedAt: Date.now() };
+  await saveUser(kv, subUser);
+  await activateSubscription(env, subUser, '1m', { stars: 100 });
+  const { ok: subCodeOk, code: subCode } = await createClientLinkCode(kv, subUser);
+  assert.equal(subCodeOk, true);
+  const subRedeem = await (
+    await handleApiRequest(
+      new Request('https://bot.example/api/link/redeem', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: subCode, handle: 'host_tt' }),
+      }),
+      env,
+    )
+  ).json();
+
+  const wrongHostRoomRes = await handleApiRequest(
+    new Request('https://bot.example/api/watch-party/rooms', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${subRedeem.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ handle: 'other_tt' }),
+    }),
+    env,
+  );
+  assert.equal(wrongHostRoomRes.status, 403);
+
+  const roomRes = await handleApiRequest(
+    new Request('https://bot.example/api/watch-party/rooms', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${subRedeem.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ handle: 'host_tt' }),
+    }),
+    env,
+  );
+  assert.equal(roomRes.status, 200);
+  const roomJson = await roomRes.json();
+  assert.equal(roomJson.ok, true);
+  assert.match(roomJson.roomCode, /^[A-Z2-9]{6}$/);
+  assert.ok(roomJson.hostSecret);
+  assert.equal(initialized.length, 1);
+
+  // Durable Object behavior
+  const memStateStorage = new Map();
+  const room = new WatchPartyRoom(
+    {
+      storage: {
+        async get(k) {
+          return memStateStorage.get(k);
+        },
+        async put(k, v) {
+          memStateStorage.set(k, v);
+        },
+      },
+    },
+    env,
+  );
+
+  const initResp = await room.fetch(
+    new Request('https://do/init', {
+      method: 'POST',
+      body: JSON.stringify({
+        roomCode: roomJson.roomCode,
+        hostSecret: roomJson.hostSecret,
+        createdBy: '502',
+      }),
+    }),
+  );
+  assert.equal(initResp.status, 200);
+
+  const nonWs = await room.fetch(new Request(`https://do/ws?role=guest`));
+  assert.equal(nonWs.status, 426);
+
+  const badHost = await room.fetch(
+    new Request('https://do/ws?role=host&secret=wrong', {
+      headers: { Upgrade: 'websocket' },
+    }),
+  );
+  assert.equal(badHost.status, 403);
+
+  const hostSock = makeMockSocket();
+  const guestSock = makeMockSocket();
+  room.attachSocket(hostSock, { role: 'host', name: 'Host', handle: 'host_tt' });
+  room.attachSocket(guestSock, { role: 'guest', name: 'Guest', handle: 'guest_tt' });
+
+  // Host sends valid TikTok state -> relayed to guest
+  hostSock.emit('message', {
+    data: JSON.stringify({
+      type: 'state',
+      url: 'https://www.tiktok.com/@octo/video/123456',
+      time: 12.5,
+      paused: false,
+      rate: 1,
+    }),
+  });
+  const guestStateMsg = guestSock.sent.find((m) => m.type === 'state');
+  assert.equal(guestStateMsg.url, 'https://www.tiktok.com/@octo/video/123456');
+  assert.equal(guestStateMsg.time, 12.5);
+
+  // Guest cannot spoof state and host cannot push evil non-TikTok URL
+  guestSock.emit('message', {
+    data: JSON.stringify({
+      type: 'state',
+      url: 'https://www.tiktok.com/@octo/video/999',
+      time: 99,
+    }),
+  });
+  hostSock.emit('message', {
+    data: JSON.stringify({
+      type: 'state',
+      url: 'https://evil.example/phish',
+      time: 1,
+    }),
+  });
+  assert.equal(hostSock.sent.filter((m) => m.type === 'state').length, 0);
+  assert.equal(guestSock.sent.filter((m) => m.type === 'state').length, 1);
+
+  // Chat sanitization + reaction allowlist
+  guestSock.emit('message', {
+    data: JSON.stringify({ type: 'chat', text: '<b>Привет</b> всем!' }),
+  });
+  const chatMsg = hostSock.sent.find((m) => m.type === 'chat');
+  assert.equal(chatMsg.text, 'bПривет/b всем!');
+
+  guestSock.emit('message', { data: JSON.stringify({ type: 'reaction', emoji: '🔥' }) });
+  guestSock.emit('message', { data: JSON.stringify({ type: 'reaction', emoji: '💩' }) });
+  assert.equal(hostSock.sent.filter((m) => m.type === 'reaction').length, 1);
+
+  // Host close closes all sockets
+  hostSock.emit('message', { data: JSON.stringify({ type: 'close' }) });
+  assert.ok(guestSock.sent.some((m) => m.type === 'closed'));
+  assert.equal(guestSock.closed.code, 1000);
+});
+
+test('subscription lives in shop and renders structured description, tariffs, and back button', () => {
+  const shop = renderShopHome({ id: '1', tiktok: { handle: 'octo' } });
+  const shopBtns = shop.rich_message.blocks
+    .filter((b) => b.type === 'buttons')
+    .flatMap((b) => b.buttons);
+  const subEntry = shopBtns.find((b) => b.callback_data === 'menu:subscription');
+  assert.ok(subEntry);
+  assert.equal(subEntry.style, 'primary');
+  assert.ok(subEntry.text.includes('Подписка'));
+
+  const subView = renderSubscriptionHome({ id: '1', tiktok: { handle: 'octo', verified: true } });
+  const tables = subView.rich_message.blocks.filter((b) => b.type === 'table');
+  assert.equal(tables.length, 3);
+  const tariffsJson = JSON.stringify(tables[2]);
+  assert.ok(tariffsJson.includes('экономия 25 ⭐'));
+  assert.ok(tariffsJson.includes('экономия 75 ⭐'));
+  assert.ok(tariffsJson.includes('экономия 210 ⭐'));
+  assert.ok(subView.rich_message.blocks.some((b) => b.type === 'details'));
+  const subBtns = subView.rich_message.blocks
+    .filter((b) => b.type === 'buttons')
+    .flatMap((b) => b.buttons);
+  assert.ok(subBtns.some((b) => b.callback_data === 'menu:shop' && b.text === '⭐ Магазин'));
+});
+
+test('admin panel grants subscriptions by lookup and dossier with RBAC and audit log', async () => {
+  const kv = createMemoryKv();
+  const env = makeEnv(kv);
+  const calls = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = createTelegramMockFetch(calls);
+
+  try {
+    const ownerId = 9999;
+    const supportId = 7777;
+    const targetId = 4242;
+    env.ADMIN_ID = String(ownerId);
+    await upsertStaff(kv, { userId: supportId, role: 'support', addedBy: String(ownerId) });
+
+    const ownerStaff = await resolveStaff(kv, ownerId, env);
+    const supportStaff = await resolveStaff(kv, supportId, env);
+
+    const stats = {
+      totalUsers: 5,
+      totalTickets: 0,
+      subscribers: { windows: 0, linux: 0, macos: 0 },
+    };
+    const ownerButtons = renderAdminPanel(stats, 0, 0, ownerStaff, 2)
+      .rich_message.blocks.filter((b) => b.type === 'buttons')
+      .flatMap((b) => b.buttons);
+    assert.ok(
+      ownerButtons.some(
+        (b) => b.callback_data === 'admin:sub_grant_start' && b.text === '👑 Выдать подписку',
+      ),
+    );
+
+    const supportButtons = renderAdminPanel(stats, 0, 0, supportStaff, 2)
+      .rich_message.blocks.filter((b) => b.type === 'buttons')
+      .flatMap((b) => b.buttons);
+    assert.equal(
+      supportButtons.some((b) => b.callback_data === 'admin:sub_grant_start'),
+      false,
+    );
+
+    // Seed target user
+    const target = await getUser(kv, targetId);
+    target.username = 'alice_sub';
+    target.firstName = 'Alice';
+    await saveUser(kv, target);
+
+    // Dossier shows subscription status and grant button for owner
+    const dossier = renderUserDossier({ user: target, actor: ownerStaff });
+    const dossierBtns = dossier.rich_message.blocks
+      .filter((b) => b.type === 'buttons')
+      .flatMap((b) => b.buttons);
+    assert.ok(
+      dossierBtns.some(
+        (b) => b.callback_data === `admin:sub_grant_for:${targetId}` && b.text === '👑 Подписка',
+      ),
+    );
+    assert.ok(JSON.stringify(dossier).includes('Подписка'));
+
+    // Support without 'badges' permission is denied
+    await handleUpdate(env, {
+      callback_query: {
+        id: 'cb_deny_sub',
+        from: { id: supportId, first_name: 'Support' },
+        message: { message_id: 1, chat: { id: supportId, type: 'private' } },
+        data: `admin:sub_grant_apply:${targetId}:1m`,
+      },
+    });
+    assert.equal(isUserSubscriber(await getUser(kv, targetId)), false);
+
+    // Owner clicks "Выдать подписку", sends user ID, clicks "3 месяца"
+    await handleUpdate(env, {
+      callback_query: {
+        id: 'cb_start_sub',
+        from: { id: ownerId, first_name: 'Owner' },
+        message: { message_id: 2, chat: { id: ownerId, type: 'private' } },
+        data: 'admin:sub_grant_start',
+      },
+    });
+    await handleUpdate(env, {
+      message: {
+        chat: { id: ownerId, type: 'private' },
+        from: { id: ownerId, first_name: 'Owner' },
+        text: String(targetId),
+      },
+    });
+    const menuMsg = calls.findLast(
+      (c) => c.method === 'sendRichMessage' && String(c.body.chat_id) === String(ownerId),
+    );
+    assert.ok(menuMsg);
+    assert.ok(
+      JSON.stringify(menuMsg.body.rich_message).includes(`admin:sub_grant_apply:${targetId}:3m`),
+    );
+
+    await handleUpdate(env, {
+      callback_query: {
+        id: 'cb_apply_sub',
+        from: { id: ownerId, first_name: 'Owner' },
+        message: { message_id: 3, chat: { id: ownerId, type: 'private' } },
+        data: `admin:sub_grant_apply:${targetId}:3m`,
+      },
+    });
+
+    const updated = await getUser(kv, targetId);
+    assert.equal(isUserSubscriber(updated), true);
+    assert.equal(updated.subscription.planId, '3m');
+    assert.equal(updated.subscription.grantedBy, String(ownerId));
+    assert.ok(updated.subscription.expiresAt > Date.now() + 85 * 86400_000);
+
+    const audit = await getAuditLog(kv, 5);
+    assert.ok(audit.some((e) => e.action.includes('Выдал подписку')));
+
+    const dm = calls.find(
+      (c) =>
+        c.method === 'sendRichMessage' &&
+        String(c.body.chat_id) === String(targetId) &&
+        JSON.stringify(c.body.rich_message).includes('Вам выдана подписка'),
+    );
+    assert.ok(dm);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

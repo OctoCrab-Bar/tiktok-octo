@@ -46,8 +46,12 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
     isTikTokRed(value) || isTikTokYellow(value) || isPrimaryPaint(value);
   const isActiveAttr = (el) => isTikTokRedAttr(el) || isTikTokYellowAttr(el);
 
+  const isRootEl = root instanceof Element;
+  const candidates = [];
+  if (isRootEl && root.matches(REACTION_CONTROL_SELECTOR)) candidates.push(root);
+  for (const el of root.querySelectorAll(REACTION_CONTROL_SELECTOR)) candidates.push(el);
   const controls = new Set();
-  for (const el of root.querySelectorAll(REACTION_CONTROL_SELECTOR)) {
+  for (const el of candidates) {
     if (
       isOctoEl(el) ||
       isSkippedFeedEl(el) ||
@@ -93,11 +97,15 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
     if (ctrlRect.width <= 0 && ctrlRect.height <= 0) continue;
     const svgs = ctrl.matches('svg') ? [ctrl] : Array.from(ctrl.querySelectorAll('svg'));
     const shapes = [];
+    const extraPaintNodes = [];
     for (const svg of svgs) {
       for (const s of svg.querySelectorAll(
         'path, circle, rect, line, polyline, polygon, ellipse',
       )) {
         shapes.push(s);
+      }
+      for (const s of svg.querySelectorAll('g, use, text, tspan')) {
+        extraPaintNodes.push(s);
       }
     }
     let circleEl = null;
@@ -129,10 +137,16 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
         ctrl.querySelector('[aria-pressed="true"], [aria-checked="true"], [data-active="true"]'),
       );
     const nodes = [ctrl, ...midNodes, ...svgs, ...shapes];
-    const attrActive = pressedHost || nodes.some(isActiveAttr);
-    entries.push({ ctrl, circleEl, svgs, shapes, nodes, attrActive });
+    for (const node of nodes) {
+      if (node.getAttribute(ACCENT) === 'primary-text') delAccentAttr(node);
+    }
+    const paintNodes = extraPaintNodes.length ? nodes.concat(extraPaintNodes) : nodes;
+    const attrActive = pressedHost || paintNodes.some(isActiveAttr);
+    entries.push({ ctrl, circleEl, svgs, shapes, nodes, paintNodes, attrActive });
     if (!attrActive || circleEl) {
-      const inProbedSurface = Boolean(ctrl.closest(PROBE_SURFACE_ANC));
+      const inProbedSurface =
+        Boolean(ctrl.closest(PROBE_SURFACE_ANC)) ||
+        (isRootEl && (root === ctrl || root.matches(ACTION_BAR_CONTAINER)));
       for (const node of nodes) {
         if (inProbedSurface || node.hasAttribute(ICON) || node.hasAttribute(ACTION)) {
           toProbe.push(node);
@@ -159,7 +173,7 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
     for (const entry of entries) {
       let active = entry.attrActive;
       if (!active) {
-        for (const node of entry.nodes) {
+        for (const node of entry.paintNodes) {
           const st = getComputedStyle(node);
           if (isActivePaint(st.color) || isActivePaint(st.fill) || isActivePaint(st.stroke)) {
             active = true;
@@ -195,30 +209,41 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
 
   const isInsideSkippedReaction = (el) => {
     if (skippedReactionCtrls.size === 0) return false;
-    const c = el.closest ? el.closest('button, [role="button"]') || el : el;
+    const c = el.closest
+      ? el.closest('button, [role="button"]') || el.closest(REACTION_CTRL_CLOSEST_SEL) || el
+      : el;
     return skippedReactionCtrls.has(c);
   };
 
-  root.querySelectorAll('[' + ACTION + '="active"]').forEach((el) => {
-    if (isSkippedFeedEl(el) || isInsideSkippedReaction(el)) return;
+  const activeCircles = [];
+  if (isRootEl && root.getAttribute(ACTION) === 'active') activeCircles.push(root);
+  root.querySelectorAll('[' + ACTION + '="active"]').forEach((el) => activeCircles.push(el));
+  for (const el of activeCircles) {
+    if (isSkippedFeedEl(el) || isInsideSkippedReaction(el)) continue;
     if (!nextActiveCircles.has(el)) delAttrIfSet(el, ACTION);
-  });
+  }
   for (const el of nextActiveCircles) setAttrIfDiff(el, ACTION, 'active');
 
-  root.querySelectorAll('[' + ICON + '="active"]').forEach((el) => {
-    if (isSkippedFeedEl(el) || isInsideSkippedReaction(el)) return;
+  const activeIcons = [];
+  if (isRootEl && root.getAttribute(ICON) === 'active') activeIcons.push(root);
+  root.querySelectorAll('[' + ICON + '="active"]').forEach((el) => activeIcons.push(el));
+  for (const el of activeIcons) {
+    if (isSkippedFeedEl(el) || isInsideSkippedReaction(el)) continue;
     if (
       !el.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]') &&
       !nextActiveIcons.has(el)
     ) {
       delAttrIfSet(el, ICON);
     }
-  });
+  }
   for (const el of nextActiveIcons) setAttrIfDiff(el, ICON, 'active');
 
   if (LOW_SPEC) return;
 
-  const probedIcons = Array.from(root.querySelectorAll('[' + ICON + ']')).filter((el) => {
+  const iconCandidates = [];
+  if (isRootEl && root.hasAttribute(ICON)) iconCandidates.push(root);
+  for (const el of root.querySelectorAll('[' + ICON + ']')) iconCandidates.push(el);
+  const probedIcons = iconCandidates.filter((el) => {
     if (
       isSkippedFeedEl(el) ||
       el.getAttribute(ICON) === 'active' ||
@@ -249,7 +274,10 @@ const syncActionIcons = (root, strictSvgs = null, bgCache = new WeakMap(), media
       '[data-octo-streak], [role="tooltip"], [data-octo-md3-logo="1"], [data-octo-brand], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i], [class*="Lottie" i], [class*="DivSideNavContainer"], [' +
       SURFACE +
       '="sidenav"]';
-    for (const svg of root.querySelectorAll('svg')) {
+    const svgCandidates = [];
+    if (isRootEl && root.matches('svg')) svgCandidates.push(root);
+    for (const svg of root.querySelectorAll('svg')) svgCandidates.push(svg);
+    for (const svg of svgCandidates) {
       if (
         isOctoEl(svg) ||
         isSkippedFeedEl(svg) ||
@@ -597,9 +625,23 @@ const scanInternal = async (root = document, { markOffscreenStale = false } = {}
         }
         try {
           const checkRedText = (node) => {
+            if (isOctoEl(node) || node.matches('button:disabled, [aria-disabled="true"]')) {
+              return;
+            }
+            const isReactionNode = Boolean(
+              node.closest(
+                ACTION_BAR_CONTAINER +
+                  ', ' +
+                  REACTION_INCLUDE_E2E +
+                  ', [class*="ButtonActionItem"], [class*="DivComment"] [class*="Like" i]',
+              ) ||
+              (node.matches('button, [role="button"]') && node.querySelector(REACTION_INCLUDE_E2E)),
+            );
+            if (isReactionNode) {
+              if (node.getAttribute(ACCENT) === 'primary-text') delAccentAttr(node);
+              return;
+            }
             if (
-              isOctoEl(node) ||
-              node.matches('button:disabled, [aria-disabled="true"]') ||
               node.closest(
                 '[data-octo-streak], [data-e2e="inbox-badge"], [class*="Avatar" i], [class*="Emoji" i], [class*="Sticker" i]',
               ) ||
@@ -865,6 +907,11 @@ const apply = () => {
   urgentScanPending = false;
   dirtyWhileScrolling = false;
   pendingFragments.clear();
+  pendingReactionFragments.clear();
+  if (reactionTimer) {
+    clearTimeout(reactionTimer);
+    reactionTimer = null;
+  }
   checkedFgNodes = new WeakSet();
   checkedSvgNodes = new WeakSet();
   checkedReactionCtrls = new WeakSet();
@@ -1433,13 +1480,27 @@ const onPointerDown = (event) => {
 
 const onClick = (event) => {
   const raw = event && event.target;
-  if (
-    raw instanceof Element &&
-    raw.closest(
-      '[data-e2e="arrow-down"], [data-e2e="arrow-up"], [data-e2e="feed-navigation-next"], [data-e2e="feed-navigation-prev"]',
-    )
-  ) {
-    markSwipeActivity(550);
+  if (raw instanceof Element) {
+    if (
+      raw.closest(
+        '[data-e2e="arrow-down"], [data-e2e="arrow-up"], [data-e2e="feed-navigation-next"], [data-e2e="feed-navigation-prev"]',
+      )
+    ) {
+      markSwipeActivity(550);
+    } else if (!raw.closest(REACTION_EXCLUDE_E2E)) {
+      const rxEl = raw.closest(REACTION_INCLUDE_E2E + ', [class*="ButtonActionItem"]');
+      const rxBtn = !rxEl ? raw.closest('button, [role="button"]') : null;
+      const rxScope =
+        (rxEl && resolveActionScope(rxEl)) ||
+        (rxBtn && rxBtn.querySelector(REACTION_INCLUDE_E2E) ? rxBtn : null);
+      if (
+        rxScope &&
+        !isOctoEl(rxScope) &&
+        !rxScope.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')
+      ) {
+        scheduleReactionScan(rxScope);
+      }
+    }
   }
   if (MODE === 'dark' && isMessagesContext()) scheduleScan();
 };
@@ -1631,13 +1692,74 @@ const SCOPED_INPUT_GUARD =
   '="live-chat-input"], [' +
   SURFACE +
   '="comment-input"], [contenteditable], textarea, input';
+const isActionMutationTarget = (el) => {
+  if (!(el instanceof Element)) return false;
+  if (el.matches(ACTION_TARGET_SELECTOR) || el.matches(ACTION_BAR_CONTAINER)) return true;
+  if (el.matches('button, [role="button"]') && el.querySelector(REACTION_INCLUDE_E2E)) {
+    return true;
+  }
+  return false;
+};
 const resolveActionScope = (el) => {
   if (!(el instanceof Element)) return null;
-  return (
+  const direct =
     el.closest(ACTION_BAR_CONTAINER) ||
     el.closest('[class*="ButtonActionItem"]')?.parentElement ||
-    null
+    null;
+  if (direct) return direct;
+  const ctrl = el.closest('button, [role="button"]');
+  if (
+    ctrl &&
+    (ctrl.matches(REACTION_CONTROL_SELECTOR) || ctrl.querySelector(REACTION_INCLUDE_E2E))
+  ) {
+    return ctrl;
+  }
+  const e2eHost = el.closest(REACTION_INCLUDE_E2E);
+  if (e2eHost && !e2eHost.matches(FEED_CARD_SEL + ', main, body, section')) {
+    return e2eHost;
+  }
+  return null;
+};
+const pendingReactionFragments = new Set();
+let reactionTimer = null;
+let lastReactionScanAt = 0;
+const runReactionScan = () => {
+  if (isOctoPipActive() || scrolling) {
+    for (const el of pendingReactionFragments) {
+      if (el && el.isConnected) pendingFragments.add(el);
+    }
+    pendingReactionFragments.clear();
+    dirtyWhileScrolling = true;
+    return;
+  }
+  const list = Array.from(pendingReactionFragments).filter((el) => el && el.isConnected);
+  pendingReactionFragments.clear();
+  if (!list.length) return;
+  lastReactionScanAt = Date.now();
+  const dedup = list.filter(
+    (frag, idx) => !list.some((other, j) => j !== idx && other.contains(frag)),
   );
+  for (const frag of dedup) {
+    invalidateReactionTree(frag);
+    runSafe('syncActionIcons:reaction', () => {
+      const bgCache = new WeakMap();
+      syncActionIcons(frag, null, bgCache, collectMediaRects(frag));
+    });
+  }
+};
+const scheduleReactionScan = (frag) => {
+  if (!(frag instanceof Element) || !frag.isConnected) return;
+  invalidateReactionTree(frag);
+  pendingReactionFragments.add(frag);
+  if (reactionTimer) return;
+  const minGap = LOW_SPEC ? 160 : 60;
+  const minDelay = LOW_SPEC ? 80 : 35;
+  const elapsed = Date.now() - lastReactionScanAt;
+  const delay = elapsed < minGap ? Math.max(minDelay, minGap - elapsed) : minDelay;
+  reactionTimer = setTimeout(() => {
+    reactionTimer = null;
+    runReactionScan();
+  }, delay);
 };
 
 const IGNORED_HEAD_TAGS = new Set([
@@ -1716,25 +1838,24 @@ state.ensureObservers = () => {
             if (t.matches(PLAYER_NOISE_SEL) || t.closest(PLAYER_NOISE_SEL)) {
               continue;
             }
-            invalidateMemoNode(t);
-            const inNavOrPlayer = Boolean(
-              t.closest(
-                '[class*="DivSideNavContainer"], [' +
-                  SURFACE +
-                  '="sidenav"], ' +
-                  PLAYER_MUTATION_SCOPE,
-              ),
+            const isAction = isActionMutationTarget(t);
+            if (isAction || t.matches(ACTION_BAR_CONTAINER)) {
+              invalidateReactionTree(t);
+            } else {
+              invalidateMemoNode(t);
+            }
+            const inSidenav = Boolean(
+              t.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]'),
             );
+            const inNavOrPlayer = Boolean(inSidenav || t.closest(PLAYER_MUTATION_SCOPE));
             if (mutation.attributeName === 'fill' || mutation.attributeName === 'stroke') {
-              const isAction = t.matches(ACTION_TARGET_SELECTOR);
               if (!msgAttrCtx && !isAction && !inNavOrPlayer) {
                 continue;
               }
-              if (!msgAttrCtx && isAction && !inNavOrPlayer) {
+              if (!msgAttrCtx && isAction && !inSidenav) {
                 const actionScope = resolveActionScope(t);
                 if (actionScope) {
-                  pendingFragments.add(actionScope);
-                  shouldSchedule = true;
+                  scheduleReactionScan(actionScope);
                   continue;
                 }
               }
@@ -1744,23 +1865,20 @@ state.ensureObservers = () => {
             }
             if (mutation.attributeName === 'style') {
               if (t.closest(SEEKBAR_SCOPE)) continue;
-              const isAction = t.matches(ACTION_TARGET_SELECTOR);
               const inPlayer = Boolean(t.closest(PLAYER_MUTATION_SCOPE));
               if (!msgAttrCtx && !isAction && !inPlayer) continue;
               if (!msgAttrCtx) {
                 const rawStyle = t.getAttribute('style');
                 if (rawStyle && !STYLE_MD3_RE.test(rawStyle)) continue;
-                if (isAction && !inPlayer) {
+                if (isAction && !inSidenav) {
                   const actionScope = resolveActionScope(t);
                   if (actionScope) {
-                    pendingFragments.add(actionScope);
-                    shouldSchedule = true;
+                    scheduleReactionScan(actionScope);
                     continue;
                   }
                 }
               }
             } else if (mutation.attributeName === 'class') {
-              const isAction = t.matches(ACTION_TARGET_SELECTOR);
               const playerBar = t.closest(PLAYER_MUTATION_SCOPE);
               if (
                 !msgAttrCtx &&
@@ -1787,18 +1905,28 @@ state.ensureObservers = () => {
               ) {
                 continue;
               }
-              if (
-                !msgAttrCtx &&
-                isAction &&
-                !inNavOrPlayer &&
-                !t.closest('[role="dialog"], [aria-modal="true"]')
-              ) {
+              if (!msgAttrCtx && isAction && !inSidenav) {
                 const actionScope = resolveActionScope(t);
                 if (actionScope) {
-                  pendingFragments.add(actionScope);
-                  shouldSchedule = true;
+                  scheduleReactionScan(actionScope);
                   continue;
                 }
+              }
+            } else if (!msgAttrCtx && mutation.attributeName === 'data-e2e' && !isAction) {
+              continue;
+            } else if (
+              !msgAttrCtx &&
+              (mutation.attributeName === 'data-liked' ||
+                mutation.attributeName === 'data-state') &&
+              !isAction &&
+              !t.matches(CLASS_TARGET_SELECTOR)
+            ) {
+              continue;
+            } else if (!msgAttrCtx && isAction && !inSidenav) {
+              const actionScope = resolveActionScope(t);
+              if (actionScope) {
+                scheduleReactionScan(actionScope);
+                continue;
               }
             }
             if (
@@ -1824,7 +1952,7 @@ state.ensureObservers = () => {
             continue;
           }
         }
-        if (mutation.addedNodes.length > 0) {
+        if (mutation.addedNodes.length > 0 || mutation.removedNodes.length > 0) {
           const hostEl = t instanceof Element ? t : null;
           if (hostEl && (isCaptionNoiseEl(hostEl) || hostEl.closest(PLAYER_NOISE_SEL))) continue;
           const inTimerOrSeek = Boolean(hostEl && hostEl.closest(SEEKBAR_SCOPE + ', time'));
@@ -1833,7 +1961,9 @@ state.ensureObservers = () => {
             hostEl &&
             hostEl.closest(
               ACTION_BAR_CONTAINER +
-                ', [role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]',
+                ', ' +
+                REACTION_INCLUDE_E2E +
+                ', [class*="ButtonActionItem"], [role="dialog"], [aria-modal="true"], [role="menu"], [role="listbox"]',
             ),
           );
           const scopedHost =
@@ -1842,6 +1972,16 @@ state.ensureObservers = () => {
             hostEl.closest(SCOPED_CONTENT_CONTAINER);
           const actionBarHost =
             hostEl && !hostEl.closest(SCOPED_INPUT_GUARD) && hostEl.closest(ACTION_BAR_CONTAINER);
+          const reactionScope =
+            hostEl &&
+            !hostEl.closest(SCOPED_INPUT_GUARD) &&
+            !hostEl.closest('[class*="DivSideNavContainer"], [' + SURFACE + '="sidenav"]')
+              ? resolveActionScope(hostEl)
+              : null;
+          if (mutation.addedNodes.length === 0) {
+            if (reactionScope) scheduleReactionScan(reactionScope);
+            continue;
+          }
           const feedHost =
             !msgAttrCtx &&
             hostEl &&
@@ -1893,7 +2033,11 @@ state.ensureObservers = () => {
               ) {
                 stampOverlayScopeImmediate(n);
               }
-              if (hostEl) invalidateMemoNode(hostEl);
+              if (reactionScope) {
+                scheduleReactionScan(reactionScope);
+              } else if (hostEl) {
+                invalidateMemoNode(hostEl);
+              }
               const isDialog = n.matches('[role="dialog"], [aria-modal="true"]');
               if (isDialog) {
                 urgentScanPending = true;
@@ -1906,6 +2050,8 @@ state.ensureObservers = () => {
                 pendingFragments.add(n);
               } else if (actionBarHost) {
                 pendingFragments.add(actionBarHost);
+              } else if (reactionScope) {
+                pendingFragments.add(reactionScope);
               } else if (scopedHost) {
                 pendingFragments.add(n);
               } else if (!msgAttrCtx && n.matches(FEED_MUTATION_SCOPE)) {
@@ -1928,16 +2074,21 @@ state.ensureObservers = () => {
               n.textContent.trim() &&
               !/^\d{1,2}:\d{2}/.test(n.textContent.trim())
             ) {
-              if (actionBarHost) {
+              if (reactionScope) {
+                scheduleReactionScan(reactionScope);
+              } else if (actionBarHost) {
                 pendingFragments.add(actionBarHost);
+                shouldSchedule = true;
               } else if (scopedHost && hostEl) {
                 pendingFragments.add(hostEl);
+                shouldSchedule = true;
               } else if (feedHost) {
                 pendingFragments.add(feedHost);
+                shouldSchedule = true;
               } else {
                 fullScanPending = true;
+                shouldSchedule = true;
               }
-              shouldSchedule = true;
               if (fullScanPending) break;
             }
           }
@@ -1959,6 +2110,9 @@ state.ensureObservers = () => {
         'data-checked',
         'data-active',
         'data-selected',
+        'data-state',
+        'data-liked',
+        'data-e2e',
         'class',
         'style',
         'fill',

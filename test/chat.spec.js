@@ -303,6 +303,86 @@ test('панель чата пропускает вложенный iframe Busin
   }
 });
 
+test('кнопка «Сообщение» в профиле передаёт uid и sec_uid нового человека в /messages', async () => {
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-chat-profile-uid-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..')],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().includes('index.html'),
+      'оболочка',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === 'about:blank',
+      'страница сайта',
+    );
+
+    const rehydration = JSON.stringify({
+      __DEFAULT_SCOPE__: {
+        'webapp.app-context': { user: { uid: '100000001' } },
+        'webapp.user-detail': {
+          userInfo: {
+            user: {
+              id: '7123456789012345678',
+              uniqueId: 'new_creator',
+              nickname: 'Новый Автор',
+              secUid: 'MS4wLjABAAAAtestsecuid',
+            },
+          },
+        },
+      },
+    });
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0];
+      const ses = win.contentView.children[0].webContents.session;
+      ses.protocol.handle('https', (req) => {
+        const url = new URL(req.url);
+        if (url.hostname === 'www.tiktok.com' && url.pathname === '/@new_creator') {
+          return new Response(
+            `<!doctype html><html><body><script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">${globalThis.__octoTestRehydration}</script><main><button id="profileDmBtn" type="button" data-e2e="message-button">Сообщение</button></main></body></html>`,
+            { headers: { 'content-type': 'text/html; charset=utf-8' } },
+          );
+        }
+        return new Response('<!doctype html><html><body>ok</body></html>', {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      });
+    });
+    await app.evaluate((_e, json) => {
+      globalThis.__octoTestRehydration = json;
+    }, rehydration);
+
+    await site.goto('https://www.tiktok.com/@new_creator');
+    await site.click('#profileDmBtn');
+    await expect(page.locator('#btnChat')).toHaveAttribute('aria-pressed', 'true');
+
+    const chatPage = await waitForWindow(
+      app,
+      (candidate) => candidate.url().startsWith('https://www.tiktok.com/messages'),
+      'панель /messages?u=...',
+    );
+    const parsed = new URL(chatPage.url());
+    expect(parsed.searchParams.get('u')).toBe('7123456789012345678');
+    expect(parsed.searchParams.get('sec_uid')).toBe('MS4wLjABAAAAtestsecuid');
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
 test('sideNav("messages") открывает полный Octo-чат без ухода ленты с /foryou', async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-chat-full-video-'));
   let app;

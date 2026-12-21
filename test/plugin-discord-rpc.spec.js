@@ -335,6 +335,94 @@ test('плагин app.octo.discord-rpc: приватность, разделы,
   }
 });
 
+test('плагин app.octo.discord-rpc: английская локализация статусов и переключение языка', async () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', 'plugins', 'discord-rpc', 'plugin.json'), 'utf8'),
+  );
+  const enMessages = JSON.parse(
+    fs.readFileSync(
+      path.join(__dirname, '..', 'plugins', 'discord-rpc', 'locales', 'en.json'),
+      'utf8',
+    ),
+  );
+  const ruMessages = JSON.parse(
+    fs.readFileSync(
+      path.join(__dirname, '..', 'plugins', 'discord-rpc', 'locales', 'ru.json'),
+      'utf8',
+    ),
+  );
+
+  const mediaInfo = {
+    url: 'https://www.tiktok.com/@creator/video/7111111111111111111',
+    title: 'Creator on TikTok',
+    author: '@creator',
+    description: 'Секретный ролик с котиком',
+    music: 'Lo-Fi Beat',
+    videoId: '7111111111111111111',
+    videoUrl: 'https://www.tiktok.com/@creator/video/7111111111111111111',
+    video: { playing: true, muted: false, playbackRate: 1, time: 5, duration: 25 },
+  };
+
+  const mock = createOctoMock({
+    id: 'app.octo.discord-rpc',
+    name: manifest.name,
+    permissions: manifest.permissions,
+    settings: {
+      ...defaultSettings(manifest),
+      client_id: '123456789012345678',
+    },
+    locale: 'en',
+    messages: enMessages,
+    assets: {
+      'locales/en.json': JSON.stringify(enMessages),
+      'locales/ru.json': JSON.stringify(ruMessages),
+    },
+    mediaInfo: () => mediaInfo,
+  });
+
+  const pluginPath = path.join(__dirname, '..', 'plugins', 'discord-rpc', 'index.js');
+  const prevOcto = globalThis.octo;
+  globalThis.octo = mock.octo;
+  delete require.cache[require.resolve(pluginPath)];
+
+  try {
+    require(pluginPath);
+    await mock.emit('activate');
+    await mock.emit('pageReady', { url: mediaInfo.url, title: mediaInfo.title });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+
+    let current = mock.state.discord().activity;
+    expect(current.details).toBe('Watching TikTok');
+    expect(current.state).toContain('Video #1');
+    expect(mock.state.commands.get('open-center').title).toBe('Discord RPC: Open status center');
+    expect(mock.state.panelRows.get('discord-rpc-row').description).toContain('Watching TikTok');
+
+    // Пресет из панели тоже переведён.
+    await mock.emit('settings', { ...mock.octo.settings.get(), status_mode: 'night' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(mock.state.discord().activity.details).toBe('Late-night TikTok scrolling');
+
+    // Смена языка приложения на лету возвращает русские строки.
+    await mock.emit('i18nChange', { locale: 'ru', dir: 'ltr', messages: ruMessages });
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    current = mock.state.discord().activity;
+    expect(current.details).toBe('Ночной скроллинг TikTok');
+    expect(mock.state.commands.get('open-center').title).toBe(
+      'Discord RPC: Открыть центр статусов',
+    );
+
+    // Явный выбор языка плагина переопределяет язык приложения.
+    await mock.octo.settings.set('language', 'en');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(mock.state.discord().activity.details).toBe('Late-night TikTok scrolling');
+    expect(mock.state.commands.get('open-center').title).toBe('Discord RPC: Open status center');
+
+    await mock.emit('deactivate');
+  } finally {
+    globalThis.octo = prevOcto;
+  }
+});
+
 test('Electron E2E: подключение к mock Discord IPC, приватность и живой отзыв права', async () => {
   const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-discord-e2e-'));
   const ipcDir = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-discord-sock-'));
@@ -431,6 +519,43 @@ test('Electron E2E: подключение к mock Discord IPC, приватно
     );
     await expect(centerWin.locator('#permWarning')).toBeHidden();
     await expect(centerWin.locator('#customBox')).toBeHidden();
+
+    // Переключение языка приложения переводит статус в Discord, окно центра и настройки плагина.
+    await page.evaluate(() =>
+      window.octoPlugins.action('pluginSettings', {
+        id: 'app.octo.discord-rpc',
+        key: 'hide_media_details',
+        value: true,
+      }),
+    );
+    await page.evaluate(() => window.octo.cmd('language', 'en'));
+    await expect
+      .poll(() => {
+        const last = ipc.events
+          .filter((e) => e.msg?.cmd === 'SET_ACTIVITY' && e.msg?.args?.activity)
+          .pop();
+        return last?.msg?.args?.activity?.details || '';
+      })
+      .toBe('Watching TikTok');
+    await expect(centerWin.locator('label[for="privacyLevel"]')).toHaveText('Privacy level');
+    await expect(centerWin.locator('#presetGrid')).toContainText('Night scrolling');
+    await manager.locator('[data-detail-tab="settings"]').click();
+    await expect(detail).toContainText('Enable Discord Rich Presence');
+
+    // Переключатель языка в самом плагине не зависит от языка приложения.
+    await expect(centerWin.locator('#languageSelect')).toHaveValue('auto');
+    await centerWin.locator('#languageSelect').selectOption('ru');
+    await expect(centerWin.locator('label[for="privacyLevel"]')).toHaveText('Уровень приватности');
+    await expect
+      .poll(() => {
+        const last = ipc.events
+          .filter((e) => e.msg?.cmd === 'SET_ACTIVITY' && e.msg?.args?.activity)
+          .pop();
+        return last?.msg?.args?.activity?.details || '';
+      })
+      .toBe('Смотрит TikTok');
+    await centerWin.locator('#languageSelect').selectOption('en');
+    await expect(centerWin.locator('label[for="privacyLevel"]')).toHaveText('Privacy level');
 
     // Живой отзыв права presence:discord очищает статус, рвёт IPC и показывает #permWarning.
     await manager.locator('[data-detail-tab="permissions"]').click();

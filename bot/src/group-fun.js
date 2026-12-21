@@ -699,14 +699,12 @@ export async function handleGroupFunMessage(env, message, settings) {
       },
       richButtonsRow([
         {
-          text: 'Согласен(на)',
-          icon: 'heart',
-          fallback: '💍',
+          text: '💍 Согласен',
           style: 'success',
           callback_data: `gfun:marry:yes:${message.from.id}:${replyUser.id}`,
         },
         {
-          text: 'Отказать',
+          text: '❌ Отказать',
           style: 'danger',
           callback_data: `gfun:marry:no:${message.from.id}:${replyUser.id}`,
         },
@@ -784,12 +782,12 @@ export async function handleGroupFunMessage(env, message, settings) {
         },
         richButtonsRow([
           {
-            text: 'Принять вызов',
+            text: '⚔️ Принять',
             style: 'success',
             callback_data: `gfun:duel:yes:${message.from.id}:${replyUser.id}`,
           },
           {
-            text: 'Отказаться',
+            text: '❌ Отказаться',
             style: 'danger',
             callback_data: `gfun:duel:no:${message.from.id}:${replyUser.id}`,
           },

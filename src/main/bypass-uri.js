@@ -181,6 +181,14 @@ function parseTransport(params, rawType) {
     };
   }
 
+  if (type === 'xhttp' || type === 'splithttp') {
+    return {
+      ok: false,
+      error:
+        'Транспорт xhttp/splithttp не поддерживается встроенным sing-box — выберите узел TCP/Reality, WS или gRPC',
+    };
+  }
+
   return { ok: false, error: `Неподдерживаемый транспорт: ${type}` };
 }
 
@@ -715,6 +723,20 @@ function parseShareUri(rawInput) {
   if (!raw) return { ok: false, error: 'Пустая ссылка' };
 
   const lower = raw.toLowerCase();
+  if (lower.startsWith('happ://crypt')) {
+    return {
+      ok: false,
+      error:
+        'Зашифрованная ссылка happ://crypt не поддерживается — вставьте обычную HTTPS-ссылку подписки или ключ vless://',
+    };
+  }
+  if (lower.startsWith('happ://')) {
+    return {
+      ok: false,
+      error:
+        'Ссылка happ:// не поддерживается напрямую — вставьте HTTPS-ссылку подписки или ключ vless://',
+    };
+  }
   if (lower.startsWith('ss://')) return parseShadowsocks(raw);
   if (lower.startsWith('vmess://')) return parseVmess(raw);
 
@@ -773,8 +795,668 @@ function isSubscriptionUrl(rawInput) {
   return Boolean(parsed.hostname) && !parsed.username && !parsed.password;
 }
 
-function extractLinesFromSubscription(rawText) {
-  const text = String(rawText || '').trim();
+/**
+ * Распаковывает незашифрованную обёртку happ://add/<https-url>, если внутри
+ * валидный URL подписки (иначе возвращает пустую строку).
+ */
+function unwrapHappSubscriptionUrl(rawInput) {
+  const text = String(rawInput || '').trim();
+  if (!/^happ:\/\/add\//i.test(text)) return '';
+  const inner = text.slice('happ://add/'.length).trim();
+  const decoded = isSubscriptionUrl(inner) ? inner : decodeSafe(inner).trim();
+  return isSubscriptionUrl(decoded) ? decoded : '';
+}
+
+function formatUriHost(host) {
+  const clean = stripBrackets(host);
+  if (!clean) return '';
+  return clean.includes(':') ? `[${clean}]` : clean;
+}
+
+function isHtmlPayload(text) {
+  const head = String(text || '')
+    .trimStart()
+    .slice(0, 512);
+  return /^(?:<!doctype\s+html\b|<html[\s>])/i.test(head);
+}
+
+const SKIP_STRUCTURED_TYPES = new Set([
+  'direct',
+  'block',
+  'dns',
+  'selector',
+  'urltest',
+  'none',
+  'reject',
+  'compatible',
+  'load-balance',
+  'fallback',
+  'relay',
+]);
+
+function normalizeStructuredType(rawType) {
+  const t = String(rawType || '')
+    .trim()
+    .toLowerCase();
+  if (t === 'ss') return 'shadowsocks';
+  if (t === 'hy2') return 'hysteria2';
+  if (t === 'wg') return 'wireguard';
+  if (t === 'socks5') return 'socks';
+  return t;
+}
+
+function appendQueryFromTls(params, tls) {
+  if (!tls || typeof tls !== 'object') return;
+  const sni = String(tls.server_name || tls.sni || tls.servername || '').trim();
+  const fp = String(tls.utls?.fingerprint || tls.fingerprint || tls.fp || '').trim();
+  const alpn = Array.isArray(tls.alpn)
+    ? tls.alpn.map((item) => String(item).trim()).filter(Boolean)
+    : splitCsv(tls.alpn || '');
+  const insecure = Boolean(tls.insecure || tls.allow_insecure || tls.skip_cert_verify);
+  const reality = tls.reality && typeof tls.reality === 'object' ? tls.reality : null;
+  if (reality && reality.enabled !== false && reality.public_key) {
+    params.set('security', 'reality');
+    params.set('pbk', String(reality.public_key).trim());
+    if (reality.short_id) params.set('sid', String(reality.short_id).trim());
+  } else if (tls.enabled) {
+    params.set('security', 'tls');
+  } else {
+    return;
+  }
+  if (sni) params.set('sni', sni);
+  if (fp) params.set('fp', fp);
+  if (alpn.length) params.set('alpn', alpn.join(','));
+  if (insecure) params.set('insecure', '1');
+}
+
+function appendQueryFromTransport(params, transport) {
+  if (!transport || typeof transport !== 'object') return;
+  const type = String(transport.type || '')
+    .trim()
+    .toLowerCase();
+  if (!type || type === 'tcp' || type === 'raw' || type === 'none') return;
+  params.set('type', type);
+  if (transport.path) params.set('path', String(transport.path));
+  const rawHost =
+    transport.headers?.Host ||
+    transport.headers?.host ||
+    (Array.isArray(transport.host) ? transport.host.join(',') : transport.host) ||
+    '';
+  if (rawHost) params.set('host', String(rawHost));
+  const serviceName = transport.service_name || transport.serviceName || '';
+  if (serviceName) params.set('serviceName', String(serviceName));
+}
+
+function buildShareUriFromEntry(entry) {
+  if (!entry || typeof entry !== 'object') return '';
+  const type = normalizeStructuredType(entry.type);
+  if (!type || SKIP_STRUCTURED_TYPES.has(type)) return '';
+
+  const name = String(entry.tag || entry.name || '').trim();
+  const hash = name ? `#${encodeURIComponent(name)}` : '';
+  const server = formatUriHost(entry.server || entry.host || '');
+  const port = parsePort(entry.server_port ?? entry.port, 0);
+
+  if (type === 'vless') {
+    const uuid = String(entry.uuid || '').trim();
+    if (!uuid || !server || !port) return '';
+    const params = new URLSearchParams();
+    if (entry.flow) params.set('flow', String(entry.flow).trim());
+    if (entry.packet_encoding) params.set('packetEncoding', String(entry.packet_encoding).trim());
+    appendQueryFromTls(params, entry.tls);
+    appendQueryFromTransport(params, entry.transport);
+    const qs = params.toString();
+    return `vless://${encodeURIComponent(uuid)}@${server}:${port}${qs ? `?${qs}` : ''}${hash}`;
+  }
+
+  if (type === 'trojan') {
+    const password = String(entry.password || '');
+    if (!password || !server || !port) return '';
+    const params = new URLSearchParams();
+    appendQueryFromTls(params, entry.tls);
+    appendQueryFromTransport(params, entry.transport);
+    const qs = params.toString();
+    return `trojan://${encodeURIComponent(password)}@${server}:${port}${qs ? `?${qs}` : ''}${hash}`;
+  }
+
+  if (type === 'shadowsocks') {
+    const method = String(entry.method || '').trim();
+    const password = String(entry.password ?? '');
+    if (!method || !server || !port) return '';
+    const userInfo = Buffer.from(`${method}:${password}`, 'utf8').toString('base64url');
+    return `ss://${userInfo}@${server}:${port}${hash}`;
+  }
+
+  if (type === 'hysteria2') {
+    const password = String(entry.password || '');
+    if (!password || !server || !port) return '';
+    const params = new URLSearchParams();
+    const tls = entry.tls && typeof entry.tls === 'object' ? entry.tls : null;
+    if (tls?.server_name) params.set('sni', String(tls.server_name).trim());
+    if (tls?.insecure) params.set('insecure', '1');
+    if (Array.isArray(tls?.alpn) && tls.alpn.length) params.set('alpn', tls.alpn.join(','));
+    if (entry.obfs?.type && entry.obfs?.password) {
+      params.set('obfs', String(entry.obfs.type).trim().toLowerCase());
+      params.set('obfs-password', String(entry.obfs.password));
+    }
+    const qs = params.toString();
+    return `hy2://${encodeURIComponent(password)}@${server}:${port}${qs ? `?${qs}` : ''}${hash}`;
+  }
+
+  if (type === 'vmess') {
+    const uuid = String(entry.uuid || '').trim();
+    if (!uuid || !server || !port) return '';
+    const transport = entry.transport && typeof entry.transport === 'object' ? entry.transport : {};
+    const tls = entry.tls && typeof entry.tls === 'object' ? entry.tls : {};
+    const net = String(transport.type || '').trim();
+    const vmessHost =
+      transport.headers?.Host ||
+      transport.headers?.host ||
+      (Array.isArray(transport.host) ? transport.host.join(',') : transport.host) ||
+      '';
+    const payload = {
+      v: '2',
+      ps: name,
+      add: stripBrackets(entry.server || entry.host || ''),
+      port: String(port),
+      id: uuid,
+      aid: String(Number.isFinite(Number(entry.alter_id)) ? Number(entry.alter_id) : 0),
+      scy: String(entry.security || 'auto').trim() || 'auto',
+      net,
+      path: String(transport.service_name || transport.serviceName || transport.path || ''),
+      host: String(vmessHost),
+      tls: tls.enabled ? 'tls' : '',
+      ...(tls.server_name ? { sni: String(tls.server_name).trim() } : {}),
+      ...(tls.utls?.fingerprint ? { fp: String(tls.utls.fingerprint).trim() } : {}),
+      ...(Array.isArray(tls.alpn) && tls.alpn.length ? { alpn: tls.alpn.join(',') } : {}),
+      ...(tls.insecure ? { insecure: '1' } : {}),
+    };
+    return `vmess://${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64')}`;
+  }
+
+  if (type === 'tuic') {
+    const uuid = String(entry.uuid || '').trim();
+    if (!uuid || !server || !port) return '';
+    const password = String(entry.password || '');
+    const params = new URLSearchParams();
+    const tls = entry.tls && typeof entry.tls === 'object' ? entry.tls : null;
+    if (tls?.server_name) params.set('sni', String(tls.server_name).trim());
+    if (tls?.insecure) params.set('insecure', '1');
+    if (Array.isArray(tls?.alpn) && tls.alpn.length) params.set('alpn', tls.alpn.join(','));
+    if (entry.congestion_control) {
+      params.set('congestion_control', String(entry.congestion_control).trim());
+    }
+    const auth = password
+      ? `${encodeURIComponent(uuid)}:${encodeURIComponent(password)}`
+      : encodeURIComponent(uuid);
+    const qs = params.toString();
+    return `tuic://${auth}@${server}:${port}${qs ? `?${qs}` : ''}${hash}`;
+  }
+
+  if (type === 'wireguard') {
+    const peer = Array.isArray(entry.peers) && entry.peers[0] ? entry.peers[0] : null;
+    const wgHost = formatUriHost(peer?.address || peer?.server || entry.server || '');
+    const wgPort = parsePort(
+      peer?.port ?? peer?.server_port ?? entry.server_port ?? entry.port,
+      51820,
+    );
+    const privateKey = String(entry.private_key || '').trim();
+    const publicKey = String(peer?.public_key || entry.peer_public_key || '').trim();
+    if (!privateKey || !publicKey || !wgHost || !wgPort) return '';
+    const params = new URLSearchParams();
+    params.set('publickey', publicKey);
+    const addrRaw = entry.address ?? entry.local_address;
+    const addrList = Array.isArray(addrRaw) ? addrRaw.join(',') : String(addrRaw || '');
+    if (addrList) params.set('address', addrList);
+    const psk = String(peer?.pre_shared_key || entry.pre_shared_key || '').trim();
+    if (psk) params.set('presharedkey', psk);
+    if (entry.mtu) params.set('mtu', String(entry.mtu));
+    const reserved = peer?.reserved ?? entry.reserved;
+    if (Array.isArray(reserved) && reserved.length >= 3) {
+      params.set('reserved', reserved.slice(0, 3).join(','));
+    } else if (typeof reserved === 'string' && reserved.trim()) {
+      params.set('reserved', reserved.trim());
+    }
+    return `wg://${encodeURIComponent(privateKey)}@${wgHost}:${wgPort}?${params.toString()}${hash}`;
+  }
+
+  if (type === 'socks' || type === 'http') {
+    if (!server || !port) return '';
+    const scheme = type === 'socks' ? 'socks5' : entry.tls?.enabled ? 'https' : 'http';
+    const username = String(entry.username || '');
+    const password = String(entry.password || '');
+    const auth = username
+      ? `${encodeURIComponent(username)}${password ? `:${encodeURIComponent(password)}` : ''}@`
+      : '';
+    return `${scheme}://${auth}${server}:${port}${hash}`;
+  }
+
+  return '';
+}
+
+function extractLinesFromSingBoxJson(text, maxItems) {
+  const trimmed = String(text || '').trim();
+  if (!trimmed || (trimmed[0] !== '{' && trimmed[0] !== '[')) return null;
+  let data;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+
+  const entries = [];
+  const collect = (obj) => {
+    if (!obj || typeof obj !== 'object') return;
+    if (Array.isArray(obj.outbounds)) entries.push(...obj.outbounds);
+    if (Array.isArray(obj.endpoints)) entries.push(...obj.endpoints);
+    if (
+      !Array.isArray(obj.outbounds) &&
+      !Array.isArray(obj.endpoints) &&
+      typeof obj.type === 'string'
+    ) {
+      entries.push(obj);
+    }
+  };
+  if (Array.isArray(data)) {
+    for (const item of data) collect(item);
+  } else {
+    collect(data);
+  }
+  if (!entries.length) return null;
+
+  const limit = Math.max(maxItems * 4, 500);
+  const lines = [];
+  for (const entry of entries) {
+    if (lines.length >= limit) break;
+    const uri = buildShareUriFromEntry(entry);
+    if (uri) lines.push(uri);
+  }
+  return lines.length ? lines : null;
+}
+
+function stripYamlComment(line) {
+  let quote = '';
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') {
+        i += 1;
+      } else if (ch === quote) {
+        if (quote === "'" && line[i + 1] === "'") i += 1;
+        else quote = '';
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === '#' && (i === 0 || /\s/.test(line[i - 1]))) {
+      return line.slice(0, i).trimEnd();
+    }
+  }
+  return line;
+}
+
+function parseYamlScalar(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s === 'true' || s === 'True' || s === 'TRUE') return true;
+  if (s === 'false' || s === 'False' || s === 'FALSE') return false;
+  if (s === 'null' || s === 'Null' || s === 'NULL' || s === '~') return null;
+  if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(s)) return Number(s);
+  if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
+    try {
+      return JSON.parse(s);
+    } catch {
+      return s.slice(1, -1);
+    }
+  }
+  if (s.startsWith("'") && s.endsWith("'") && s.length >= 2) {
+    return s.slice(1, -1).replace(/''/g, "'");
+  }
+  return s;
+}
+
+function parseYamlFlow(text) {
+  let pos = 0;
+  const len = text.length;
+  const skipWs = () => {
+    while (pos < len && /\s/.test(text[pos])) pos += 1;
+  };
+  const readQuoted = (q) => {
+    pos += 1;
+    let out = '';
+    while (pos < len) {
+      const ch = text[pos];
+      if (q === '"' && ch === '\\' && pos + 1 < len) {
+        const next = text[pos + 1];
+        if (next === 'n') out += '\n';
+        else if (next === 't') out += '\t';
+        else if (next === 'r') out += '\r';
+        else out += next;
+        pos += 2;
+        continue;
+      }
+      if (ch === q) {
+        if (q === "'" && text[pos + 1] === "'") {
+          out += "'";
+          pos += 2;
+          continue;
+        }
+        pos += 1;
+        return out;
+      }
+      out += ch;
+      pos += 1;
+    }
+    return out;
+  };
+  const readBare = (stopChars) => {
+    const start = pos;
+    while (pos < len && !stopChars.includes(text[pos])) pos += 1;
+    return text.slice(start, pos).trim();
+  };
+  const parseValue = (stopChars, depth) => {
+    if (depth > 8) return null;
+    skipWs();
+    if (pos >= len) return '';
+    const ch = text[pos];
+    if (ch === '{') return parseMap(depth + 1);
+    if (ch === '[') return parseSeq(depth + 1);
+    if (ch === '"' || ch === "'") return readQuoted(ch);
+    return parseYamlScalar(readBare(stopChars));
+  };
+  const parseMap = (depth) => {
+    pos += 1; // '{'
+    const obj = {};
+    while (pos < len) {
+      skipWs();
+      if (pos >= len || text[pos] === '}') {
+        if (text[pos] === '}') pos += 1;
+        break;
+      }
+      let key;
+      if (text[pos] === '"' || text[pos] === "'") key = readQuoted(text[pos]);
+      else key = readBare(':,}');
+      skipWs();
+      if (text[pos] !== ':') break;
+      pos += 1;
+      const val = parseValue(',}', depth);
+      if (key) obj[key] = val;
+      skipWs();
+      if (text[pos] === ',') pos += 1;
+    }
+    return obj;
+  };
+  const parseSeq = (depth) => {
+    pos += 1; // '['
+    const arr = [];
+    while (pos < len) {
+      skipWs();
+      if (pos >= len || text[pos] === ']') {
+        if (text[pos] === ']') pos += 1;
+        break;
+      }
+      arr.push(parseValue(',]', depth));
+      skipWs();
+      if (text[pos] === ',') pos += 1;
+    }
+    return arr;
+  };
+  skipWs();
+  if (text[pos] === '{') return parseMap(0);
+  if (text[pos] === '[') return parseSeq(0);
+  return parseYamlScalar(text);
+}
+
+function splitYamlKeyValue(content) {
+  let quote = '';
+  for (let i = 0; i < content.length; i += 1) {
+    const ch = content[i];
+    if (quote) {
+      if (ch === '\\' && quote === '"') i += 1;
+      else if (ch === quote) {
+        if (quote === "'" && content[i + 1] === "'") i += 1;
+        else quote = '';
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === ':' && (i + 1 === content.length || /\s/.test(content[i + 1]))) {
+      const rawKey = content.slice(0, i).trim();
+      const key =
+        (rawKey.startsWith('"') && rawKey.endsWith('"')) ||
+        (rawKey.startsWith("'") && rawKey.endsWith("'"))
+          ? String(parseYamlScalar(rawKey))
+          : rawKey;
+      const rest = content.slice(i + 1).trim();
+      return { key, rest };
+    }
+  }
+  return null;
+}
+
+function parseYamlValueInline(rest) {
+  const clean = String(rest || '').trim();
+  if (clean.startsWith('{') || clean.startsWith('[')) return parseYamlFlow(clean);
+  return parseYamlScalar(clean);
+}
+
+function normalizeClashProxy(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = normalizeStructuredType(raw.type);
+  if (!type || SKIP_STRUCTURED_TYPES.has(type)) return null;
+
+  const port = parsePort(raw.port, 0) || parsePort(String(raw.ports || '').split(/[-,]/)[0], 0);
+  const netRaw = String(raw.network || raw.net || '')
+    .trim()
+    .toLowerCase();
+  let transport = null;
+  if (netRaw === 'ws' || netRaw === 'websocket') {
+    const opts = raw['ws-opts'] && typeof raw['ws-opts'] === 'object' ? raw['ws-opts'] : {};
+    const headers = opts.headers || raw['ws-headers'] || {};
+    transport = {
+      type: 'ws',
+      path: opts.path || raw.path || '/',
+      ...(headers && typeof headers === 'object' ? { headers } : {}),
+    };
+  } else if (netRaw === 'grpc') {
+    const opts = raw['grpc-opts'] && typeof raw['grpc-opts'] === 'object' ? raw['grpc-opts'] : {};
+    transport = {
+      type: 'grpc',
+      service_name: opts['grpc-service-name'] || raw['grpc-service-name'] || '',
+    };
+  } else if (netRaw === 'http' || netRaw === 'h2') {
+    const opts =
+      (raw['http-opts'] && typeof raw['http-opts'] === 'object' && raw['http-opts']) ||
+      (raw['h2-opts'] && typeof raw['h2-opts'] === 'object' && raw['h2-opts']) ||
+      {};
+    const pathVal = Array.isArray(opts.path) ? opts.path[0] : opts.path;
+    const hostVal = opts.headers?.Host || opts.headers?.host || opts.host || '';
+    transport = {
+      type: 'http',
+      ...(hostVal ? { host: hostVal } : {}),
+      ...(pathVal ? { path: String(pathVal) } : {}),
+    };
+  } else if (netRaw === 'httpupgrade' || netRaw === 'xhttp' || netRaw === 'splithttp') {
+    transport = { type: netRaw, path: raw.path || '' };
+  }
+
+  const realityOpts =
+    raw['reality-opts'] && typeof raw['reality-opts'] === 'object' ? raw['reality-opts'] : null;
+  const sni = String(raw.servername || raw.sni || raw.peer || '').trim();
+  const fp = String(raw['client-fingerprint'] || raw.fp || '').trim();
+  const alpn = Array.isArray(raw.alpn)
+    ? raw.alpn.map((item) => String(item).trim()).filter(Boolean)
+    : splitCsv(raw.alpn || '');
+  const insecure = Boolean(raw['skip-cert-verify'] || raw.insecure);
+  const tlsEnabled =
+    Boolean(raw.tls) ||
+    Boolean(realityOpts?.['public-key']) ||
+    type === 'trojan' ||
+    type === 'hysteria2' ||
+    type === 'tuic';
+  const tls = tlsEnabled
+    ? {
+        enabled: true,
+        ...(sni ? { server_name: sni } : {}),
+        ...(insecure ? { insecure: true } : {}),
+        ...(alpn.length ? { alpn } : {}),
+        ...(fp ? { utls: { enabled: true, fingerprint: fp } } : {}),
+        ...(realityOpts?.['public-key']
+          ? {
+              reality: {
+                enabled: true,
+                public_key: String(realityOpts['public-key']).trim(),
+                ...(realityOpts['short-id'] != null
+                  ? { short_id: String(realityOpts['short-id']).trim() }
+                  : {}),
+              },
+            }
+          : {}),
+      }
+    : null;
+
+  const obfsPassword = raw['obfs-password'] || raw['obfs-opts']?.password || '';
+  const obfsType = typeof raw.obfs === 'string' ? raw.obfs : raw['obfs-opts']?.mode || '';
+  const wgAddr = [raw.ip, raw.ipv6].filter(Boolean).join(',');
+
+  return {
+    type,
+    tag: String(raw.name || '').trim(),
+    server: raw.server || '',
+    server_port: port,
+    uuid: raw.uuid || '',
+    password: raw.password || '',
+    method: raw.cipher || raw.method || '',
+    security: raw.cipher || raw.security || 'auto',
+    alter_id: raw.alterId ?? raw.alter_id ?? 0,
+    flow: raw.flow || '',
+    packet_encoding: raw['packet-encoding'] || raw.packet_encoding || '',
+    congestion_control: raw['congestion-controller'] || raw.congestion_control || '',
+    username: raw.username || '',
+    private_key: raw['private-key'] || raw.private_key || '',
+    peer_public_key: raw['public-key'] || raw.public_key || '',
+    pre_shared_key: raw['pre-shared-key'] || raw.pre_shared_key || '',
+    address: wgAddr || raw.address || '',
+    reserved: raw.reserved,
+    mtu: raw.mtu,
+    ...(obfsType && obfsPassword ? { obfs: { type: obfsType, password: obfsPassword } } : {}),
+    ...(tls ? { tls } : {}),
+    ...(transport ? { transport } : {}),
+  };
+}
+
+function extractLinesFromClashYaml(text, maxItems) {
+  if (!/^proxies\s*:/m.test(text)) return null;
+  const rawLines = text.split(/\r?\n/);
+  if (rawLines.length > 20000) return null;
+
+  let startIdx = -1;
+  for (let i = 0; i < rawLines.length; i += 1) {
+    if (/^proxies\s*:\s*(?:#.*)?$/.test(rawLines[i])) {
+      startIdx = i + 1;
+      break;
+    }
+  }
+  if (startIdx < 0) return null;
+
+  const limit = Math.max(maxItems * 4, 500);
+  const proxies = [];
+  let itemIndent = -1;
+  let current = null;
+  // Стек вложенных мап/массивов внутри текущего узла: { indent, target, key }
+  let stack = [];
+
+  const flushCurrent = () => {
+    if (current && proxies.length < limit) proxies.push(current);
+    current = null;
+    stack = [];
+  };
+
+  for (let i = startIdx; i < rawLines.length; i += 1) {
+    const cleaned = stripYamlComment(rawLines[i]);
+    if (!cleaned.trim()) continue;
+    const indent = cleaned.length - cleaned.trimStart().length;
+    const content = cleaned.trim();
+
+    if (indent === 0 && !content.startsWith('-')) break;
+
+    if (content.startsWith('- ') || content === '-') {
+      if (itemIndent < 0) itemIndent = indent;
+      if (indent === itemIndent) {
+        flushCurrent();
+        if (proxies.length >= limit) break;
+        const afterDash = content === '-' ? '' : content.slice(2).trim();
+        if (afterDash.startsWith('{')) {
+          const parsed = parseYamlFlow(afterDash);
+          if (parsed && typeof parsed === 'object') proxies.push(parsed);
+          continue;
+        }
+        current = {};
+        stack = [{ keyIndent: indent, target: current }];
+        if (afterDash) {
+          const kv = splitYamlKeyValue(afterDash);
+          if (kv) {
+            if (!kv.rest) {
+              const child = {};
+              current[kv.key] = child;
+              stack.push({ keyIndent: indent, target: child, parent: current, key: kv.key });
+            } else {
+              current[kv.key] = parseYamlValueInline(kv.rest);
+            }
+          }
+        }
+        continue;
+      }
+
+      // Вложенный элемент списка (например, alpn: \n - h2 или reserved: \n - 1).
+      if (current && stack.length > 1) {
+        while (stack.length > 1 && indent < stack[stack.length - 1].keyIndent) stack.pop();
+        const top = stack[stack.length - 1];
+        if (!Array.isArray(top.target) && top.parent && top.key) {
+          const arr = [];
+          top.parent[top.key] = arr;
+          top.target = arr;
+        }
+        if (Array.isArray(top.target)) {
+          const itemVal = content === '-' ? '' : parseYamlValueInline(content.slice(2));
+          top.target.push(itemVal);
+        }
+      }
+      continue;
+    }
+
+    if (!current) continue;
+    while (stack.length > 1 && indent <= stack[stack.length - 1].keyIndent) stack.pop();
+    const top = stack[stack.length - 1];
+    if (!top || Array.isArray(top.target)) continue;
+
+    const kv = splitYamlKeyValue(content);
+    if (!kv) continue;
+    if (!kv.rest) {
+      const child = {};
+      top.target[kv.key] = child;
+      stack.push({ keyIndent: indent, target: child, parent: top.target, key: kv.key });
+    } else {
+      top.target[kv.key] = parseYamlValueInline(kv.rest);
+    }
+  }
+  flushCurrent();
+
+  const lines = [];
+  for (const proxy of proxies) {
+    if (lines.length >= limit) break;
+    const normalized = normalizeClashProxy(proxy);
+    const uri = normalized ? buildShareUriFromEntry(normalized) : '';
+    if (uri) lines.push(uri);
+  }
+  return lines.length ? lines : null;
+}
+
+function extractLinesFromSubscription(rawText, maxItems = MAX_SUBSCRIPTION_NODES) {
+  const text = String(rawText || '')
+    .replace(/^\uFEFF/, '')
+    .trim();
   if (!text) return [];
 
   const splitLines = (value) =>
@@ -787,14 +1469,27 @@ function extractLinesFromSubscription(rawText) {
   const looksLikeUris = directLines.some((line) => /^[a-z][a-z0-9+.-]*:\/\//i.test(line));
   if (looksLikeUris) return directLines;
 
+  const fromJson = extractLinesFromSingBoxJson(text, maxItems);
+  if (fromJson) return fromJson;
+
+  const fromYaml = extractLinesFromClashYaml(text, maxItems);
+  if (fromYaml) return fromYaml;
+
   // Большинство подписок V2Ray/Clash отдают список ссылок целиком в base64.
   const decoded = decodeBase64Flexible(text);
   if (decoded) {
-    const decodedText = decoded.toString('utf8');
+    const decodedText = decoded
+      .toString('utf8')
+      .replace(/^\uFEFF/, '')
+      .trim();
     const decodedLines = splitLines(decodedText);
     if (decodedLines.some((line) => /^[a-z][a-z0-9+.-]*:\/\//i.test(line))) {
       return decodedLines;
     }
+    const decodedJson = extractLinesFromSingBoxJson(decodedText, maxItems);
+    if (decodedJson) return decodedJson;
+    const decodedYaml = extractLinesFromClashYaml(decodedText, maxItems);
+    if (decodedYaml) return decodedYaml;
   }
 
   return directLines;
@@ -803,7 +1498,18 @@ function extractLinesFromSubscription(rawText) {
 function parseSubscriptionText(rawText, options = {}) {
   const { maxNodes = MAX_SUBSCRIPTION_NODES, dedupeHostPort = false } = options || {};
   const cap = Math.max(1, Number(maxNodes) || MAX_SUBSCRIPTION_NODES);
-  const lines = extractLinesFromSubscription(rawText);
+  const cleanText = String(rawText || '')
+    .replace(/^\uFEFF/, '')
+    .trim();
+  if (isHtmlPayload(cleanText)) {
+    return {
+      ok: false,
+      nodes: [],
+      skipped: 0,
+      error: 'Сервер подписки вернул HTML-страницу вместо списка узлов',
+    };
+  }
+  const lines = extractLinesFromSubscription(cleanText, cap);
   if (!lines.length) {
     return { ok: false, nodes: [], skipped: 0, error: 'Не найдено ни одной ссылки' };
   }
@@ -1282,6 +1988,7 @@ module.exports = {
   parseShareUri,
   parseSubscriptionText,
   isSubscriptionUrl,
+  unwrapHappSubscriptionUrl,
   toPublicNode,
   isRealityNode,
   isRestrictedRegionNode,

@@ -58,6 +58,127 @@ function isHeadlessChatEngine() {
   return ctx.chatCustomUi !== false;
 }
 
+function extractTargetFromMessagesUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return null;
+  try {
+    const parsed = new URL(rawUrl);
+    const uidCand = (
+      parsed.searchParams.get('u') ||
+      parsed.searchParams.get('uid') ||
+      parsed.searchParams.get('to') ||
+      ''
+    ).trim();
+    const uid = /^\d{5,24}$/.test(uidCand) ? uidCand : '';
+    const secUidCand = (parsed.searchParams.get('sec_uid') || '').trim();
+    const secUid = /^[A-Za-z0-9_-]{8,256}$/.test(secUidCand) ? secUidCand : '';
+    const handleCand = (parsed.searchParams.get('user') || '').trim().replace(/^@+/, '');
+    const handle = /^[A-Za-z0-9._-]{1,64}$/.test(handleCand) ? handleCand : '';
+    const convCand = (
+      parsed.searchParams.get('conv_id') ||
+      parsed.searchParams.get('conversation_id') ||
+      parsed.searchParams.get('cid') ||
+      ''
+    ).trim();
+    if (!uid && !secUid && !handle && !convCand) return null;
+    return { uid, secUid, handle, conversationId: convCand };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveProfileTargetFromPage(wc, hint) {
+  if (!wc || wc.isDestroyed()) return null;
+  const handle = String(hint?.handle || '')
+    .trim()
+    .replace(/^@+/, '');
+  if (!handle || !/^[A-Za-z0-9._-]{1,64}$/.test(handle)) return null;
+  try {
+    const targetFrame = wc.mainFrame || wc;
+    const expr = `(() => {
+        const lower = ${JSON.stringify(handle.toLowerCase())};
+        const btn = document.querySelector('[data-e2e="message-button"]');
+        if (!btn) return null;
+        const pickUser = (obj) => {
+          if (!obj || typeof obj !== 'object') return null;
+          const u = String(obj.uniqueId || obj.unique_id || '').trim();
+          const id = String(obj.id || obj.uid || obj.userId || obj.user_id || '').trim();
+          if (u && u.toLowerCase() === lower && /^\\d{5,24}$/.test(id)) {
+            return {
+              uid: id,
+              secUid: String(obj.secUid || obj.sec_uid || '').trim(),
+              nickname: String(obj.nickname || obj.nickName || '').trim().slice(0, 120),
+              avatarUrl: String(obj.avatarThumb || obj.avatarMedium || '').trim().slice(0, 512),
+            };
+          }
+          return null;
+        };
+        const walk = (root, maxVisits = 50, maxDepth = 4) => {
+          if (!root || typeof root !== 'object') return null;
+          const seen = new Set();
+          const q = [{ o: root, d: 0 }];
+          let visits = 0;
+          while (q.length && visits < maxVisits) {
+            const cur = q.shift();
+            if (!cur.o || typeof cur.o !== 'object' || seen.has(cur.o)) continue;
+            seen.add(cur.o);
+            visits += 1;
+            const hit = pickUser(cur.o);
+            if (hit) return hit;
+            if (cur.d >= maxDepth) continue;
+            const keys = Object.keys(cur.o).slice(0, 24);
+            for (const k of keys) {
+              if (k === 'window' || k === 'document' || k === 'return') continue;
+              let v;
+              try { v = cur.o[k]; } catch { continue; }
+              if (v && typeof v === 'object') q.push({ o: v, d: cur.d + 1 });
+            }
+          }
+          return null;
+        };
+        let cur = btn;
+        for (let up = 0; up < 4 && cur; up += 1) {
+          for (const k of Object.getOwnPropertyNames(cur)) {
+            if (k.startsWith('__reactProps$')) {
+              const hit = walk(cur[k], 50, 4);
+              if (hit) return hit;
+            } else if (k.startsWith('__reactFiber$') || k.startsWith('__reactInternalInstance$')) {
+              let f = cur[k];
+              for (let s = 0; s < 14 && f; s += 1) {
+                const hit = walk(f.memoizedProps, 45, 3);
+                if (hit) return hit;
+                f = f.return;
+              }
+            }
+          }
+          cur = cur.parentElement;
+        }
+        return null;
+      })()`;
+    let timer = null;
+    const res = await Promise.race([
+      targetFrame.executeJavaScript(expr, false).catch(() => null),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 1500);
+        if (typeof timer.unref === 'function') timer.unref();
+      }),
+    ]).finally(() => {
+      if (timer) clearTimeout(timer);
+    });
+    if (!res || !/^\d{5,24}$/.test(String(res.uid || ''))) return null;
+    return {
+      handle,
+      uid: String(res.uid),
+      secUid: /^[A-Za-z0-9_-]{8,256}$/.test(String(res.secUid || '')) ? String(res.secUid) : '',
+      nickname: String(res.nickname || hint?.nickname || '').slice(0, 120),
+      avatarUrl: /^https:\/\//i.test(String(res.avatarUrl || ''))
+        ? String(res.avatarUrl).slice(0, 512)
+        : String(hint?.avatarUrl || ''),
+    };
+  } catch {
+    return null;
+  }
+}
+
 function hasSpecificChatTarget(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return false;
   try {
@@ -961,15 +1082,87 @@ function linkScript() {
     'header, [role="banner"], nav, [role="navigation"], [id*="nav" i], [id*="header" i], [class*="SideNav" i], [class*="NavBar" i], [class*="TopNav" i], [class*="Header" i], aside';
   const IGNORE_SELECTOR =
     '[data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
-  const hrefOf = (target) => {
+  const extractProfileUser = (msgBtn) => {
+    try {
+      const m = /^\\/@([A-Za-z0-9._-]{1,64})(?:\\/|$)/.exec(location.pathname || '');
+      const handle = m ? m[1] : '';
+      let uid = '';
+      let secUid = '';
+      let nickname = '';
+      let avatarUrl = '';
+      if (handle) {
+        const lower = handle.toLowerCase();
+        for (const id of ['__UNIVERSAL_DATA_FOR_REHYDRATION__', 'SIGI_STATE']) {
+          const el = document.getElementById(id);
+          if (!el || !el.textContent) continue;
+          let parsed = null;
+          try {
+            parsed = JSON.parse(el.textContent);
+          } catch {
+            continue;
+          }
+          const scope = parsed?.__DEFAULT_SCOPE__;
+          const appUser = scope?.['webapp.app-context']?.user;
+          const selfUid = String(appUser?.uid || appUser?.id || '').trim();
+          const cand =
+            scope?.['webapp.user-detail']?.userInfo?.user ||
+            parsed?.UserModule?.users?.[handle] ||
+            parsed?.UserModule?.users?.[lower] ||
+            null;
+          if (!cand || typeof cand !== 'object') continue;
+          const candHandle = String(cand.uniqueId || cand.unique_id || '').trim();
+          if (!candHandle || candHandle.toLowerCase() !== lower) continue;
+          const candUid = String(cand.id || cand.uid || cand.userId || '').trim();
+          if (/^\\d{5,24}$/.test(candUid) && (!selfUid || candUid !== selfUid)) uid = candUid;
+          const candSec = String(cand.secUid || cand.sec_uid || '').trim();
+          if (/^[A-Za-z0-9_-]{8,256}$/.test(candSec)) secUid = candSec;
+          nickname = String(cand.nickname || cand.nickName || '').trim().slice(0, 120);
+          const ava = String(cand.avatarThumb || cand.avatarMedium || '').trim();
+          if (/^https:\\/\\//i.test(ava)) avatarUrl = ava.slice(0, 512);
+          break;
+        }
+      }
+      if (!nickname) {
+        const nickEl = document.querySelector('[data-e2e="user-subtitle"], [data-e2e="user-title"]');
+        const t = (nickEl?.textContent || '').trim();
+        if (t && t.toLowerCase() !== handle.toLowerCase()) nickname = t.slice(0, 120);
+      }
+      const attrUid = String(
+        msgBtn?.getAttribute('data-uid') ||
+          msgBtn?.getAttribute('data-user-id') ||
+          msgBtn?.getAttribute('data-peer-uid') ||
+          '',
+      ).trim();
+      if (!uid && /^\\d{5,24}$/.test(attrUid)) uid = attrUid;
+      if (!handle && !uid) return null;
+      return { handle, uid, secUid, nickname, avatarUrl };
+    } catch {
+      return null;
+    }
+  };
+  const chatTargetOf = (target) => {
     if (!(target instanceof Element)) return null;
     if (target.closest(IGNORE_SELECTOR)) return null;
     const msgBtn = target.closest('[data-e2e="message-button"]');
     if (msgBtn) {
       const a2 = msgBtn.closest('a[href]');
       const h2 = a2 ? a2.href : '';
-      return isMessages(h2) ? h2 : 'https://www.tiktok.com/messages';
+      const targetUser = extractProfileUser(msgBtn);
+      if (isMessages(h2)) return { href: h2, targetUser };
+      if (targetUser?.uid) {
+        const qs = new URLSearchParams();
+        qs.set('u', targetUser.uid);
+        if (targetUser.secUid) qs.set('sec_uid', targetUser.secUid);
+        return { href: 'https://www.tiktok.com/messages?' + qs.toString(), targetUser };
+      }
+      return { href: 'https://www.tiktok.com/messages', targetUser };
     }
+    const href = hrefOf(target);
+    return href ? { href, targetUser: null } : null;
+  };
+  const hrefOf = (target) => {
+    if (!(target instanceof Element)) return null;
+    if (target.closest(IGNORE_SELECTOR)) return null;
     let anchor = target.closest('a[href]');
     let href = anchor ? anchor.href : '';
     if (!isMessages(href)) {
@@ -1021,7 +1214,7 @@ function linkScript() {
     ) {
       return;
     }
-    if (onPage() || !hrefOf(event.target)) return;
+    if (onPage() || !chatTargetOf(event.target)) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
   };
@@ -1036,15 +1229,20 @@ function linkScript() {
       return;
     }
     if (onPage()) return;
-    const href = hrefOf(event.target);
-    if (!href) return;
+    const hit = chatTargetOf(event.target);
+    if (!hit) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
 
     const signal = (full) => {
       try {
-        console.log('${SIGNAL_PREFIX} ' + TOKEN + ' ' + JSON.stringify({ url: href, full }));
+        console.log(
+          '${SIGNAL_PREFIX} ' +
+            TOKEN +
+            ' ' +
+            JSON.stringify({ url: hit.href, full, targetUser: hit.targetUser || null }),
+        );
       } catch {
         /* консоль могла быть подменена страницей */
       }
@@ -1139,7 +1337,16 @@ function attach(wc) {
     });
     // Ссылки/кнопки со страницы (в т.ч. двойной клик) — всегда мини-панель
     // Octo-чата сбоку, а не отдельное окно и не встроенная страница TikTok.
-    open(payload.url);
+    const hintUser =
+      payload.targetUser && typeof payload.targetUser === 'object' ? payload.targetUser : null;
+    open(payload.url, hintUser ? { targetUser: hintUser } : {});
+    if (hintUser && hintUser.handle && !hintUser.uid) {
+      resolveProfileTargetFromPage(wc, hintUser)
+        .then((resolved) => {
+          if (resolved?.uid) chatBridge.startNewChat(resolved).catch(() => {});
+        })
+        .catch(() => {});
+    }
   });
 
   const inject = () => injectLinks(wc, linkScript());
@@ -1792,6 +1999,25 @@ function open(url, options = {}) {
     });
   }
 
+  const urlTarget = extractTargetFromMessagesUrl(url);
+  const optTarget =
+    options?.targetUser && typeof options.targetUser === 'object' ? options.targetUser : null;
+  const rawTargetUser =
+    optTarget || urlTarget
+      ? {
+          uid: optTarget?.uid || urlTarget?.uid || '',
+          secUid: optTarget?.secUid || urlTarget?.secUid || '',
+          handle: optTarget?.handle || urlTarget?.handle || '',
+          nickname: optTarget?.nickname || '',
+          avatarUrl: optTarget?.avatarUrl || '',
+          conversationId: optTarget?.conversationId || urlTarget?.conversationId || '',
+        }
+      : null;
+  if (rawTargetUser && ctx.chatCustomUi !== false) {
+    const hasUrlUid = Boolean(urlTarget?.uid && shouldLoadUrl);
+    chatBridge.setPendingNewChatTarget(rawTargetUser, { urlLoaded: hasUrlUid });
+  }
+
   layout();
   pushState();
   if (ctx.chatCustomUi !== false) {
@@ -1952,7 +2178,16 @@ ipcMain.on('octo:chat-open', (event, payload) => {
     url: logger.sanitizeUrl(payload.url),
   });
   // Со страницы — всегда мини-панель Octo-чата (см. console-сигнал выше).
-  open(payload.url);
+  const hintUser =
+    payload.targetUser && typeof payload.targetUser === 'object' ? payload.targetUser : null;
+  open(payload.url, hintUser ? { targetUser: hintUser } : {});
+  if (hintUser && hintUser.handle && !hintUser.uid) {
+    resolveProfileTargetFromPage(ctx.view.webContents, hintUser)
+      .then((resolved) => {
+        if (resolved?.uid) chatBridge.startNewChat(resolved).catch(() => {});
+      })
+      .catch(() => {});
+  }
 });
 
 function getPageRole(sender) {

@@ -3701,6 +3701,183 @@ test('MD3 не запускает полный перескан от субти�
   }
 });
 
+test('MD3 лайк в модалке мгновенно переключает дизайн без залипания active и fill', async () => {
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(`<!DOCTYPE html>
+      <html>
+      <head>
+        <style>
+          body { margin: 0; background: #121212; color: #fff; }
+          .obf-like { color: #161823; transition: color 200ms linear; background: transparent; border: 0; width: 44px; height: 44px; }
+          .obf-like svg path { fill: currentColor; }
+          .div-like svg path { fill: #161823; }
+          .div-like.is-liked svg path { fill: #fe2c55; }
+          .bar-wrap.is-liked .bar-btn svg path { fill: #fe2c55; }
+          .bar-btn svg path { fill: #161823; }
+        </style>
+      </head>
+      <body>
+        <div id="unrelatedCard" style="width:240px;height:60px;background:#121212;">
+          <span id="unrelatedText" style="color:#1b1b1b;">Unrelated</span>
+        </div>
+        <div role="dialog" aria-modal="true" style="position:fixed;inset:60px 40px 40px 260px;background:#16161a;">
+          <div class="DivBasicPlayerWrapper" style="position:relative;width:480px;height:520px;background:#000;">
+            <video style="width:100%;height:100%;display:block;"></video>
+            <button type="button" id="obfLikeBtn" class="obf-like" style="position:absolute;right:12px;bottom:140px;color:rgb(254, 44, 85);">
+              <span data-e2e="browse-like-icon">
+                <svg id="obfLikeSvg" width="24" height="24" viewBox="0 0 24 24">
+                  <path id="obfLikePath" d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/>
+                </svg>
+              </span>
+              <strong id="obfCount">964</strong>
+            </button>
+            <div id="divLike" class="div-like is-liked" data-e2e="browse-like-icon" style="position:absolute;right:12px;bottom:80px;width:44px;height:44px;cursor:pointer;">
+              <svg id="divLikeSvg" width="24" height="24" viewBox="0 0 24 24">
+                <path id="divLikePath" d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/>
+              </svg>
+            </div>
+            <button type="button" id="swapLikeBtn" class="ButtonActionItem" data-e2e="like-icon" style="position:absolute;right:12px;bottom:20px;width:44px;height:44px;background:transparent;border:0;">
+              <svg id="swapLikeSvg" width="24" height="24" viewBox="0 0 24 24">
+                <path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z" style="fill:rgb(254, 44, 85)"/>
+              </svg>
+            </button>
+          </div>
+          <div id="barWrap" class="DivActionItemContainer bar-wrap is-liked" style="position:absolute;right:16px;top:120px;">
+            <button type="button" id="barBtn" class="bar-btn" style="width:44px;height:44px;background:transparent;border:0;">
+              <svg id="barSvg" width="24" height="24" viewBox="0 0 24 24">
+                <path id="barPath" d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-e2e-md3-like-toggle-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: `http://127.0.0.1:${port}/`,
+      },
+    });
+
+    await app.firstWindow();
+    const site = await waitForWindow(
+      app,
+      (w) => w.url().startsWith(`http://127.0.0.1:${port}`),
+      'страница сайта',
+    );
+    expect(site, 'страница сайта не появилась').toBeTruthy();
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => ({
+          mode: document.documentElement.dataset.octoMd3,
+          obf: document.getElementById('obfLikeSvg')?.getAttribute('data-octo-md3-icon'),
+          div: document.getElementById('divLikeSvg')?.getAttribute('data-octo-md3-icon'),
+          swap: document.getElementById('swapLikeSvg')?.getAttribute('data-octo-md3-icon'),
+          bar: document.getElementById('barSvg')?.getAttribute('data-octo-md3-icon'),
+        })),
+      )
+      .toEqual({
+        mode: 'dark',
+        obf: 'active',
+        div: 'active',
+        swap: 'active',
+        bar: 'active',
+      });
+
+    await new Promise((resolve) => setTimeout(resolve, 3400));
+
+    const result = await site.evaluate(async () => {
+      const card = document.getElementById('unrelatedCard');
+      let unrelatedProbes = 0;
+      const spy = new window.MutationObserver((muts) => {
+        for (const m of muts) {
+          if (m.attributeName === 'data-octo-md3-probe') unrelatedProbes += 1;
+        }
+      });
+      spy.observe(card, {
+        attributes: true,
+        subtree: true,
+        attributeFilter: ['data-octo-md3-probe'],
+      });
+
+      const waitFor = async (fn, ms = 1200) => {
+        const end = Date.now() + ms;
+        while (Date.now() < end) {
+          if (fn()) return true;
+          await new Promise((r) => setTimeout(r, 25));
+        }
+        return fn();
+      };
+
+      const obfBtn = document.getElementById('obfLikeBtn');
+      const obfSvg = document.getElementById('obfLikeSvg');
+      const obfCount = document.getElementById('obfCount');
+      const divLike = document.getElementById('divLike');
+      const divSvg = document.getElementById('divLikeSvg');
+      const swapBtn = document.getElementById('swapLikeBtn');
+      const barWrap = document.getElementById('barWrap');
+      const barSvg = document.getElementById('barSvg');
+
+      const steps = [];
+      for (const liked of [false, true, false, true]) {
+        obfBtn.style.color = liked ? 'rgb(254, 44, 85)' : 'rgb(22, 24, 35)';
+        obfCount.textContent = liked ? '964' : '963';
+        divLike.classList.toggle('is-liked', liked);
+        barWrap.classList.toggle('is-liked', liked);
+        swapBtn.innerHTML = liked
+          ? '<svg id="swapLikeSvg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z" style="fill:rgb(254, 44, 85)"/></svg>'
+          : '<svg id="swapLikeSvg" width="24" height="24" viewBox="0 0 24 24"><path d="M12 21s-7-4.5-9-9a5 5 0 0 1 9-3 5 5 0 0 1 9 3c-2 4.5-9 9-9 9z" style="fill:rgb(22, 24, 35)"/></svg>';
+        const ok = await waitFor(() => {
+          const check = (el) =>
+            liked
+              ? el?.getAttribute('data-octo-md3-icon') === 'active'
+              : el?.getAttribute('data-octo-md3-icon') !== 'active';
+          return (
+            check(obfSvg) &&
+            check(divSvg) &&
+            check(document.getElementById('swapLikeSvg')) &&
+            check(barSvg)
+          );
+        });
+        steps.push({
+          liked,
+          ok,
+          obf: obfSvg.getAttribute('data-octo-md3-icon'),
+          obfColor: getComputedStyle(obfBtn).color,
+          obfInline: obfBtn.style.color,
+          obfPathFill: getComputedStyle(document.getElementById('obfLikePath')).fill,
+          div: divSvg.getAttribute('data-octo-md3-icon'),
+          swap: document.getElementById('swapLikeSvg')?.getAttribute('data-octo-md3-icon'),
+          bar: barSvg.getAttribute('data-octo-md3-icon'),
+        });
+      }
+
+      spy.disconnect();
+      return { steps, unrelatedProbes };
+    });
+
+    for (const s of result.steps) {
+      expect(s.ok, JSON.stringify(s)).toBe(true);
+    }
+    expect(result.unrelatedProbes).toBe(0);
+  } finally {
+    if (app) await app.close();
+    await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
 test('MD3 скин ленты: новая карточка, старт видео и наведение не пересканируют соседние карточки', async () => {
   test.setTimeout(60_000);
   const makeCard = (id) => `

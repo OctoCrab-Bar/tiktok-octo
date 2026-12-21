@@ -153,149 +153,6 @@ const discoverStoreAndActiveChat = (im) => {
   };
 };
 
-// Контекст активного диалога для main-протокола отправки картинок
-// (private_image): conversationId + short_id + тип. Значения нужны только
-// main-процессу; в логи не печатаются.
-const activeConversationContext = () => {
-  try {
-    refreshShadowHosts(true);
-    findAndHookBytedIM(false, true);
-    const im = state.foundIm;
-    const info = discoverStoreAndActiveChat(im);
-    const inst = info.activeConvInstance || info.convEntry?.instance || null;
-    const core = inst?.coreInfo || inst?.core_info || {};
-    const pick = (...vals) => {
-      for (const v of vals) {
-        if (v !== undefined && v !== null && v !== '') return v;
-      }
-      return null;
-    };
-    const conversationId = String(
-      pick(
-        inst?.conversationId,
-        inst?.conversation_id,
-        inst?.convId,
-        inst?.conv_id,
-        core.conversationId,
-        core.conversation_id,
-        core.convId,
-        core.conv_id,
-        inst?.id,
-        info.activeConvId,
-      ) || '',
-    ).trim();
-    const shortRaw = pick(
-      inst?.conversationShortId,
-      inst?.conversation_short_id,
-      inst?.conversationShortID,
-      inst?.shortId,
-      inst?.short_id,
-      core.conversationShortId,
-      core.conversation_short_id,
-      core.conversationShortID,
-      core.shortId,
-      core.short_id,
-    );
-    const shortId = /^\d{1,20}$/.test(String(shortRaw ?? '')) ? String(shortRaw) : '';
-    const typeRaw = pick(
-      inst?.conversationType,
-      inst?.conversation_type,
-      inst?.chatType,
-      core.conversationType,
-      core.conversation_type,
-      core.chatType,
-      core.type,
-      inst?.type,
-    );
-    return {
-      ok: Boolean(conversationId),
-      conversationId,
-      shortId,
-      chatType: typeRaw,
-      isGroup: Number(typeRaw) === 2 || /group/i.test(String(typeRaw || '')),
-    };
-  } catch {
-    return { ok: false, conversationId: '', shortId: '', chatType: null, isGroup: false };
-  }
-};
-
-// Контекст произвольного диалога по conversationId (для отправки из Octo-чата,
-// когда движок активен на другом диалоге): запись ищем в conversationMap стора.
-const conversationContextById = (targetId) => {
-  try {
-    const want = String(targetId || '').trim();
-    if (!want) {
-      return { ok: false, conversationId: '', shortId: '', chatType: null, isGroup: false };
-    }
-    refreshShadowHosts(true);
-    findAndHookBytedIM(false, true);
-    const im = state.foundIm;
-    const info = discoverStoreAndActiveChat(im);
-    const convMap = info.storeState?.conversationMap;
-    let entry = null;
-    try {
-      entry = convMap?.get ? convMap.get(want) : null;
-    } catch {}
-    const inst = entry?.instance || entry || null;
-    const fromCm = info.cm
-      ? safeSyncRawCall(info.cm, 'getRaw', want) || safeSyncRawCall(info.cm, 'get', want)
-      : null;
-    const obj =
-      inst && typeof inst === 'object' && Object.keys(inst).length
-        ? inst
-        : fromCm && typeof fromCm === 'object'
-          ? fromCm
-          : inst;
-    const core = obj?.coreInfo || obj?.core_info || {};
-    const pick = (...vals) => {
-      for (const v of vals) {
-        if (v !== undefined && v !== null && v !== '') return v;
-      }
-      return null;
-    };
-    const shortRaw = pick(
-      obj?.conversationShortId,
-      obj?.conversation_short_id,
-      obj?.conversationShortID,
-      obj?.shortId,
-      obj?.short_id,
-      entry?.conversationShortId,
-      entry?.shortId,
-      core.conversationShortId,
-      core.conversation_short_id,
-      core.conversationShortID,
-      core.shortId,
-      core.short_id,
-    );
-    const shortId = /^\d{1,20}$/.test(String(shortRaw ?? '')) ? String(shortRaw) : '';
-    const typeRaw = pick(
-      obj?.conversationType,
-      obj?.conversation_type,
-      obj?.chatType,
-      obj?.type,
-      core.conversationType,
-      core.conversation_type,
-      core.chatType,
-      core.type,
-    );
-    return {
-      ok: Boolean(want && shortId),
-      conversationId: want,
-      shortId,
-      chatType: typeRaw ?? null,
-      isGroup: Number(typeRaw) === 2 || /group/i.test(String(typeRaw || '')),
-    };
-  } catch {
-    return {
-      ok: false,
-      conversationId: String(targetId || ''),
-      shortId: '',
-      chatType: null,
-      isGroup: false,
-    };
-  }
-};
-
 const STICKER_MSG_TYPES = new Set([5, 15, 1805, 10002]);
 
 const extractStickerCandidate = (item, inStoreMap, activeConvId) => {
@@ -1264,7 +1121,6 @@ const sendNativeFileByApi = async (payload) => {
 };
 
 seedInitialStreaks(config?.initialStreaks);
-seedInitialPets(config?.initialPets);
 
 const SELF_MUTATION_GUARD =
   '[data-octo-streak], .octo-dm-sticker-fallback, #octo-chat-enhance-css, input, textarea, [contenteditable="true"], [role="textbox"], video, [class*="SeekBar" i], [class*="ProgressBar" i]';
@@ -1328,66 +1184,6 @@ window.addEventListener(
   { passive: true, capture: true },
 );
 
-// Материал ticket-guard из IndexedDB secure-store страницы движка
-// (порт tca-js READ_TICKET_GUARD_JS): ключи EC + расшифрованный ticket.
-// Возвращаемые секреты вызывающий код в логи не пишет.
-const readTicketGuardMaterial = async () => {
-  try {
-    const db = await new Promise((ok, ko) => {
-      const r = indexedDB.open('secure-store');
-      r.onsuccess = () => ok(r.result);
-      r.onerror = ko;
-    });
-    if (!db.objectStoreNames.contains('cryptvalues')) return null;
-    const get = (k) =>
-      new Promise((resolve) => {
-        const q = db.transaction('cryptvalues').objectStore('cryptvalues').get(k);
-        q.onsuccess = () => resolve(q.result);
-        q.onerror = () => resolve(null);
-      });
-    const keysRaw = await get('security-sdk/s_sdk_crypt_sdk');
-    const signRaw = await get('security-sdk/s_sdk_sign_data_key/tt_fetch');
-    if (!keysRaw || !signRaw) return null;
-    const keys = JSON.parse(JSON.parse(keysRaw).data);
-    const signData = JSON.parse(JSON.parse(signRaw).data);
-    if (
-      !keys.ec_privateKey ||
-      !keys.ec_publicKey ||
-      !signData.ts_sign ||
-      !signData.encrypt_ticket
-    ) {
-      return null;
-    }
-    const te = new TextEncoder();
-    const base = await crypto.subtle.importKey(
-      'raw',
-      te.encode('tt-ticket-guard-iv'),
-      'PBKDF2',
-      false,
-      ['deriveKey'],
-    );
-    const aes = await crypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: te.encode('secure-salt'), iterations: 1000, hash: 'SHA-256' },
-      base,
-      { name: 'AES-GCM', length: 128 },
-      false,
-      ['decrypt'],
-    );
-    const enc = Uint8Array.from(atob(signData.encrypt_ticket), (c) => c.charCodeAt(0));
-    const ticket = new TextDecoder().decode(
-      await crypto.subtle.decrypt({ name: 'AES-GCM', iv: enc.slice(0, 12) }, aes, enc.slice(12)),
-    );
-    return {
-      privateKey: keys.ec_privateKey,
-      publicKey: keys.ec_publicKey,
-      tsSign: signData.ts_sign,
-      ticket,
-    };
-  } catch {
-    return null;
-  }
-};
-
 window.__octoChatEnhance = {
   observeHistory(id, sources, ids) {
     if (!id || !sources.length) return;
@@ -1430,20 +1226,15 @@ window.__octoChatEnhance = {
     if (next?.signalPrefix) state.signalPrefix = next.signalPrefix;
     if (next?.labels) state.labels = next.labels;
     seedInitialStreaks(next?.initialStreaks);
-    seedInitialPets(next?.initialPets);
     refresh(force !== false);
   },
   refresh: () => refresh(true),
   diagnoseStreaks,
-  diagnosePets: () => ({ ...state.diag.pets, records: state.pets.size }),
   diagnoseStickers,
   previewNativeStickerTest,
   testSendNativeSticker,
   sendNativeStickerByCard,
   sendNativeFileByApi,
-  readTicketGuardMaterial,
-  activeConversationContext,
-  conversationContextById,
   // Для отладки/тестирования локальной симуляции входящего пакета.
   _ingestRaw(obj) {
     const rec = codec.extractStreakFromObject(obj, obj?.conversationId, readSelfUid(), 'test');

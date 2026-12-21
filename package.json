@@ -1,7 +1,7 @@
 {
   "name": "tiktok-octo",
   "productName": "TikTok Octo",
-  "version": "4.0.1",
+  "version": "4.0.2",
   "description": "TikTok Octo",
   "main": "src/main/main.js",
   "desktopName": "tiktok-octo.desktop",

@@ -380,7 +380,74 @@ function installChatLinks() {
     'header, [role="banner"], nav, [role="navigation"], [id*="nav" i], [id*="header" i], [class*="SideNav" i], [class*="NavBar" i], [class*="TopNav" i], [class*="Header" i], aside';
   const CHAT_LINK_IGNORE_SELECTOR =
     '[data-e2e="chat-list-item"], [data-e2e="message-input-area"], [class*="DivChatMain" i], [class*="ConversationList" i], [class*="SessionList" i]';
-  const hrefOf = (target) => {
+  const extractProfileUserForDm = (msgBtn) => {
+    try {
+      const pathMatch = /^\/@([A-Za-z0-9._-]{1,64})(?:\/|$)/.exec(window.location.pathname || '');
+      const handle = pathMatch ? pathMatch[1] : '';
+      let uid = '';
+      let secUid = '';
+      let nickname = '';
+      let avatarUrl = '';
+      const selfUidFromScript = (scope) => {
+        const appUser = scope?.['webapp.app-context']?.user;
+        return String(appUser?.uid || appUser?.id || '').trim();
+      };
+      if (handle) {
+        const lower = handle.toLowerCase();
+        for (const id of ['__UNIVERSAL_DATA_FOR_REHYDRATION__', 'SIGI_STATE']) {
+          const el = document.getElementById(id);
+          if (!el || !el.textContent) continue;
+          let parsed = null;
+          try {
+            parsed = JSON.parse(el.textContent);
+          } catch {
+            continue;
+          }
+          const scope = parsed?.__DEFAULT_SCOPE__;
+          const selfUid = selfUidFromScript(scope);
+          const candidate =
+            scope?.['webapp.user-detail']?.userInfo?.user ||
+            parsed?.UserModule?.users?.[handle] ||
+            parsed?.UserModule?.users?.[lower] ||
+            null;
+          if (!candidate || typeof candidate !== 'object') continue;
+          const candHandle = String(candidate.uniqueId || candidate.unique_id || '').trim();
+          if (!candHandle || candHandle.toLowerCase() !== lower) continue;
+          const candUid = String(candidate.id || candidate.uid || candidate.userId || '').trim();
+          if (/^\d{5,24}$/.test(candUid) && (!selfUid || candUid !== selfUid)) {
+            uid = candUid;
+          }
+          const candSec = String(candidate.secUid || candidate.sec_uid || '').trim();
+          if (/^[A-Za-z0-9_-]{8,256}$/.test(candSec)) secUid = candSec;
+          nickname = String(candidate.nickname || candidate.nickName || '')
+            .trim()
+            .slice(0, 120);
+          const rawAva = String(candidate.avatarThumb || candidate.avatarMedium || '').trim();
+          if (/^https:\/\//i.test(rawAva)) avatarUrl = rawAva.slice(0, 512);
+          break;
+        }
+      }
+      if (!nickname) {
+        const nickEl = document.querySelector(
+          '[data-e2e="user-subtitle"], [data-e2e="user-title"]',
+        );
+        const text = (nickEl?.textContent || '').trim();
+        if (text && text.toLowerCase() !== handle.toLowerCase()) nickname = text.slice(0, 120);
+      }
+      const attrUid = String(
+        msgBtn?.getAttribute('data-uid') ||
+          msgBtn?.getAttribute('data-user-id') ||
+          msgBtn?.getAttribute('data-peer-uid') ||
+          '',
+      ).trim();
+      if (!uid && /^\d{5,24}$/.test(attrUid)) uid = attrUid;
+      if (!handle && !uid) return null;
+      return { handle, uid, secUid, nickname, avatarUrl };
+    } catch {
+      return null;
+    }
+  };
+  const chatTargetOf = (target) => {
     if (!(target instanceof window.Element)) return null;
     if (target.closest(CHAT_LINK_IGNORE_SELECTOR)) return null;
     // Кнопка «Сообщение» в профиле должна открывать Octo-чат, а не /messages на всё окно.
@@ -388,8 +455,22 @@ function installChatLinks() {
     if (msgBtn) {
       const a2 = msgBtn.closest('a[href]');
       const h2 = a2 ? a2.href : '';
-      return isMessages(h2) ? h2 : 'https://www.tiktok.com/messages';
+      const targetUser = extractProfileUserForDm(msgBtn);
+      if (isMessages(h2)) return { href: h2, targetUser };
+      if (targetUser?.uid) {
+        const qs = new URLSearchParams();
+        qs.set('u', targetUser.uid);
+        if (targetUser.secUid) qs.set('sec_uid', targetUser.secUid);
+        return { href: `https://www.tiktok.com/messages?${qs.toString()}`, targetUser };
+      }
+      return { href: 'https://www.tiktok.com/messages', targetUser };
     }
+    const href = hrefOf(target);
+    return href ? { href, targetUser: null } : null;
+  };
+  const hrefOf = (target) => {
+    if (!(target instanceof window.Element)) return null;
+    if (target.closest(CHAT_LINK_IGNORE_SELECTOR)) return null;
     let anchor = target.closest('a[href]');
     let href = anchor ? anchor.href : '';
     if (!isMessages(href)) {
@@ -427,18 +508,18 @@ function installChatLinks() {
   };
 
   let cachedTarget = null;
-  let cachedHref = null;
+  let cachedChat = null;
   let cachedAt = 0;
-  const cachedHrefOf = (target) => {
+  const cachedChatOf = (target) => {
     const now = Date.now();
     if (target === cachedTarget && now - cachedAt < 80) {
-      return cachedHref;
+      return cachedChat;
     }
-    const href = hrefOf(target);
+    const result = chatTargetOf(target);
     cachedTarget = target;
-    cachedHref = href;
+    cachedChat = result;
     cachedAt = now;
-    return href;
+    return result;
   };
 
   const onPage = () => isChatPath(window.location.pathname, window.location.hostname);
@@ -447,7 +528,7 @@ function installChatLinks() {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
       return;
     }
-    if (onPage() || !cachedHrefOf(event.target)) return;
+    if (onPage() || !cachedChatOf(event.target)) return;
     event.stopPropagation();
     event.stopImmediatePropagation();
   };
@@ -456,8 +537,8 @@ function installChatLinks() {
       return;
     }
     if (onPage()) return;
-    const href = cachedHrefOf(event.target);
-    if (!href) return;
+    const hit = cachedChatOf(event.target);
+    if (!hit) return;
     event.preventDefault();
     event.stopPropagation();
     event.stopImmediatePropagation();
@@ -465,7 +546,11 @@ function installChatLinks() {
     clearTimeout(pending);
     if (event.detail > 1) {
       // Двойной клик больше не открывает отдельное окно: всегда мини-панель Octo.
-      ipcRenderer.send('octo:chat-open', { url: href, full: false });
+      ipcRenderer.send('octo:chat-open', {
+        url: hit.href,
+        full: false,
+        targetUser: hit.targetUser || null,
+      });
       pending = null;
       return;
     }
@@ -473,7 +558,11 @@ function installChatLinks() {
     // дойти до страницы, и только потом просим открыть панель.
     pending = setTimeout(() => {
       pending = null;
-      ipcRenderer.send('octo:chat-open', { url: href, full: false });
+      ipcRenderer.send('octo:chat-open', {
+        url: hit.href,
+        full: false,
+        targetUser: hit.targetUser || null,
+      });
     }, 280);
   };
 
@@ -1216,21 +1305,6 @@ if ((isTikTok || isE2eLocal) && !isAuthPage) {
       event.stopImmediatePropagation();
       event.stopPropagation();
       ipcRenderer.send('octo:streak-update', detail.payload);
-    },
-    { capture: true },
-  );
-
-  // Аналогичный мост для состояния Серийчика. Отдельный канал не влияет
-  // на обычные огоньки и не передаёт тексты сообщений.
-  window.addEventListener(
-    '__octo_pet',
-    (event) => {
-      const detail = event && event.detail;
-      if (!detail || detail.octoPet !== true) return;
-      if (!chatBridgeInfo.token || detail.token !== chatBridgeInfo.token) return;
-      event.stopImmediatePropagation();
-      event.stopPropagation();
-      ipcRenderer.send('octo:streak-pet-update', detail.payload);
     },
     { capture: true },
   );
