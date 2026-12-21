@@ -450,6 +450,125 @@ test('singbox-binary: проверка SHA-256, отмена загрузки и
   }
 });
 
+test('singbox-binary: резервные зеркала, обрыв загрузки и загрузка через Electron-сессию', async () => {
+  const urls = singboxBinary.releaseDownloadUrls(singboxBinary.currentAsset());
+  expect(urls[0]).toBe(
+    `https://github.com/SagerNet/sing-box/releases/download/v${singboxBinary.SINGBOX_VERSION}/${singboxBinary.currentAsset().file}`,
+  );
+  expect(urls.length).toBeGreaterThan(1);
+  expect(urls.slice(1).every((url) => url.includes('https://github.com/'))).toBe(true);
+
+  const payload = Buffer.from('#!/bin/sh\necho fallback\n', 'utf8');
+  const tarGz = makeTarGz('sing-box-1.12.12-linux-amd64/sing-box', payload);
+  const goodHash = crypto.createHash('sha256').update(tarGz).digest('hex');
+  const wrongBuf = Buffer.from('not a sing-box archive');
+  const hits = [];
+  const server = http.createServer((req, res) => {
+    hits.push(req.url);
+    if (req.url === '/404') {
+      res.writeHead(404);
+      res.end('no');
+      return;
+    }
+    if (req.url === '/wrong') {
+      res.writeHead(200, { 'content-length': String(wrongBuf.length) });
+      res.end(wrongBuf);
+      return;
+    }
+    if (req.url === '/good') {
+      res.writeHead(200, { 'content-length': String(tarGz.length) });
+      res.end(tarGz);
+      return;
+    }
+    if (req.url === '/cut') {
+      res.writeHead(200, { 'content-length': '100000' });
+      res.write(Buffer.alloc(100));
+      setTimeout(() => res.socket.destroy(), 30);
+      return;
+    }
+    res.writeHead(500);
+    res.end();
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-sb-fallback-'));
+
+  const prevE2e = process.env.OCTO_E2E;
+  const prevUrl = process.env.OCTO_SINGBOX_DOWNLOAD_URL;
+  const prevHash = process.env.OCTO_SINGBOX_SHA256;
+  const prevBin = process.env.OCTO_SINGBOX_BIN;
+  process.env.OCTO_E2E = '1';
+  delete process.env.OCTO_SINGBOX_DOWNLOAD_URL;
+  delete process.env.OCTO_SINGBOX_BIN;
+  process.env.OCTO_SINGBOX_SHA256 = goodHash;
+
+  let app;
+  try {
+    await expect(singboxBinary.downloadBuffer(`${base}/cut`)).rejects.toThrow(
+      /прервалась|aborted|ECONNRESET/,
+    );
+
+    const installed = await singboxBinary.ensureBinary(tmpDir, {
+      urls: [`${base}/404`, `${base}/wrong`, `${base}/good`, `${base}/never`],
+    });
+    expect(installed.source).toBe('managed');
+    expect(fs.readFileSync(installed.path).equals(payload)).toBe(true);
+    expect(hits).toEqual(['/cut', '/404', '/wrong', '/good']);
+
+    // В Electron загрузка идёт через сессию Chromium (системный прокси/VPN),
+    // а при ошибке первого источника переключается на резервный.
+    const userData = path.join(tmpDir, 'profile');
+    fs.mkdirSync(userData, { recursive: true });
+    const appEnv = {
+      ...process.env,
+      OCTO_E2E: '1',
+      OCTO_USER_DATA: userData,
+      OCTO_HOME_URL: 'about:blank',
+      OCTO_SINGBOX_SHA256: goodHash,
+    };
+    delete appEnv.OCTO_SINGBOX_BIN;
+    delete appEnv.OCTO_SINGBOX_DOWNLOAD_URL;
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: appEnv,
+    });
+    await app.firstWindow();
+    const result = await app.evaluate(
+      async (_electron, params) => {
+        const moduleApi = process.getBuiltinModule('module');
+        const binary = moduleApi.createRequire(params.modulePath)(params.modulePath);
+        const events = [];
+        const installedResult = await binary.ensureBinary(params.profileDir, {
+          urls: params.urls,
+          onProgress: (event) => events.push(event),
+        });
+        return { installed: installedResult, lastEvent: events[events.length - 1] || null };
+      },
+      {
+        modulePath: path.join(__dirname, '..', 'src', 'main', 'singbox-binary.js'),
+        profileDir: path.join(tmpDir, 'electron-profile'),
+        urls: [`${base}/404`, `${base}/good`],
+      },
+    );
+    expect(result.installed.source).toBe('managed');
+    expect(result.lastEvent?.percent).toBe(100);
+    expect(fs.readFileSync(result.installed.path).equals(payload)).toBe(true);
+  } finally {
+    await app?.close();
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+    if (prevE2e !== undefined) process.env.OCTO_E2E = prevE2e;
+    else delete process.env.OCTO_E2E;
+    if (prevUrl !== undefined) process.env.OCTO_SINGBOX_DOWNLOAD_URL = prevUrl;
+    else delete process.env.OCTO_SINGBOX_DOWNLOAD_URL;
+    if (prevHash !== undefined) process.env.OCTO_SINGBOX_SHA256 = prevHash;
+    else delete process.env.OCTO_SINGBOX_SHA256;
+    if (prevBin !== undefined) process.env.OCTO_SINGBOX_BIN = prevBin;
+    else delete process.env.OCTO_SINGBOX_BIN;
+  }
+});
+
 test('dpi-bypass: покрывает инфраструктурные домены TikTok и не режет TLS при splitEnabled=false', async () => {
   expect(dpiBypass.isTikTokDomain('www.tiktok.com')).toBe(true);
   expect(dpiBypass.isTikTokDomain('api16-normal-c-useast1a.tiktokv.com')).toBe(true);

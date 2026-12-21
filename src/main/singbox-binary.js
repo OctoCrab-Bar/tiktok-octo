@@ -7,6 +7,8 @@ const https = require('node:https');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { readZip } = require('./plugins/zip');
+const dpiBypass = require('./dpi-bypass');
+const { prepareDownloadSession } = require('./download-session');
 const logger = require('./logger');
 
 /**
@@ -20,6 +22,9 @@ const logger = require('./logger');
 
 const SINGBOX_VERSION = '1.12.12';
 const RELEASE_BASE_URL = `https://github.com/SagerNet/sing-box/releases/download/v${SINGBOX_VERSION}`;
+// GitHub Releases в РФ часто недоступен напрямую; зеркала отдают тот же файл,
+// а целостность в любом случае проверяется по закреплённому SHA-256.
+const RELEASE_MIRRORS = ['https://ghproxy.net/', 'https://gh-proxy.com/'];
 const MAX_ARCHIVE_BYTES = 64 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 160 * 1024 * 1024;
 const MAX_REDIRECTS = 6;
@@ -77,6 +82,12 @@ function currentAsset(platform = process.platform, arch = process.arch) {
 
 function binaryName(platform = process.platform) {
   return platform === 'win32' ? 'sing-box.exe' : 'sing-box';
+}
+
+function releaseDownloadUrls(asset) {
+  if (!asset?.file) return [];
+  const official = `${RELEASE_BASE_URL}/${asset.file}`;
+  return [official, ...RELEASE_MIRRORS.map((prefix) => `${prefix}${official}`)];
 }
 
 function managedPaths(userDataDir, platform = process.platform) {
@@ -218,9 +229,18 @@ function makeAbortError() {
   return err;
 }
 
-function downloadBuffer(
+function downloadBufferOnce(
   rawUrl,
-  { onProgress, signal, redirects = 0, maxBytes = MAX_ARCHIVE_BYTES, fallbackTotal = 0 } = {},
+  {
+    onProgress,
+    signal,
+    redirects = 0,
+    maxBytes = MAX_ARCHIVE_BYTES,
+    fallbackTotal = 0,
+    useDoh = false,
+    connectHost = '',
+    servername = '',
+  } = {},
 ) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -247,6 +267,10 @@ function downloadBuffer(
     }
 
     const transport = isHttp ? http : https;
+    const hostName = String(connectHost || parsed.hostname).replace(/^\[|\]$/g, '');
+    const tlsServername = isHttp
+      ? ''
+      : String(servername || parsed.hostname).replace(/^\[|\]$/g, '');
     let settled = false;
     let req = null;
 
@@ -275,13 +299,17 @@ function downloadBuffer(
     if (signal) signal.addEventListener('abort', onAbort, { once: true });
 
     req = transport.get(
-      parsed,
       {
+        hostname: hostName,
+        port: parsed.port || (isHttp ? 80 : 443),
+        path: `${parsed.pathname}${parsed.search}`,
         headers: {
+          Host: parsed.host,
           'User-Agent': 'TikTok-Octo/bypass-downloader',
           Accept: 'application/octet-stream',
         },
         timeout: STALL_TIMEOUT_MS,
+        ...(tlsServername ? { servername: tlsServername } : {}),
       },
       (res) => {
         if (
@@ -299,13 +327,19 @@ function downloadBuffer(
             redirects: redirects + 1,
             maxBytes,
             fallbackTotal,
-          }).then(succeed, fail);
+            useDoh,
+          }).then(succeed, (err) => {
+            if (err && typeof err === 'object') err.fromRedirect = true;
+            fail(err);
+          });
           return;
         }
 
         if (res.statusCode !== 200) {
           res.resume();
-          fail(new Error(`Ошибка загрузки движка: HTTP ${res.statusCode}`));
+          const httpErr = new Error(`Ошибка загрузки движка: HTTP ${res.statusCode}`);
+          httpErr.httpStatus = res.statusCode;
+          fail(httpErr);
           return;
         }
 
@@ -364,6 +398,10 @@ function downloadBuffer(
           succeed(Buffer.concat(chunks, loaded));
         });
         res.on('error', fail);
+        res.on('aborted', () => fail(new Error('Загрузка движка прервалась')));
+        res.on('close', () => {
+          if (!res.complete) fail(new Error('Загрузка движка прервалась'));
+        });
       },
     );
 
@@ -372,6 +410,197 @@ function downloadBuffer(
     });
     req.on('error', fail);
   });
+}
+
+/**
+ * Скачивает буфер по HTTPS через Node.js, а при сетевой ошибке повторяет запрос
+ * по IP из DoH (с прежним SNI/Host): это обходит подмену DNS провайдером.
+ */
+async function downloadBuffer(rawUrl, options = {}) {
+  const { useDoh = false, ...rest } = options || {};
+  if (rest.signal?.aborted) throw makeAbortError();
+
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (err) {
+    throw err;
+  }
+  const isHttp = parsed.protocol === 'http:';
+  if (isHttp && process.env.OCTO_E2E !== '1') {
+    throw new Error('Разрешена только загрузка по HTTPS');
+  }
+  if (!isHttp && parsed.protocol !== 'https:') {
+    throw new Error('Неподдерживаемый протокол загрузки');
+  }
+
+  try {
+    return await downloadBufferOnce(rawUrl, { ...rest, useDoh });
+  } catch (err) {
+    if (!useDoh || rest.dohRetried || process.env.OCTO_E2E === '1') throw err;
+    if (err?.code === 'ABORT_ERR' || err?.httpStatus || err?.fromRedirect) throw err;
+    if (parsed.protocol !== 'https:') throw err;
+    let resolvedIp = '';
+    try {
+      resolvedIp = await dpiBypass.resolveTargetHost(parsed.hostname);
+    } catch {
+      resolvedIp = '';
+    }
+    if (!resolvedIp || resolvedIp === parsed.hostname || dpiBypass.isPrivateHost(resolvedIp)) {
+      throw err;
+    }
+    return downloadBufferOnce(rawUrl, {
+      ...rest,
+      useDoh,
+      connectHost: resolvedIp,
+      servername: parsed.hostname,
+      dohRetried: true,
+    });
+  }
+}
+
+async function downloadBufferViaSession(
+  ses,
+  rawUrl,
+  { onProgress, signal, maxBytes = MAX_ARCHIVE_BYTES, fallbackTotal = 0 } = {},
+) {
+  if (signal?.aborted) throw makeAbortError();
+  let parsed;
+  try {
+    parsed = new URL(rawUrl);
+  } catch (err) {
+    throw err;
+  }
+  const isHttp = parsed.protocol === 'http:';
+  if (isHttp && process.env.OCTO_E2E !== '1') {
+    throw new Error('Разрешена только загрузка по HTTPS');
+  }
+  if (!isHttp && parsed.protocol !== 'https:') {
+    throw new Error('Неподдерживаемый протокол загрузки');
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  let stallTimer = null;
+  const armStall = () => {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, STALL_TIMEOUT_MS);
+    stallTimer.unref?.();
+  };
+  const onAbort = () => controller.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+  armStall();
+
+  try {
+    const res = await ses.fetch(rawUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'TikTok-Octo/bypass-downloader',
+        Accept: 'application/octet-stream',
+      },
+      signal: controller.signal,
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+
+    if (!res.ok) {
+      try {
+        await res.body?.cancel?.();
+      } catch {
+        /* ignore */
+      }
+      const httpErr = new Error(`Ошибка загрузки движка: HTTP ${res.status}`);
+      httpErr.httpStatus = res.status;
+      throw httpErr;
+    }
+
+    const headerTotal = Number(res.headers.get('content-length')) || 0;
+    const total = headerTotal || Number(fallbackTotal) || 0;
+    if (headerTotal > maxBytes) {
+      try {
+        await res.body?.cancel?.();
+      } catch {
+        /* ignore */
+      }
+      throw new Error('Архив движка превышает допустимый размер');
+    }
+
+    const chunks = [];
+    let loaded = 0;
+    const startedAt = Date.now();
+    let lastSentAt = 0;
+    if (typeof onProgress === 'function') {
+      onProgress({ percent: 0, loaded: 0, total, speedBps: 0 });
+    }
+
+    if (!res.body) {
+      const buf = Buffer.from(await res.arrayBuffer());
+      loaded = buf.length;
+      if (loaded > maxBytes) throw new Error('Архив движка превышает допустимый размер');
+      chunks.push(buf);
+    } else {
+      const reader = res.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          armStall();
+          if (!value) continue;
+          const chunk = Buffer.from(value);
+          loaded += chunk.length;
+          if (loaded > maxBytes) {
+            try {
+              await reader.cancel();
+            } catch {
+              /* ignore */
+            }
+            throw new Error('Архив движка превышает допустимый размер');
+          }
+          chunks.push(chunk);
+          if (typeof onProgress === 'function') {
+            const now = Date.now();
+            if (now - lastSentAt >= PROGRESS_INTERVAL_MS || loaded === chunk.length) {
+              lastSentAt = now;
+              const elapsedSec = Math.max(0.2, (now - startedAt) / 1000);
+              const speedBps = Math.round(loaded / elapsedSec);
+              const effectiveTotal = total > 0 ? Math.max(total, loaded) : 0;
+              const percent =
+                effectiveTotal > 0 ? Math.min(99, Math.floor((loaded / effectiveTotal) * 100)) : 0;
+              onProgress({ percent, loaded, total: effectiveTotal, speedBps });
+            }
+          }
+        }
+      } finally {
+        try {
+          reader.releaseLock();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+
+    if (signal?.aborted) throw makeAbortError();
+    if (typeof onProgress === 'function') {
+      const elapsedSec = Math.max(0.2, (Date.now() - startedAt) / 1000);
+      onProgress({
+        percent: 100,
+        loaded,
+        total: total || loaded,
+        speedBps: Math.round(loaded / elapsedSec),
+      });
+    }
+    return Buffer.concat(chunks, loaded);
+  } catch (err) {
+    if (signal?.aborted) throw makeAbortError();
+    if (timedOut) throw new Error('Таймаут загрузки движка');
+    throw err;
+  } finally {
+    clearTimeout(stallTimer);
+    if (signal) signal.removeEventListener('abort', onAbort);
+  }
 }
 
 let inflightDownload = null;
@@ -388,7 +617,7 @@ function cancelDownload() {
   }
 }
 
-async function ensureBinary(userDataDir, { onProgress } = {}) {
+async function ensureBinary(userDataDir, { onProgress, proxy = '', urls = null } = {}) {
   const existing = findExistingBinary(userDataDir);
   if (existing) return existing;
 
@@ -407,29 +636,76 @@ async function ensureBinary(userDataDir, { onProgress } = {}) {
 
   inflightDownload = (async () => {
     const isE2e = process.env.OCTO_E2E === '1';
-    const url =
-      (isE2e && process.env.OCTO_SINGBOX_DOWNLOAD_URL) || `${RELEASE_BASE_URL}/${asset.file}`;
+    const overrideUrl = isE2e ? String(process.env.OCTO_SINGBOX_DOWNLOAD_URL || '').trim() : '';
+    const candidates =
+      Array.isArray(urls) && urls.length
+        ? urls.map((item) => String(item || '').trim()).filter(Boolean)
+        : overrideUrl
+          ? [overrideUrl]
+          : releaseDownloadUrls(asset);
     const expectedHash = (isE2e && process.env.OCTO_SINGBOX_SHA256) || asset.sha256;
+    const fallbackTotal = overrideUrl ? 0 : asset.size;
 
     logger.info('bypass', 'downloading sing-box binary', {
       version: SINGBOX_VERSION,
       platform: process.platform,
       arch: process.arch,
-      url: logger.sanitizeUrl(url),
+      sources: candidates.length,
+      url: logger.sanitizeUrl(candidates[0] || ''),
     });
 
-    const archiveBuf = await downloadBuffer(url, {
-      onProgress,
-      signal: controller.signal,
-      fallbackTotal: isE2e && process.env.OCTO_SINGBOX_DOWNLOAD_URL ? 0 : asset.size,
-    });
-    const actualHash = crypto.createHash('sha256').update(archiveBuf).digest('hex');
-    if (actualHash !== expectedHash) {
-      logger.error('bypass', 'sing-box SHA-256 mismatch', {
-        expected: expectedHash.slice(0, 12),
-        actual: actualHash.slice(0, 12),
-      });
-      throw new Error('Контрольная сумма SHA-256 движка не совпала');
+    const session = await prepareDownloadSession(proxy);
+    const transports = [];
+    if (session) transports.push({ type: 'electron', session });
+    transports.push({ type: 'node' });
+
+    let archiveBuf = null;
+    let lastError = null;
+
+    for (const transport of transports) {
+      for (const url of candidates) {
+        if (controller.signal.aborted) throw makeAbortError();
+        try {
+          const buf =
+            transport.type === 'electron'
+              ? await downloadBufferViaSession(transport.session, url, {
+                  onProgress,
+                  signal: controller.signal,
+                  fallbackTotal,
+                })
+              : await downloadBuffer(url, {
+                  onProgress,
+                  signal: controller.signal,
+                  fallbackTotal,
+                  useDoh: !isE2e,
+                });
+          const actualHash = crypto.createHash('sha256').update(buf).digest('hex');
+          if (actualHash !== expectedHash) {
+            logger.error('bypass', 'sing-box SHA-256 mismatch', {
+              url: logger.sanitizeUrl(url),
+              expected: expectedHash.slice(0, 12),
+              actual: actualHash.slice(0, 12),
+            });
+            lastError = new Error('Контрольная сумма SHA-256 движка не совпала');
+            continue;
+          }
+          archiveBuf = buf;
+          break;
+        } catch (err) {
+          if (err?.code === 'ABORT_ERR') throw err;
+          lastError = err;
+          logger.warn('bypass', 'sing-box download attempt failed', {
+            transport: transport.type,
+            url: logger.sanitizeUrl(url),
+            err: err?.message,
+          });
+        }
+      }
+      if (archiveBuf) break;
+    }
+
+    if (!archiveBuf) {
+      throw lastError || new Error('Не удалось скачать движок обхода');
     }
 
     const binBuf =
@@ -489,6 +765,7 @@ module.exports = {
   ensureBinary,
   cancelDownload,
   removeManagedBinary,
+  releaseDownloadUrls,
   downloadBuffer,
   extractFromTarGz,
   extractFromZip,

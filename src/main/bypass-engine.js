@@ -15,6 +15,7 @@ const warpClient = require('./warp-client');
 const awgRelay = require('./awg-relay');
 const singboxBinary = require('./singbox-binary');
 const dpiBypass = require('./dpi-bypass');
+const { prepareDownloadSession } = require('./download-session');
 const logger = require('./logger');
 
 /**
@@ -75,18 +76,26 @@ const STALL_ERROR_CODES = new Set([
 // 1) узлы под белые списки мобильных операторов РФ;
 // 2) прямые международные Reality-узлы для домашних сетей РФ и других стран;
 // 3) мобильный пул BLACK_VLESS_RUS_mobile как резервный источник.
+const RF_RAW_BASE = 'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/';
+const RF_CDN_BASE = 'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/';
 const RF_POOL_FEEDS = [
   [
-    'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/Vless-Reality-White-Lists-Rus-Mobile.txt',
-    'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt',
+    `${RF_CDN_BASE}Vless-Reality-White-Lists-Rus-Mobile.txt`,
+    `https://ghproxy.net/${RF_RAW_BASE}Vless-Reality-White-Lists-Rus-Mobile.txt`,
+    `https://gh-proxy.com/${RF_RAW_BASE}Vless-Reality-White-Lists-Rus-Mobile.txt`,
+    `${RF_RAW_BASE}Vless-Reality-White-Lists-Rus-Mobile.txt`,
   ],
   [
-    'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS.txt',
-    'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt',
+    `${RF_CDN_BASE}BLACK_VLESS_RUS.txt`,
+    `https://ghproxy.net/${RF_RAW_BASE}BLACK_VLESS_RUS.txt`,
+    `https://gh-proxy.com/${RF_RAW_BASE}BLACK_VLESS_RUS.txt`,
+    `${RF_RAW_BASE}BLACK_VLESS_RUS.txt`,
   ],
   [
-    'https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS_mobile.txt',
-    'https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt',
+    `${RF_CDN_BASE}BLACK_VLESS_RUS_mobile.txt`,
+    `https://ghproxy.net/${RF_RAW_BASE}BLACK_VLESS_RUS_mobile.txt`,
+    `https://gh-proxy.com/${RF_RAW_BASE}BLACK_VLESS_RUS_mobile.txt`,
+    `${RF_RAW_BASE}BLACK_VLESS_RUS_mobile.txt`,
   ],
 ];
 
@@ -754,7 +763,109 @@ function fetchSubscriptionOnce(
   });
 }
 
+async function fetchSubscriptionViaSession(targetUrl, { userAgent = '' } = {}) {
+  if (process.env.OCTO_E2E === '1') return null;
+  const ses = await prepareDownloadSession(ctx.region.proxy);
+  if (!ses) return null;
+
+  let parsed;
+  try {
+    parsed = new URL(targetUrl);
+  } catch (err) {
+    throw err;
+  }
+  if (parsed.protocol !== 'https:') {
+    throw new Error('Подписка должна использовать HTTPS');
+  }
+  if (dpiBypass.isPrivateHost(parsed.hostname)) {
+    throw new Error('Локальные адреса для подписки запрещены');
+  }
+
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, SUB_TIMEOUT_MS);
+  timer.unref?.();
+
+  try {
+    const res = await ses.fetch(targetUrl, {
+      method: 'GET',
+      headers: {
+        'User-Agent': userAgent || SUBSCRIPTION_USER_AGENTS[0],
+        Accept: 'text/plain, application/json, */*',
+      },
+      signal: controller.signal,
+      redirect: 'follow',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      try {
+        await res.body?.cancel?.();
+      } catch {
+        /* ignore */
+      }
+      const httpErr = new Error(`Подписка недоступна: HTTP ${res.status}`);
+      httpErr.statusCode = res.status;
+      throw httpErr;
+    }
+    if (!res.body) {
+      const text = await res.text();
+      if (Buffer.byteLength(text, 'utf8') > SUB_MAX_BYTES) {
+        throw new Error('Ответ подписки слишком большой');
+      }
+      return text;
+    }
+    const reader = res.body.getReader();
+    const chunks = [];
+    let size = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        const chunk = Buffer.from(value);
+        size += chunk.length;
+        if (size > SUB_MAX_BYTES) {
+          try {
+            await reader.cancel();
+          } catch {
+            /* ignore */
+          }
+          throw new Error('Ответ подписки слишком большой');
+        }
+        chunks.push(chunk);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        /* ignore */
+      }
+    }
+    return Buffer.concat(chunks, size).toString('utf8');
+  } catch (err) {
+    if (timedOut) throw new Error('Таймаут загрузки подписки');
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchSubscriptionText(url, { userAgent = '' } = {}) {
+  if (process.env.OCTO_E2E !== '1') {
+    try {
+      const viaSession = await fetchSubscriptionViaSession(url, { userAgent });
+      if (viaSession !== null) return viaSession;
+    } catch (err) {
+      if (err?.statusCode) throw err;
+      logger.warn('bypass', 'subscription fetch via system proxy failed', {
+        url: logger.sanitizeUrl(url),
+        err: err?.message,
+      });
+    }
+  }
   try {
     return await fetchSubscriptionOnce(url, { userAgent });
   } catch (err) {
@@ -815,7 +926,16 @@ async function fetchFeedMirrors(mirrors) {
   for (const url of mirrors) {
     try {
       const text = await fetchSubscriptionText(url);
-      if (text && text.trim()) return text;
+      if (!text || !text.trim()) continue;
+      const probe = bypassUri.parseSubscriptionText(text, {
+        maxNodes: 1,
+        dedupeHostPort: true,
+      });
+      if (probe.ok) return text;
+      logger.warn('bypass', 'rf pool mirror returned no nodes', {
+        url: logger.sanitizeUrl(url),
+        err: probe.error,
+      });
     } catch (err) {
       logger.warn('bypass', 'rf pool mirror failed', {
         url: logger.sanitizeUrl(url),
@@ -1109,6 +1229,7 @@ async function ensureSingBoxWithProgress() {
   pushState();
 
   const installed = await singboxBinary.ensureBinary(userDataDir(), {
+    proxy: ctx.region.proxy,
     onProgress: ({ percent, loaded, total, speedBps }) => {
       ctx.bypass.progress = percent;
       ctx.bypass.downloadLoaded = loaded;

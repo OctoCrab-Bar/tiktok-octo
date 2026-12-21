@@ -159,7 +159,9 @@ palette.
 
 - **Built-in bypass (RU)** — runs a local SOCKS5 tunnel used only by TikTok Octo
   without touching system-wide networking (`sing-box` is downloaded on demand with
-  SHA-256 verification, live MB/speed progress, and instant cancel):
+  SHA-256 verification, live MB/speed progress, and instant cancel; when GitHub is
+  unreachable, mirrors are tried automatically, and downloads use the system
+  proxy/VPN or the proxy configured in settings):
   - **RU bypass (VLESS Reality, free)** — one-click mode that fetches fresh
     community VLESS + Reality nodes and uses native `sing-box` `urltest` to pick
     a fast live server that reaches TikTok. Limitation: nodes are public
