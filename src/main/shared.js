@@ -41,6 +41,11 @@ const CHAT_HANDLE_W = 12;
 // Отдельная persistent-сессия: логин и настройки сайта живут между запусками.
 const PARTITION = 'persist:octo-tiktok';
 
+// Базовый язык сессии и заголовка Accept-Language (см. session.js/region.js).
+const DEFAULT_LOCALE = 'ru-RU';
+const DEFAULT_ACCEPT_LANGUAGES = 'ru-RU,ru,en-US,en';
+const DEFAULT_ACCEPT_LANGUAGE = 'ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7';
+
 // Preload страницы TikTok: только подмена языка/часового пояса/геолокации.
 // Ничего не отдаёт странице и не трогает contextIsolation.
 const REGION_PRELOAD = path.join(__dirname, 'region-preload.js');
@@ -159,7 +164,9 @@ function isTikTokAuthUrl(rawUrl) {
   if (!url || url.protocol !== 'https:') return false;
   if (!isTikTokUrl(rawUrl)) return false;
   if (/^(?:passport|login(?:-[a-z0-9]+)?\.)/i.test(url.hostname)) return true;
-  return /^\/(?:login|signup|register|passport|auth|verify)(?:\/|$)/i.test(url.pathname);
+  return /^\/(?:login|signup|register|passport|auth|verify|oauth(?:line)?)(?:\/|$)/i.test(
+    url.pathname,
+  );
 }
 
 /** Ссылки, которые можно безопасно отдать системному браузеру. */
@@ -183,6 +190,72 @@ function authorFromUrl(rawUrl) {
 /** Внутри приложения живут только TikTok, OAuth-экраны и служебные схемы. */
 function isInternalUrl(rawUrl) {
   return isTikTokUrl(rawUrl) || isAuthUrl(rawUrl) || /^about:blank$/i.test(rawUrl || '');
+}
+
+const GREASE_CHARS = [' ', '(', ':', '-', '.', '/', ')', ';', '=', '?', '_'];
+const GREASE_VERSIONS = ['8', '99', '24'];
+const BRAND_ORDERS = [
+  [0, 1, 2],
+  [0, 2, 1],
+  [1, 0, 2],
+  [1, 2, 0],
+  [2, 0, 1],
+  [2, 1, 0],
+];
+
+/**
+ * Список брендов Chrome в том же порядке, что формирует Chromium
+ * (GenerateBrandVersionList/GetRandomOrder в user_agent_utils.cc).
+ * Без него Sec-CH-UA не совпадает с navigator.userAgentData.brands.
+ */
+function browserBrands(fullVersion, { full = false } = {}) {
+  const raw = String(fullVersion || '0');
+  const major = raw.split('.')[0] || '0';
+  const seed = Math.max(0, Number(major) || 0);
+  const greaseBrand = `Not${GREASE_CHARS[seed % GREASE_CHARS.length]}A${
+    GREASE_CHARS[(seed + 1) % GREASE_CHARS.length]
+  }Brand`;
+  const greaseVersion = `${GREASE_VERSIONS[seed % GREASE_VERSIONS.length]}${full ? '.0.0.0' : ''}`;
+  const version = full ? raw : major;
+  const base = [
+    { brand: greaseBrand, version: greaseVersion },
+    { brand: 'Chromium', version },
+    { brand: 'Google Chrome', version },
+  ];
+  const order = BRAND_ORDERS[seed % BRAND_ORDERS.length];
+  const out = new Array(base.length);
+  for (let i = 0; i < order.length; i += 1) out[order[i]] = base[i];
+  return out;
+}
+
+function formatBrandList(list) {
+  return list.map((item) => `"${item.brand}";v="${item.version}"`).join(', ');
+}
+
+function parseAcceptLanguages(header) {
+  const out = [];
+  for (const part of String(header || '').split(',')) {
+    const tag = part.split(';')[0].trim();
+    if (tag && !out.includes(tag)) out.push(tag);
+  }
+  return out;
+}
+
+function clientHintValues(fullVersion = process.versions.chrome || '0') {
+  const full = String(fullVersion || '0');
+  const brands = browserBrands(full, { full: false });
+  const fullVersionList = browserBrands(full, { full: true });
+  const platform =
+    process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux';
+  return {
+    brands,
+    fullVersionList,
+    ua: formatBrandList(brands),
+    fullVersionListHeader: formatBrandList(fullVersionList),
+    mobile: '?0',
+    platform: `"${platform}"`,
+    platformName: platform,
+  };
 }
 
 /**
@@ -210,6 +283,9 @@ module.exports = {
   CHAT_W,
   CHAT_HANDLE_W,
   PARTITION,
+  DEFAULT_LOCALE,
+  DEFAULT_ACCEPT_LANGUAGES,
+  DEFAULT_ACCEPT_LANGUAGE,
   REGION_PRELOAD,
   AUTH_RULES,
   CHROME_UA,
@@ -223,4 +299,8 @@ module.exports = {
   authorFromUrl,
   isInternalUrl,
   parseUnreadCount,
+  browserBrands,
+  formatBrandList,
+  parseAcceptLanguages,
+  clientHintValues,
 };

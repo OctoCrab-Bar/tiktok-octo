@@ -1857,17 +1857,13 @@ function ensureView({ hidden = false } = {}) {
 async function hasAuthSessionCookie(ses) {
   if (!ses || typeof ses.cookies?.get !== 'function') return false;
   try {
-    const cookies = await ses.cookies.get({ domain: 'tiktok.com' });
-    return (
-      Array.isArray(cookies) &&
-      cookies.some((c) => {
-        const name = String(c?.name || '');
-        return (
-          (name === 'sessionid' || name === 'sid_tt' || name === 'sessionid_ss') &&
-          Boolean(c?.value)
-        );
-      })
-    );
+    const cookies = await require('./profile-route').listTikTokCookies(ses);
+    return cookies.some((c) => {
+      const name = String(c?.name || '');
+      return (
+        (name === 'sessionid' || name === 'sid_tt' || name === 'sessionid_ss') && Boolean(c?.value)
+      );
+    });
   } catch {
     return false;
   }

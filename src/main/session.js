@@ -8,6 +8,8 @@ const {
   isTikTokUrl,
   isAuthHost,
   isOAuthPopupUrl,
+  DEFAULT_ACCEPT_LANGUAGES,
+  clientHintValues,
 } = require('./shared');
 const downloads = require('./downloads');
 const pageNetwork = require('./plugins/page-network');
@@ -185,23 +187,6 @@ function setHeader(headers, name, value) {
   headers[name] = value;
 }
 
-function clientHintValues() {
-  const full = String(process.versions.chrome || '128.0.0.0');
-  const major = full.split('.')[0] || '128';
-  const platform =
-    process.platform === 'darwin'
-      ? '"macOS"'
-      : process.platform === 'win32'
-        ? '"Windows"'
-        : '"Linux"';
-  return {
-    ua: `"Chromium";v="${major}", "Not:A-Brand";v="8", "Google Chrome";v="${major}"`,
-    fullVersionList: `"Chromium";v="${full}", "Not:A-Brand";v="8.0.0.0", "Google Chrome";v="${full}"`,
-    mobile: '?0',
-    platform,
-  };
-}
-
 const profileRefreshTimers = new WeakMap();
 
 function scheduleProfileRefreshAfterUpdate(ses, attempt = 0) {
@@ -248,14 +233,9 @@ function isFreshProfileRequest(details) {
 
 function isPassportAuthMutationUrl(rawUrl) {
   if (!isTikTokUrl(rawUrl)) return false;
-  try {
-    const pathname = new URL(rawUrl).pathname;
-    return /^\/passport\/web\/(?:user\/login|sms\/login|email\/(?:code_login|login|register_verify_login)|auth\/(?:login_only|bind_login)|mobile\/(?:sms_login|register)|username\/register|session_delegation\/login|auth_broadcast|check_qrconnect|account\/info)(?:\/|$)/i.test(
-      pathname,
-    );
-  } catch {
-    return false;
-  }
+  const parsed = parseUrl(rawUrl);
+  if (!parsed) return false;
+  return /^\/passport(?:\/|$)/i.test(parsed.pathname);
 }
 
 function installSessionHeaders(ses) {
@@ -282,7 +262,11 @@ function installSessionHeaders(ses) {
       setHeader(details.requestHeaders, 'Sec-CH-UA-Mobile', hints.mobile);
       setHeader(details.requestHeaders, 'Sec-CH-UA-Platform', hints.platform);
       if (hasHeaderInsensitive(details.requestHeaders, 'sec-ch-ua-full-version-list')) {
-        setHeader(details.requestHeaders, 'Sec-CH-UA-Full-Version-List', hints.fullVersionList);
+        setHeader(
+          details.requestHeaders,
+          'Sec-CH-UA-Full-Version-List',
+          hints.fullVersionListHeader,
+        );
       }
       if (
         isFreshProfileRequest(details) &&
@@ -380,8 +364,8 @@ function installNetworkDiagnostics(ses) {
     const setCookieCount = headerValuesCount(details.responseHeaders, 'set-cookie');
     if (code >= 200 && code < 300 && setCookieCount > 0 && isPassportAuthMutationUrl(details.url)) {
       ses.cookies?.flushStore?.().catch(() => {});
-      ses.cookies
-        ?.get?.({ domain: 'tiktok.com' })
+      profileRoute
+        .listTikTokCookies(ses)
         .then((cookies) => {
           const names = new Set((cookies || []).map((c) => c.name));
           logger.throttled(
@@ -500,7 +484,7 @@ function prepareSession(partition) {
 
     // Chromium сам добавляет веса (;q=0.9, …) к списку языков; если передать
     // уже взвешенную строку, получается битый заголовок «ru;q=0.9;q=0.9».
-    ses.setUserAgent(CHROME_UA, 'ru-RU,ru,en-US,en');
+    ses.setUserAgent(CHROME_UA, DEFAULT_ACCEPT_LANGUAGES);
     applySpellChecker(ses);
 
     ses.setPermissionRequestHandler((wc, permission, callback, details) => {

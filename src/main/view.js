@@ -62,7 +62,7 @@ const logger = require('./logger');
 async function logAuthCookieSummary(ses, reason) {
   if (!ses || !ses.cookies) return;
   try {
-    const cookies = await ses.cookies.get({ domain: 'tiktok.com' });
+    const cookies = await profileRoute.listTikTokCookies(ses);
     const names = new Set(cookies.map((c) => c.name));
     logger.info('auth:cookies', reason, {
       count: cookies.length,

@@ -32,6 +32,7 @@ test('предикаты маршрутов и API профиля коррект
   ).toBe(true);
   expect(isProfileDetailApiUrl('https://www.tiktok.com/tiktok/user/detail/v1/')).toBe(true);
   expect(isProfileDetailApiUrl('https://www.tiktok.com/passport/web/account/info/')).toBe(true);
+  expect(isProfileDetailApiUrl('https://www.tiktok.com/passport/account/info/v2/')).toBe(true);
   expect(isProfileDetailApiUrl('https://www.tiktok.com/api/post/item_list/')).toBe(false);
 
   expect(isProfileUpdateApiUrl('https://www.tiktok.com/api/update/profile/')).toBe(true);

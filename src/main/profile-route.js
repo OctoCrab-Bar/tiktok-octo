@@ -113,14 +113,30 @@ function hasPendingRedirect(wc) {
   return Boolean(wc && pendingRedirects.has(wc));
 }
 
-async function hasAuthCookies(ses) {
-  if (!ses || !ses.cookies) return false;
+function isTikTokCookieDomain(domain) {
+  const host = String(domain || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\./, '');
+  return host === 'tiktok.com' || host.endsWith('.tiktok.com');
+}
+
+/** Все cookies TikTok в сессии, включая host-only на www.tiktok.com и .www.tiktok.com. */
+async function listTikTokCookies(ses) {
+  if (!ses || !ses.cookies || typeof ses.cookies.get !== 'function') return [];
   try {
-    const cookies = await ses.cookies.get({ domain: 'tiktok.com' });
-    return cookies.some((cookie) => cookie && cookie.value && AUTH_COOKIE_NAMES.has(cookie.name));
+    const cookies = await ses.cookies.get({});
+    return Array.isArray(cookies)
+      ? cookies.filter((cookie) => cookie && isTikTokCookieDomain(cookie.domain))
+      : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+async function hasAuthCookies(ses) {
+  const cookies = await listTikTokCookies(ses);
+  return cookies.some((cookie) => cookie && cookie.value && AUTH_COOKIE_NAMES.has(cookie.name));
 }
 
 function isProfilePageUrl(rawUrl) {
@@ -151,7 +167,7 @@ function isProfileDetailApiUrl(rawUrl) {
     return (
       /^\/(?:api|tiktok)\/(?:v\d+\/)?user\/(?:detail|info)(?:\/|$)/i.test(parsed.pathname) ||
       /^\/node\/share\/user(?:\/|$)/i.test(parsed.pathname) ||
-      /^\/passport\/web\/account\/info(?:\/|$)/i.test(parsed.pathname)
+      /^\/passport\/(?:web\/)?account\/info(?:\/v\d+)?(?:\/|$)/i.test(parsed.pathname)
     );
   } catch {
     return false;
@@ -276,6 +292,8 @@ module.exports = {
   setPendingRedirect,
   consumePendingRedirect,
   hasPendingRedirect,
+  isTikTokCookieDomain,
+  listTikTokCookies,
   hasAuthCookies,
   isProfilePageUrl,
   isOwnProfileUrl,

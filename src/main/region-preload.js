@@ -15,15 +15,20 @@ const { ipcRenderer, webFrame, webUtils } = require('electron');
  */
 function installRegion(config) {
   const { locale, timezone } = config;
+  const configured = Array.isArray(config.languages)
+    ? config.languages.map((value) => String(value || '').trim()).filter(Boolean)
+    : [];
+  const fallback = [locale, String(locale || '').split('-')[0], 'en-US', 'en'];
 
   try {
-    const languages = [locale, locale.split('-')[0], 'en-US', 'en'].filter(
-      (value, index, list) => list.indexOf(value) === index,
+    const languages = (configured.length ? configured : fallback).filter(
+      (value, index, list) => value && list.indexOf(value) === index,
     );
+    const primary = languages[0] || locale;
 
     Object.defineProperty(window.Navigator.prototype, 'language', {
       configurable: true,
-      get: () => locale,
+      get: () => primary,
     });
     Object.defineProperty(window.Navigator.prototype, 'languages', {
       configurable: true,
@@ -191,14 +196,16 @@ function installRegion(config) {
     }
   }
 
-  try {
-    const applyLang = () => {
-      document.documentElement.lang = locale;
-    };
-    if (document.documentElement) applyLang();
-    else document.addEventListener('DOMContentLoaded', applyLang, { once: true });
-  } catch {
-    /* документ ещё не готов */
+  if (!config.skipDocumentLang) {
+    try {
+      const applyLang = () => {
+        document.documentElement.lang = locale;
+      };
+      if (document.documentElement) applyLang();
+      else document.addEventListener('DOMContentLoaded', applyLang, { once: true });
+    } catch {
+      /* документ ещё не готов */
+    }
   }
 }
 
@@ -350,6 +357,12 @@ try {
 const config = pageBootstrap
   ? pageBootstrap.regionConfig
   : ipcRenderer.sendSync('octo:region-config');
+const authLocaleConfig = pageBootstrap
+  ? pageBootstrap.authLocaleConfig
+  : ipcRenderer.sendSync('octo:auth-locale');
+const clientHints = pageBootstrap
+  ? pageBootstrap.clientHints
+  : ipcRenderer.sendSync('octo:client-hints');
 // «chat» — панель сообщений, «feed» — основной сайт. Нужно, чтобы перетаскивание
 // файлов работало только в чате и не ломало загрузку на самом TikTok.
 const pageRole = pageBootstrap ? pageBootstrap.pageRole : ipcRenderer.sendSync('octo:page-role');
@@ -859,10 +872,58 @@ try {
   /* DOM ещё не готов — перетаскивание не нужно */
 }
 
-function installUserAgentData() {
+function installUserAgentData(hints) {
   try {
     const orig = window.navigator.userAgentData;
     if (!orig || !Array.isArray(orig.brands)) return;
+    const normalize = (list) =>
+      Array.isArray(list)
+        ? list
+            .filter((item) => item && typeof item === 'object')
+            .map((item) => ({
+              brand: String(item.brand || ''),
+              version: String(item.version || ''),
+            }))
+            .filter((item) => item.brand)
+        : [];
+    const brands = normalize(hints && hints.brands);
+    if (brands.length) {
+      const fullVersionList = normalize(hints && hints.fullVersionList);
+      const wrapper = {
+        get brands() {
+          return brands.map((item) => ({ ...item }));
+        },
+        get mobile() {
+          return orig.mobile;
+        },
+        get platform() {
+          return orig.platform;
+        },
+        toJSON() {
+          return {
+            brands: brands.map((item) => ({ ...item })),
+            mobile: orig.mobile,
+            platform: orig.platform,
+          };
+        },
+        async getHighEntropyValues(types) {
+          const res = await orig.getHighEntropyValues(types);
+          if (!res || typeof res !== 'object') return res;
+          return {
+            ...res,
+            ...(Array.isArray(res.brands) ? { brands: brands.map((item) => ({ ...item })) } : {}),
+            ...(Array.isArray(res.fullVersionList) && fullVersionList.length
+              ? { fullVersionList: fullVersionList.map((item) => ({ ...item })) }
+              : {}),
+          };
+        },
+      };
+      Object.defineProperty(window.Navigator.prototype, 'userAgentData', {
+        configurable: true,
+        get: () => wrapper,
+      });
+      return;
+    }
     if (orig.brands.some((b) => b && b.brand === 'Google Chrome')) return;
     const match = /Chrome\/((\d+)\.\d+\.\d+\.\d+)/.exec(window.navigator.userAgent || '');
     if (!match) return;
@@ -891,8 +952,8 @@ function installUserAgentData() {
           platform: orig.platform,
         };
       },
-      async getHighEntropyValues(hints) {
-        const res = await orig.getHighEntropyValues(hints);
+      async getHighEntropyValues(hintList) {
+        const res = await orig.getHighEntropyValues(hintList);
         if (!res || typeof res !== 'object') return res;
         return {
           ...res,
@@ -911,11 +972,10 @@ function installUserAgentData() {
     /* navigator.userAgentData уже зафиксирован */
   }
 }
-
 const isAuthPage =
   /^passport/i.test(host) ||
   /^login(?:-[a-z0-9]+)?\./i.test(host) ||
-  /^\/(?:login|signup|register|passport|auth|verify)(?:\/|$)/i.test(
+  /^\/(?:login|signup|register|passport|auth|verify|oauth(?:line)?)(?:\/|$)/i.test(
     window.location?.pathname || '',
   );
 
@@ -932,16 +992,20 @@ try {
 const isE2eLocal = Boolean(chatBridgeInfo.e2e) && (host === '127.0.0.1' || host === 'localhost');
 
 if (isTikTok) {
-  webFrame.executeJavaScript(`(${installUserAgentData.toString()})()`).catch(() => {
+  const uadScript = `(${installUserAgentData.toString()})(${JSON.stringify(clientHints || null)})`;
+  webFrame.executeJavaScript(uadScript).catch(() => {
     /* страница уже ушла — Client Hints не нужны */
   });
 }
 
-if (config && config.locale && isTikTok && !isAuthPage) {
-  const script = `(${installRegion.toString()})(${JSON.stringify(config)})`;
-  webFrame.executeJavaScript(script).catch(() => {
-    /* страница уже ушла — патчи не нужны */
-  });
+if (isTikTok) {
+  const activeConfig = isAuthPage ? authLocaleConfig : config;
+  if (activeConfig && activeConfig.locale) {
+    const script = `(${installRegion.toString()})(${JSON.stringify(activeConfig)})`;
+    webFrame.executeJavaScript(script).catch(() => {
+      /* страница уже ушла — патчи не нужны */
+    });
+  }
 }
 
 function installSmoothScrollDefer() {

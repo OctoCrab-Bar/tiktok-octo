@@ -3,7 +3,15 @@
 const { app, ipcMain, session, safeStorage } = require('electron');
 const { ctx, pushState, toast } = require('./app-context');
 const { readState, writeState } = require('./store');
-const { HOME_URL, PARTITION, isTikTokAuthUrl } = require('./shared');
+const {
+  HOME_URL,
+  PARTITION,
+  isTikTokAuthUrl,
+  DEFAULT_LOCALE,
+  DEFAULT_ACCEPT_LANGUAGE,
+  parseAcceptLanguages,
+  clientHintValues,
+} = require('./shared');
 const {
   POPULAR_REGION_IDS,
   REGION_CONTINENTS,
@@ -636,17 +644,22 @@ function applySavedProxy(ignoreCache = false) {
   refreshProxy(ignoreCache);
 }
 
-function applyRequestHeaders(details) {
+function acceptLanguageForUrl(rawUrl) {
   const preset = activePreset();
   const site = activeSiteLanguage();
   // На экранах входа и паспорта TikTok не подменяем Accept-Language регионом,
   // чтобы не конфликтовать с определением региона паспорта.
-  const isAuth = Boolean(details?.url && isTikTokAuthUrl(details.url));
+  const isAuth = Boolean(rawUrl && isTikTokAuthUrl(rawUrl));
   // Когда выбран регион, его Accept-Language приоритетнее языка интерфейса сайта:
   // сам интерфейс TikTok удерживается cookie default_lang, а заголовок помогает
   // рекомендациям и выдаче подстраиваться под выбранную страну.
-  const acceptLanguage =
-    !isAuth && preset.id !== 'off' ? preset.acceptLanguage : site?.acceptLanguage || '';
+  return !isAuth && preset.id !== 'off'
+    ? preset.acceptLanguage
+    : site?.acceptLanguage || DEFAULT_ACCEPT_LANGUAGE;
+}
+
+function applyRequestHeaders(details) {
+  const acceptLanguage = acceptLanguageForUrl(details?.url);
   if (!acceptLanguage || !details?.requestHeaders) return;
   for (const key of Object.keys(details.requestHeaders)) {
     if (key.toLowerCase() === 'accept-language') delete details.requestHeaders[key];
@@ -1134,24 +1147,45 @@ function preloadRegionConfig() {
   if (preset.id !== 'off') {
     return {
       locale: preset.locale,
+      languages: parseAcceptLanguages(preset.acceptLanguage),
       country: preset.id.toUpperCase(),
       timezone: preset.timezone,
       latitude: preset.latitude,
       longitude: preset.longitude,
     };
   }
-  if (site?.locale) {
-    return {
-      locale: site.locale,
-    };
-  }
-  return null;
+  const acceptLanguage = site?.acceptLanguage || DEFAULT_ACCEPT_LANGUAGE;
+  return {
+    locale: site?.locale || DEFAULT_LOCALE,
+    languages: parseAcceptLanguages(acceptLanguage),
+  };
+}
+
+/**
+ * Язык navigator на экранах входа/паспорта. Регион и часовой пояс там не
+ * подменяем, но список языков должен совпадать с фактическим Accept-Language,
+ * иначе антибот TikTok видит расхождение между заголовком и navigator.languages.
+ */
+function authLocaleConfig() {
+  const site = activeSiteLanguage();
+  const acceptLanguage = site?.acceptLanguage || DEFAULT_ACCEPT_LANGUAGE;
+  return {
+    locale: site?.locale || DEFAULT_LOCALE,
+    languages: parseAcceptLanguages(acceptLanguage),
+    skipDocumentLang: true,
+  };
 }
 
 /** Preload страницы спрашивает конфиг синхронно, до скриптов сайта. */
 function installIpc() {
   ipcMain.on('octo:region-config', (event) => {
     event.returnValue = preloadRegionConfig();
+  });
+  ipcMain.on('octo:auth-locale', (event) => {
+    event.returnValue = authLocaleConfig();
+  });
+  ipcMain.on('octo:client-hints', (event) => {
+    event.returnValue = clientHintValues();
   });
 
   // Единый синхронный пакет для preload страницы: 1 round-trip вместо 6 на каждый документ и iframe.
@@ -1189,6 +1223,8 @@ function installIpc() {
     }
     event.returnValue = {
       regionConfig: preloadRegionConfig(),
+      authLocaleConfig: authLocaleConfig(),
+      clientHints: clientHintValues(),
       pageRole,
       chatBridgeToken,
       pluginWorlds,

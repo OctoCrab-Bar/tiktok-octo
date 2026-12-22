@@ -39,6 +39,8 @@ test('предикаты OAuth и страниц входа/регистраци
   expect(isOAuthPopupUrl('https://www.youtube.com/watch?v=1')).toBe(false);
 
   expect(isTikTokAuthUrl('https://www.tiktok.com/login/phone-or-email/email')).toBe(true);
+  expect(isTikTokAuthUrl('https://www.tiktok.com/oauth/?page=new')).toBe(true);
+  expect(isTikTokAuthUrl('https://www.tiktok.com/oauthLine/?code=1')).toBe(true);
   expect(isTikTokAuthUrl('https://www.tiktok.com/signup')).toBe(true);
   expect(isTikTokAuthUrl('https://www-useast1a.tiktok.com/passport/web/user/login/')).toBe(true);
   expect(isTikTokAuthUrl('https://login-us.www.tiktok.com/passport/web/web_login/')).toBe(true);
@@ -210,7 +212,10 @@ test('заголовки входа, отсутствие CDP-отладчика
 
         const debuggerOnLogin = wc.debugger.isAttached();
         const uaDataBrands = await wc.executeJavaScript(
-          'navigator.userAgentData ? navigator.userAgentData.brands.map((b) => b.brand) : []',
+          'navigator.userAgentData ? navigator.userAgentData.brands : []',
+        );
+        const loginLanguages = await wc.executeJavaScript(
+          '({ language: navigator.language, languages: navigator.languages })',
         );
         const xhrRes = await wc.executeJavaScript('window.testLoginXhr()');
         const euRes = await wc.executeJavaScript('window.testEuLogin()');
@@ -291,9 +296,23 @@ test('заголовки входа, отсутствие CDP-отладчика
         await regionMod.applyRegionCookies(ses, { clear: false });
         const countryOnCleanPreset = await ses.cookies.get({ name: 'store-country-code' });
 
+        const profileRouteMod = mod('./src/main/profile-route');
+        await ses.cookies.remove('https://www.tiktok.com/', 'sessionid');
+        await ses.cookies.set({
+          url: 'https://www.tiktok.com/',
+          name: 'sessionid',
+          value: 'host_only_session',
+          path: '/',
+          secure: true,
+          httpOnly: true,
+        });
+        const hostOnlyLoggedIn = await profileRouteMod.hasAuthCookies(ses);
+
         return {
           debuggerOnLogin,
           uaDataBrands,
+          loginLanguages,
+          hostOnlyLoggedIn,
           xhrRes,
           euRes,
           refreshRes,
@@ -326,7 +345,12 @@ test('заголовки входа, отсутствие CDP-отладчика
     );
 
     expect(result.debuggerOnLogin).toBe(false);
-    expect(result.uaDataBrands).toContain('Google Chrome');
+    expect(result.uaDataBrands.map((b) => b.brand)).toContain('Google Chrome');
+    expect(result.loginLanguages).toEqual({
+      language: 'ru-RU',
+      languages: ['ru-RU', 'ru', 'en-US', 'en'],
+    });
+    expect(result.hostOnlyLoggedIn).toBe(true);
     expect(result.xhrRes).toEqual({ message: 'success' });
     expect(result.euRes).toEqual({ message: 'success' });
     expect(result.refreshRes).toEqual({ data: { uid: '1' } });
@@ -368,6 +392,9 @@ test('заголовки входа, отсутствие CDP-отладчика
     const loginNav = seen.find((s) => s.url === '/login');
     expect(loginNav).toBeTruthy();
     expect(loginNav.headers['accept-language']).toBe('ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7');
+    expect(loginNav.headers['sec-ch-ua']).toBe(
+      result.uaDataBrands.map((b) => `"${b.brand}";v="${b.version}"`).join(', '),
+    );
     expect(loginNav.headers['sec-ch-ua']).toContain('"Google Chrome"');
     expect(loginNav.headers['sec-ch-ua']).toContain('"Chromium"');
 
