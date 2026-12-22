@@ -132,6 +132,13 @@
       "title": "femme soul",
       "description": "Кастомный значок участника TikTok Octo",
       "accent": "primary"
+    },
+    "vvedute_text": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/vvedute_text-ord5-db5c5861.jpg",
+      "title": "wth",
+      "description": "Кастомный значок участника TikTok Octo",
+      "accent": "primary"
     }
   }
 }
