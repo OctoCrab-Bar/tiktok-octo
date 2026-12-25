@@ -139,6 +139,13 @@
       "title": "wth",
       "description": "Кастомный значок участника TikTok Octo",
       "accent": "primary"
+    },
+    "qvkapp": {
+      "icon": "11_star_shine",
+      "image": "assets/badges/qvkapp-ord6-a203ef85.jpg",
+      "title": "https://rorkos.duckdns.org",
+      "description": "Check my distro pls",
+      "accent": "primary"
     }
   }
 }
