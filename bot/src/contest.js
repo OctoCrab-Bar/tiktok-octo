@@ -1,4 +1,4 @@
-import { tgEmoji } from './emojis.js';
+import { UI_EMOJI, tgEmoji } from './emojis.js';
 import { createPromo } from './promo.js';
 import { appendAuditLog, parseEnvIdList } from './staff.js';
 import { findUserIdByTikTokHandle, getUser, listAllKeys } from './storage.js';
@@ -14,7 +14,14 @@ import {
   sendPhoto,
   sendRichMessage,
 } from './telegram.js';
-import { escapeHtml, richButtonsRow, richEmoji, richTable, richTitle } from './views.js';
+import {
+  escapeHtml,
+  richButtonsRow,
+  richEmoji,
+  richTable,
+  richTitle,
+  stripButtonEmojis,
+} from './views.js';
 
 export const CONTEST_STATUS_LABELS = {
   draft: '📝 Черновик',
@@ -533,14 +540,16 @@ export function buildContestReplyMarkup(contest, botUsername = '') {
     return { inline_keyboard: [] };
   }
   const rawBtnText = String(contest.buttonText || '').trim();
-  const btnText = !rawBtnText || rawBtnText === 'Участвовать' ? '🎉 Участвовать' : rawBtnText;
+  const baseBtnText = !rawBtnText || rawBtnText === 'Участвовать' ? 'Участвовать' : rawBtnText;
+  const joinLabel = stripButtonEmojis(baseBtnText) || 'Участвовать';
   const count = Number(contest.participantsCount || 0);
   const maxPart = Number(contest.maxParticipants || 0);
   const countLabel = maxPart > 0 ? `${count}/${maxPart}` : `${count}`;
   const rows = [
     [
       {
-        text: `${btnText} (${countLabel})`,
+        text: `${joinLabel} (${countLabel})`,
+        icon_custom_emoji_id: UI_EMOJI.sparkle,
         callback_data: `contest:join:${contest.id}`,
       },
     ],
@@ -551,7 +560,8 @@ export function buildContestReplyMarkup(contest, botUsername = '') {
   if (cleanBot && contest.requireTikTok) {
     rows.push([
       {
-        text: '🔗 Привязать TikTok',
+        text: 'Привязать TikTok',
+        icon_custom_emoji_id: UI_EMOJI.link,
         url: `https://t.me/${cleanBot}?start=contest_${contest.id}`,
       },
     ]);

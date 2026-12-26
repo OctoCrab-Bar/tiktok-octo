@@ -548,6 +548,13 @@ const PAGE_SCRIPT = `(() => {
     return true;
   };
 
+  const findRetryButton = (video) => {
+    const scope = playerScopeOf(video) || video.parentElement;
+    if (!scope || typeof scope.querySelector !== 'function') return null;
+    const btn = scope.querySelector('.xgplayer-error-refresh, [data-e2e="video-retry"]');
+    return btn instanceof Element ? btn : null;
+  };
+
   const recover = (video, now) => {
     state.lastAttemptAt = now;
     state.attempts += 1;
@@ -560,6 +567,21 @@ const PAGE_SCRIPT = `(() => {
       state.progressAt = now;
       state.lastTime = video.currentTime;
       return;
+    }
+
+    if (video.error) {
+      const retryBtn = findRetryButton(video);
+      if (retryBtn) {
+        reportRecovery('error', 'retry-btn', video, state.attempts, now);
+        try {
+          retryBtn.click();
+        } catch {
+          /* кнопка ушла из DOM */
+        }
+        state.progressAt = now;
+        state.lastTime = video.currentTime;
+        return;
+      }
     }
 
     if (state.attempts === 1 && !withoutData(video)) {
@@ -657,8 +679,8 @@ const PAGE_SCRIPT = `(() => {
       return;
     }
 
-    // Пауза или конец ролика — решение сайта/пользователя, не вмешиваемся.
-    if (video.paused || video.ended) {
+    // Пауза (без ошибки) или конец ролика — решение сайта/пользователя, не вмешиваемся.
+    if ((video.paused && !video.error) || video.ended) {
       state.lastTime = video.currentTime;
       state.progressAt = now;
       state.attempts = 0;

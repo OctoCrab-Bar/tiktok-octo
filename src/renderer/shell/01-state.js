@@ -670,7 +670,14 @@ function trapModalTab(event, root) {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Tab') return;
   const appDialog = document.getElementById('appDialog');
-  if ((appDialog && !appDialog.hidden) || state.palette || state.welcome?.open) return;
+  if (
+    (appDialog && !appDialog.hidden) ||
+    state.palette ||
+    state.welcome?.open ||
+    state.octoCrabPromo?.open
+  ) {
+    return;
+  }
   const pluginDialog = document.getElementById('pluginDialog');
   if (pluginDialog && !pluginDialog.hidden) {
     trapModalTab(event, pluginDialog.querySelector('.plugin-dialog-card') || pluginDialog);

@@ -256,7 +256,8 @@ function renderPanel() {
     typeof panelLastFocused.focus === 'function' &&
     !state.pluginsOpen &&
     !state.palette &&
-    !state.welcome?.open
+    !state.welcome?.open &&
+    !state.octoCrabPromo?.open
   ) {
     try {
       panelLastFocused.focus({ preventScroll: true });
@@ -328,7 +329,8 @@ function renderPluginsPanel() {
       typeof pluginsLastFocused.focus === 'function' &&
       !state.panel &&
       !state.palette &&
-      !state.welcome?.open
+      !state.welcome?.open &&
+      !state.octoCrabPromo?.open
     ) {
       try {
         pluginsLastFocused.focus({ preventScroll: true });

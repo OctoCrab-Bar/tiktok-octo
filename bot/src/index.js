@@ -8,6 +8,7 @@ import {
   processExpiredBadges,
   ungrantBadgeAndSync,
 } from './badge-admin.js';
+import { handleBadgesPublicRequest, uploadBadgeImage } from './badges-store.js';
 import {
   renderCommunityHub,
   renderFaqArticle,
@@ -53,7 +54,7 @@ import {
 } from './contest.js';
 import { withBotStorage } from './d1-kv.js';
 import { tgEmoji } from './emojis.js';
-import { getReleaseSnapshot, uploadBadgeImageToGitHub } from './github.js';
+import { getReleaseSnapshot } from './github.js';
 import { handleGroupFunCallback } from './group-fun.js';
 import {
   GROUP_ADMIN_COMMANDS,
@@ -341,7 +342,7 @@ export async function syncBotCommands(env) {
 }
 
 async function checkAndNotifyReleases(env, forceRefresh = false) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const snapshot = await getReleaseSnapshot(repo, env.BOT_KV, {
     forceRefresh,
     token: env.GITHUB_TOKEN,
@@ -417,7 +418,7 @@ async function resolveUserBadgeMeta(repo, kv, user) {
 }
 
 async function sendHomeView(env, user, chatId, msgId = null) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const [snapshot, resolvedBadge, staffMember] = await Promise.all([
     getReleaseSnapshot(repo, env.BOT_KV, { token: env.GITHUB_TOKEN }),
     resolveUserBadgeMeta(repo, env.BOT_KV, user),
@@ -432,7 +433,7 @@ async function sendHomeView(env, user, chatId, msgId = null) {
 }
 
 async function openTikTokScreen(env, user, chatId, msgId = null) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   let clientBadges = [];
   if (user.tiktok?.verified && user.tiktok?.handle) {
     const badgesConfig = await fetchClientBadges(repo, env.BOT_KV);
@@ -459,7 +460,7 @@ async function sendBannedNotice(env, chatId, user) {
 
 async function openWardrobeScreen(env, user, chatId, msgId = null) {
   const kv = env.BOT_KV;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   if (!user.tiktok?.verified || !user.tiktok?.handle) {
     const rich = {
       blocks: [
@@ -685,7 +686,7 @@ async function promptShopDesc(env, user, chatId) {
 
 async function handleTikTokInput(env, user, message) {
   const kv = env.BOT_KV;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const handle = parseTikTokHandle(message.text);
 
   if (!handle) {
@@ -881,7 +882,7 @@ async function handleTikTokProof(env, user, message) {
 
 async function handleCallbackQuery(env, query) {
   const kv = env.BOT_KV;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const from = query.from;
   const msg = query.message;
   const data = query.data || '';
@@ -1518,9 +1519,11 @@ async function handleCallbackQuery(env, query) {
       user.state = null;
       await saveUser(kv, user);
 
-      const autoIssued = (
-        await approveOrder(env, order.id, null, { auto: true, skipBuyerMessage: true })
-      ).ok;
+      const autoRes = await approveOrder(env, order.id, null, {
+        auto: true,
+        skipBuyerMessage: true,
+      });
+      const autoIssued = Boolean(autoRes.ok);
       const badgeLabel =
         order.kind === 'custom' ? `Значок «${order.title}»` : 'Значок «Поддержал проект»';
 
@@ -1539,9 +1542,7 @@ async function handleCallbackQuery(env, query) {
               ? [
                   `${badgeLabel} для `,
                   { type: 'code', text: `@${order.handle}` },
-                  ' сразу добавлен в ',
-                  { type: 'code', text: 'badges.json' },
-                  ' и скоро появится у всех пользователей TikTok Octo.',
+                  ' опубликован и скоро появится у всех пользователей TikTok Octo.',
                 ]
               : [
                   'Не удалось опубликовать значок для ',
@@ -1563,7 +1564,7 @@ async function handleCallbackQuery(env, query) {
         ],
       });
       if (!autoIssued) {
-        await notifyModeratorsAboutOrder(env, order);
+        await notifyModeratorsAboutOrder(env, order, { autoError: autoRes.reason });
       }
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
         text: autoIssued
@@ -1811,7 +1812,7 @@ async function handleCallbackQuery(env, query) {
     const clientBadge = resolveClientBadge(badgesConfig, user.tiktok.handle);
     if (!clientBadge) {
       await answerCallbackQuery(env.BOT_TOKEN, query.id, {
-        text: 'Для вашего профиля пока нет бейджа в badges.json',
+        text: 'Для вашего профиля пока нет бейджа',
         show_alert: true,
       });
       return;
@@ -3360,15 +3361,13 @@ async function handleCallbackQuery(env, query) {
     await saveUser(kv, user);
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
       blocks: [
-        richTitle('star', '⭐', 'Выдать бейдж на GitHub'),
+        richTitle('star', '⭐', 'Выдать бейдж'),
         {
           type: 'paragraph',
           text: [
             'Отправьте TikTok username (например ',
             { type: 'code', text: '@vasya' },
-            '), чтобы выбрать роль и сразу отправить обновление в ',
-            { type: 'code', text: 'src/main/badges.json' },
-            '.',
+            '), чтобы выбрать роль и сразу опубликовать значок в TikTok Octo.',
           ],
         },
         richButtonsRow([
@@ -3567,7 +3566,7 @@ async function handleCallbackQuery(env, query) {
 
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
       blocks: [
-        richTitle('check', '✅', `Бейдж отправлен на GitHub`),
+        richTitle('check', '✅', `Бейдж опубликован`),
         richTable([
           ['Профиль', `@${res.handle}`],
           ['Бейдж', res.title],
@@ -3580,13 +3579,6 @@ async function handleCallbackQuery(env, query) {
               ]
             : []),
           ['Запись', { type: 'code', text: JSON.stringify(res.entry) }],
-        ]),
-        richButtonsRow([
-          {
-            text: '💻 Коммит',
-            url: res.commitUrl,
-            style: 'primary',
-          },
         ]),
         richButtonsRow([
           {
@@ -3690,10 +3682,6 @@ async function handleCallbackQuery(env, query) {
         richTitle('lock', '🔒', `Бейджи сняты с @${res.handle}`),
         richButtonsRow([
           {
-            text: '💻 Коммит',
-            url: res.commitUrl,
-          },
-          {
             text: '🏠 Главная',
             callback_data: 'menu:home',
           },
@@ -3788,15 +3776,13 @@ async function handleCallbackQuery(env, query) {
     await saveUser(kv, user);
     await editRichMessage(env.BOT_TOKEN, chatId, msgId, {
       blocks: [
-        richTitle('lock', '🔒', 'Снять бейдж с GitHub'),
+        richTitle('lock', '🔒', 'Снять бейдж'),
         {
           type: 'paragraph',
           text: [
             'Отправьте TikTok username (например ',
             { type: 'code', text: '@vasya' },
-            '), чтобы удалить его бейдж из ',
-            { type: 'code', text: 'src/main/badges.json' },
-            '.',
+            '), чтобы снять его бейдж.',
           ],
         },
         richButtonsRow([
@@ -4198,7 +4184,7 @@ async function handleMessage(env, message) {
   if (!message) return;
 
   const kv = env.BOT_KV;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const text = (message.text || '').trim();
   const cmdBase = text.split(/[\s@]/)[0].toLowerCase();
 
@@ -4450,10 +4436,6 @@ async function handleMessage(env, message) {
           richTitle('lock', '🔒', `Бейдж снят с @${res.handle}`),
           richButtonsRow([
             {
-              text: '💻 Коммит',
-              url: res.commitUrl,
-            },
-            {
               text: '🛡️ Админка',
               callback_data: 'menu:admin',
             },
@@ -4512,7 +4494,7 @@ async function handleMessage(env, message) {
 
       await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
         blocks: [
-          richTitle('check', '✅', 'Кастомный бейдж отправлен на GitHub'),
+          richTitle('check', '✅', 'Кастомный бейдж опубликован'),
           richTable([
             ['Профиль', `@${res.handle}`],
             ['Бейдж', res.title],
@@ -4527,11 +4509,6 @@ async function handleMessage(env, message) {
             ['Иконка', { type: 'code', text: res.icon }],
           ]),
           richButtonsRow([
-            {
-              text: '💻 Коммит',
-              url: res.commitUrl,
-              style: 'primary',
-            },
             {
               text: '🛡️ Админка',
               callback_data: 'menu:admin',
@@ -4621,9 +4598,8 @@ async function handleMessage(env, message) {
         .replace(/[^a-z0-9._-]/gi, '')
         .toLowerCase();
       const assetPath = `assets/badges/${safeHandle}-adm-${Date.now().toString(36)}.${dl.ext}`;
-      const uploadRes = await uploadBadgeImageToGitHub({
-        repo,
-        token: env.GITHUB_TOKEN,
+      const uploadRes = await uploadBadgeImage({
+        kv,
         path: assetPath,
         bytes: dl.bytes,
       });
@@ -4667,7 +4643,7 @@ async function handleMessage(env, message) {
 
       await sendRichMessage(env.BOT_TOKEN, message.chat.id, {
         blocks: [
-          richTitle('check', '✅', 'Значок с картинкой отправлен на GitHub'),
+          richTitle('check', '✅', 'Значок с картинкой опубликован'),
           richTable([
             ['Профиль', `@${res.handle}`],
             ['Бейдж', res.title],
@@ -4683,13 +4659,9 @@ async function handleMessage(env, message) {
           ]),
           richButtonsRow([
             {
-              text: '💻 Коммит',
-              url: res.commitUrl,
-              style: 'primary',
-            },
-            {
               text: `🏅 Бейджи @${res.handle}`,
               callback_data: `admin:grant_for:${res.handle}`,
+              style: 'primary',
             },
           ]),
         ],
@@ -5549,6 +5521,9 @@ export default {
     if (request.method === 'GET' && url.pathname === '/') {
       return new Response('TikTok Octo Telegram Bot is running.', { status: 200 });
     }
+
+    const badgesResponse = await handleBadgesPublicRequest(request, scopedEnv, ctx);
+    if (badgesResponse) return badgesResponse;
 
     if (request.method === 'POST' && url.pathname === '/webhook') {
       if (scopedEnv.WEBHOOK_SECRET) {

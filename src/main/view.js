@@ -921,13 +921,19 @@ function createView(urlOverride) {
     }, delay);
   });
 
-  const reloadOrRecover = () => {
+  const reloadOrRecover = ({ manual = false } = {}) => {
     clearTimeout(retryTimer);
     retryTimer = null;
     if (!isCurrent() || wc.isDestroyed()) return false;
     const cur = wc.getURL();
     if (!cur || cur === 'about:blank' || /^chrome-error:/i.test(cur)) {
-      wc.loadURL(lastAttemptedUrl || startUrl()).catch(() => {});
+      const target =
+        lastAttemptedUrl && !/^chrome-error:/i.test(lastAttemptedUrl)
+          ? lastAttemptedUrl
+          : startUrl();
+      wc.loadURL(target).catch(() => {});
+    } else if (manual) {
+      wc.reloadIgnoringCache();
     } else {
       wc.reload();
     }
@@ -935,7 +941,7 @@ function createView(urlOverride) {
   };
   currentRetryHandler = () => {
     loadFailures = 0;
-    return reloadOrRecover();
+    return reloadOrRecover({ manual: true });
   };
 
   wc.on('render-process-gone', (_event, details) => {

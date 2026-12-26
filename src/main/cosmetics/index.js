@@ -811,7 +811,11 @@ async function rescanScripts(wc = ctx.view?.webContents, { light = false } = {})
   }
 
   const required = ['__octoNativeNavHide', '__octoEmoji'];
-  const calls = light ? [] : ['window.__octoNativeNavHide.scan?.()'];
+  const calls = light
+    ? [
+        'if (!document.querySelector(\'[data-octo-native-sidenav="1"], [data-octo-md3-surface="sidenav"]\')) window.__octoNativeNavHide.scan?.()',
+      ]
+    : ['window.__octoNativeNavHide.scan?.()'];
   const forbidden = [];
 
   for (const entry of SCRIPT_GLOBALS) {

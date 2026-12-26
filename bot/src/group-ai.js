@@ -10,7 +10,7 @@ import { escapeHtml } from './views.js';
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const WEB_TIMEOUT_MS = 3500;
-const BOT_UA = 'TikTokOctoBot/1.0 (https://github.com/octomood/tiktok-octo)';
+const BOT_UA = 'TikTokOctoBot/1.0 (https://github.com/OctoCrab-Bar/tiktok-octo)';
 
 export const OWNER_USERNAME = 'itschur';
 export const OWNER_MENTION = `@${OWNER_USERNAME}`;
@@ -1443,7 +1443,7 @@ async function queryOpenRouterRaw(env, messages, { maxTokens = 900, temperature 
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
-          'HTTP-Referer': 'https://github.com/octomood/tiktok-octo',
+          'HTTP-Referer': 'https://github.com/OctoCrab-Bar/tiktok-octo',
           'X-Title': 'TikTok Octo Bot',
         },
         body: JSON.stringify({

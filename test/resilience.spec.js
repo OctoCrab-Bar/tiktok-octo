@@ -135,8 +135,9 @@ test('экран «нет сети» вместо белой страницы', 
     await expect(page.locator('#offlineScreen')).toContainText('Нет соединения');
     await expect(page.locator('[data-cmd="retryLoad"]')).toBeVisible();
 
-    // Кнопка повторяет загрузку и не убирает экран до успеха.
+    // Кнопка повторяет загрузку немедленно и не убирает экран до успеха.
     await page.locator('[data-cmd="retryLoad"]').click();
+    await expect(page.locator('#pagePill')).toContainText('Повторяю загрузку…', { timeout: 5000 });
     await expect(page.locator('#offlineScreen')).toBeVisible();
   } finally {
     if (app) await app.close();
@@ -185,6 +186,50 @@ test('экран «нет сети» снимается на dom-ready посл�
     await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
 
     await page.locator('[data-cmd="retryLoad"]').click();
+    await expect(page.locator('#pagePill')).toContainText('Повторяю загрузку…', { timeout: 5000 });
+    await expect(page.locator('#offlineScreen')).toBeHidden({ timeout: 8000 });
+  } finally {
+    if (app) await app.close();
+    for (const socket of openSockets) socket.destroy();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});
+
+test('команда reload с экрана «нет сети» восстанавливает страницу, а не перезагружает chrome-error', async () => {
+  test.setTimeout(60_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-offline-reload-cmd-'));
+  let app;
+  let server;
+  const openSockets = new Set();
+
+  try {
+    const probe = http.createServer();
+    await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
+    const { port } = probe.address();
+    await new Promise((resolve) => probe.close(resolve));
+
+    app = await launch(userData, { OCTO_HOME_URL: `http://127.0.0.1:${port}/` });
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'полоса заголовка',
+    );
+
+    await expect(page.locator('#offlineScreen')).toBeVisible({ timeout: 15000 });
+
+    server = http.createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      res.end('<!doctype html><html><body><main>Recovered</main></body></html>');
+    });
+    server.on('connection', (socket) => {
+      openSockets.add(socket);
+      socket.on('close', () => openSockets.delete(socket));
+    });
+    await new Promise((resolve) => server.listen(port, '127.0.0.1', resolve));
+
+    await page.evaluate(() => window.octo.cmd('reload'));
     await expect(page.locator('#offlineScreen')).toBeHidden({ timeout: 8000 });
   } finally {
     if (app) await app.close();

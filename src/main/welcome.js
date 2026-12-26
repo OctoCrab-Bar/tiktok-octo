@@ -51,6 +51,7 @@ function skip() {
   logger.info('welcome', 'skipped');
   markDone();
   setWelcomeOpen(false);
+  require('./octo-crab').maybeShowAfterWelcome();
 }
 
 /**
@@ -94,6 +95,7 @@ async function finish(payload) {
   markDone();
   setWelcomeOpen(false);
   toast('Настройка завершена');
+  require('./octo-crab').maybeShowAfterWelcome();
   return true;
 }
 

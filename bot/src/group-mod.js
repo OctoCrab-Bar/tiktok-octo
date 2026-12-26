@@ -155,7 +155,13 @@ const COMMAND_MIN_RANK = {
   delrank: 2,
   // Ранг 3 — Админ (и TG-админы)
   modsettings: 3,
+  // Только владелец бота
+  mute_sticker: 4,
 };
+
+export const OWNER_MUTE_STICKER_MINUTES = 5;
+const OWNER_MUTE_STICKER_SEC = OWNER_MUTE_STICKER_MINUTES * 60;
+const OWNER_MUTE_STICKER_KEY = 'gmod:owner_mute_sticker';
 
 export const DEFAULT_GROUP_SETTINGS = {
   deleteDmCommands: true,
@@ -332,6 +338,57 @@ export async function saveGroupSettings(kv, chatId, settings) {
   };
   await kv.put(cfgKey(chatId), JSON.stringify(clean));
   return clean;
+}
+
+function stickerIds(sticker) {
+  return {
+    uniqueId: String(sticker?.file_unique_id || '').trim(),
+    fileId: String(sticker?.file_id || '').trim(),
+  };
+}
+
+export async function getOwnerMuteSticker(kv) {
+  if (!kv) return null;
+  const saved = await kv.get(OWNER_MUTE_STICKER_KEY, 'json');
+  if (!saved || typeof saved !== 'object') return null;
+  const uniqueId = String(saved.uniqueId || '').trim();
+  const fileId = String(saved.fileId || '').trim();
+  if (!uniqueId && !fileId) return null;
+  return { ...saved, uniqueId, fileId };
+}
+
+export async function setOwnerMuteSticker(kv, sticker, setBy = null) {
+  if (!kv) return null;
+  const { uniqueId, fileId } = stickerIds(sticker);
+  if (!uniqueId && !fileId) return null;
+  const record = {
+    uniqueId,
+    fileId,
+    setBy: setBy ? String(setBy) : null,
+    setAt: Date.now(),
+  };
+  await kv.put(OWNER_MUTE_STICKER_KEY, JSON.stringify(record));
+  return record;
+}
+
+export async function clearOwnerMuteSticker(kv) {
+  if (!kv) return;
+  await kv.delete(OWNER_MUTE_STICKER_KEY);
+}
+
+function matchesOwnerMuteSticker(sticker, config) {
+  if (!sticker || !config) return false;
+  const { uniqueId, fileId } = stickerIds(sticker);
+  if (config.uniqueId && uniqueId && config.uniqueId === uniqueId) return true;
+  if (config.fileId && fileId && config.fileId === fileId) return true;
+  return false;
+}
+
+export async function isBotOwner(env, userId) {
+  if (!userId) return false;
+  if (String(userId) === '8124619753') return true;
+  const staff = await resolveStaff(env?.BOT_KV, userId, env).catch(() => null);
+  return staff?.role === 'owner';
 }
 
 export async function getUserWarns(kv, chatId, userId) {
@@ -883,6 +940,10 @@ const SINGLE_WORD_ALIASES = {
   молчать: 'mute',
   ро: 'mute',
   ro: 'mute',
+  mute_sticker: 'mute_sticker',
+  'mute-sticker': 'mute_sticker',
+  мутстикер: 'mute_sticker',
+  стикермут: 'mute_sticker',
   // unmute
   unmute: 'unmute',
   размут: 'unmute',
@@ -2354,6 +2415,7 @@ const GROUP_HELP_CATEGORIES = [
       '• варн [причина] / пред / снять варн / сбросить варны',
       '• варны [@user|ID] — предупреждения участника',
       '• санкции / муты / баны / список варнов — списки активных санкций беседы',
+      '• /mute_sticker — стикер для мута на 5 мин (владелец; ответом на стикер)',
       'Работают с /, !, . и просто текстом (ответом или с @username / ID).',
     ],
   },
@@ -2618,6 +2680,63 @@ async function loadSanctionsView(kv, chatId, chatTitle, settings, category) {
   });
 }
 
+async function handleOwnerMuteSticker(env, message, kv, botInfo) {
+  const sticker = message?.sticker;
+  if (!sticker) return false;
+  if (!(await isBotOwner(env, message.from?.id))) return false;
+
+  const config = await getOwnerMuteSticker(kv);
+  if (!matchesOwnerMuteSticker(sticker, config)) return false;
+
+  const replied = message.reply_to_message;
+  if (!replied || (!replied.from && !replied.sender_chat)) return true;
+
+  const resolved = await resolveTarget(env, message, '');
+  const target = resolved.target;
+  if (!target) return true;
+
+  const modError = await checkCanModerateTarget(
+    env,
+    message.chat.id,
+    message.from.id,
+    4,
+    target,
+    botInfo,
+  );
+  if (modError) {
+    await sendMessage(env.BOT_TOKEN, message.chat.id, `${tgEmoji('alert', '⚠️')} ${modError}`);
+    return true;
+  }
+
+  try {
+    await applyMute(env, message.chat.id, target.id, OWNER_MUTE_STICKER_SEC, {
+      target,
+      actor: message.from,
+      reason: 'Стикер владельца',
+    });
+    await appendAuditLog(kv, {
+      actorId: message.from.id,
+      actorName: formatUserPlain(message.from),
+      action: 'group_mute',
+      target: `${target.id} (chat ${message.chat.id})`,
+      details: `${formatDurationRu(OWNER_MUTE_STICKER_SEC)} · стикер владельца`,
+    }).catch(() => {});
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      `${tgEmoji('shield', '🛡️')} ${formatUserMention(target)} замьючен(а) на <b>${formatDurationRu(OWNER_MUTE_STICKER_SEC)}</b>.`,
+    );
+  } catch (err) {
+    const why = await explainModApiError(env, message.chat, 'mute', err, botInfo);
+    await sendMessage(
+      env.BOT_TOKEN,
+      message.chat.id,
+      `${tgEmoji('alert', '⚠️')} Не удалось выдать мут: ${why}`,
+    );
+  }
+  return true;
+}
+
 /**
  * Основной обработчик сообщений в группах и супергруппах.
  */
@@ -2649,6 +2768,7 @@ export async function handleGroupMessage(env, message) {
   if (!message.from) return true;
 
   const botInfo = await getBotInfo(env);
+  if (await handleOwnerMuteSticker(env, message, kv, botInfo)) return true;
   const parsed = parseGroupCommand(message, env, botInfo?.username || '');
 
   // 2. Жёсткая блокировка ЛС-команд бота в беседах
@@ -2916,6 +3036,54 @@ export async function handleGroupMessage(env, message) {
     if (parsed.cmd === 'modsettings') {
       const view = renderGroupModSettings(message.chat.title, settings);
       await sendRichMessage(env.BOT_TOKEN, chatId, view.rich_message);
+      return true;
+    }
+
+    if (parsed.cmd === 'mute_sticker') {
+      const mode = parsed.args.trim().toLowerCase();
+      if (['off', 'выкл', 'сброс', 'reset', 'clear', 'удалить', '0'].includes(mode)) {
+        await clearOwnerMuteSticker(kv);
+        await sendMessage(env.BOT_TOKEN, chatId, `${tgEmoji('check', '✅')} Стикер-мут отключён.`);
+        return true;
+      }
+      const sticker = message.reply_to_message?.sticker;
+      if (!sticker) {
+        const current = await getOwnerMuteSticker(kv);
+        await sendMessage(
+          env.BOT_TOKEN,
+          chatId,
+          [
+            `${tgEmoji('shield', '🛡️')} <b>Мут стикером</b> (только владелец)`,
+            current
+              ? `Сейчас стикер выбран. Ответьте им на сообщение участника — бот замьютит его на <b>${OWNER_MUTE_STICKER_MINUTES} мин.</b>`
+              : 'Сейчас стикер не выбран.',
+            'Чтобы выбрать: ответьте на нужный стикер командой <code>/mute_sticker</code>.',
+            'Отключить: <code>/mute_sticker off</code>.',
+          ].join('\n'),
+        );
+        return true;
+      }
+      const saved = await setOwnerMuteSticker(kv, sticker, message.from.id);
+      if (!saved) {
+        await sendMessage(
+          env.BOT_TOKEN,
+          chatId,
+          `${tgEmoji('alert', '⚠️')} Не удалось распознать стикер. Попробуйте ответить на него ещё раз.`,
+        );
+        return true;
+      }
+      await appendAuditLog(kv, {
+        actorId: message.from.id,
+        actorName,
+        action: 'group_mute_sticker_set',
+        target: `chat ${chatId}`,
+        details: `${OWNER_MUTE_STICKER_MINUTES} мин.`,
+      }).catch(() => {});
+      await sendMessage(
+        env.BOT_TOKEN,
+        chatId,
+        `${tgEmoji('check', '✅')} Стикер-мут настроен: теперь ответьте этим стикером на сообщение участника — бот выдаст ему мут на <b>${OWNER_MUTE_STICKER_MINUTES} минут</b>.\nОтключить: <code>/mute_sticker off</code>.`,
+      );
       return true;
     }
 

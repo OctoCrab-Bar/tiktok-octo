@@ -930,6 +930,7 @@ function renderLoadingScreen() {
     state.viewLoading !== true ||
     state.offline === true ||
     Boolean(state.welcome?.open) ||
+    Boolean(state.octoCrabPromo?.open) ||
     Boolean(state.ambient) ||
     Boolean(state.pip) ||
     Boolean(state.barOnly);

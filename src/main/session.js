@@ -329,6 +329,18 @@ function diagPathKey(rawUrl) {
   return logger.sanitizeUrl(rawUrl);
 }
 
+const TELEMETRY_HOST_RE =
+  /(?:^|\.)(?:bytedapm\.com|mon[^.]*\.tiktokv\.com|mcs[^.]*\.tiktokv\.com)$/i;
+const TELEMETRY_PATH_RE = /^\/(?:monitor_browser|collect|log|telemetry)(?:\/|$)/i;
+
+function isTelemetryErrorDetails(details) {
+  if (!details) return false;
+  if (details.resourceType === 'ping' || details.resourceType === 'cspReport') return true;
+  const parsed = parseUrl(details.url);
+  if (!parsed) return false;
+  return TELEMETRY_HOST_RE.test(parsed.hostname) || TELEMETRY_PATH_RE.test(parsed.pathname);
+}
+
 function installNetworkDiagnostics(ses) {
   const filter = { urls: ['https://*/*', 'http://*/*', 'wss://*/*', 'ws://*/*'] };
 
@@ -441,7 +453,11 @@ function installNetworkDiagnostics(ses) {
   ses.webRequest.onErrorOccurred(filter, (details) => {
     webCache.finishRequest(details.id);
     if (details.error === 'net::ERR_ABORTED') return;
-    if (bypassEngine.isActive() && (isTikTokUrl(details.url) || isTikTokInfraUrl(details.url))) {
+    if (
+      bypassEngine.isActive() &&
+      !isTelemetryErrorDetails(details) &&
+      (isTikTokUrl(details.url) || isTikTokInfraUrl(details.url))
+    ) {
       bypassEngine.reportNetworkStall(details.error);
     }
     const isFrame = details.resourceType === 'mainFrame' || details.resourceType === 'subFrame';

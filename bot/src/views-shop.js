@@ -6,7 +6,7 @@ import {
   REVISION_PRESETS,
   STANDARD_BADGE_STARS,
 } from './shop.js';
-import { richButtonsRow, richTable, richTitle } from './views.js';
+import { richButtonsRow, richEmoji, richTable, richTitle } from './views.js';
 
 export function renderShopHome(user) {
   const hasTikTok = Boolean(user.tiktok?.verified && user.tiktok?.handle);
@@ -314,8 +314,10 @@ export function renderUserOrderDetails(order) {
   return { rich_message: { blocks } };
 }
 
-export function renderModerationOrderCard(order) {
+export function renderModerationOrderCard(order, { adminMentions = null, autoError = null } = {}) {
   const buyerLabel = order.buyerUsername ? `@${order.buyerUsername}` : order.buyerName;
+  const effectiveAutoError =
+    autoError || (order.status === 'pending_review' ? order.autoError : null);
   const rows = [
     [
       'Тариф',
@@ -333,6 +335,7 @@ export function renderModerationOrderCard(order) {
     ['Статус', ORDER_STATUS_LABELS[order.status] || order.status],
     ...(order.reviewedBy ? [['Проверил', order.reviewedBy.name]] : []),
     ...(order.reviewNote ? [['Комментарий', order.reviewNote]] : []),
+    ...(effectiveAutoError ? [['Ошибка автовыдачи', String(effectiveAutoError)]] : []),
   ];
 
   const isAutoPublished = order.status === 'approved' && order.reviewedBy?.userId === 'system';
@@ -342,6 +345,24 @@ export function renderModerationOrderCard(order) {
       order.isGift ? '🎁' : '⭐',
       isAutoPublished ? `Установлен значок #${order.id}` : `Заказ значка #${order.id}`,
     ),
+    ...(isAutoPublished && adminMentions
+      ? [
+          {
+            type: 'paragraph',
+            text: [richEmoji('bell', '🔔'), ` Выдан автоматически · ${adminMentions}`],
+          },
+        ]
+      : order.status === 'pending_review' && effectiveAutoError && adminMentions
+        ? [
+            {
+              type: 'paragraph',
+              text: [
+                richEmoji('alert', '⚠️'),
+                ` Автовыдача не сработала — нужна проверка · ${adminMentions}`,
+              ],
+            },
+          ]
+        : []),
     richTable(rows),
   ];
 

@@ -686,8 +686,12 @@ function runNativeNavHide(MARKS) {
         return;
       }
       if (timer || scanning) return;
+      const missingNavHide =
+        !isChatRoute() &&
+        !document.querySelector('[' + MARK + '="1"], [data-octo-md3-surface="sidenav"]') &&
+        Boolean(document.querySelector('[data-e2e^="nav-"]'));
       const elapsed = Date.now() - lastScanAt;
-      const delay = elapsed < 400 ? Math.max(180, 400 - elapsed) : 180;
+      const delay = missingNavHide ? 0 : elapsed < 400 ? Math.max(180, 400 - elapsed) : 180;
       timer = setTimeout(() => {
         timer = null;
         if (isUiOccluded()) {
@@ -740,8 +744,12 @@ function runNativeNavHide(MARKS) {
                 !(
                   node.querySelector &&
                   node.querySelector(FEED_ADDED_IGNORE) &&
-                  !node.matches?.('nav, aside, [class*="SideNav"], [class*="Sidebar"]') &&
-                  !node.querySelector('nav, aside, [class*="SideNav"], [class*="Sidebar"]')
+                  !node.matches?.(
+                    'nav, aside, [class*="SideNav"], [class*="Sidebar"], [data-e2e^="nav-"]',
+                  ) &&
+                  !node.querySelector(
+                    'nav, aside, [class*="SideNav"], [class*="Sidebar"], [data-e2e^="nav-"]',
+                  )
                 )
               ) {
                 schedule();

@@ -78,7 +78,7 @@ export async function unequipWardrobeBadge(env, user, equippedIndex) {
   if (!user.tiktok?.verified || !user.tiktok?.handle) {
     return { ok: false, reason: 'Сначала подтвердите свой TikTok профиль.' };
   }
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const badgesConfig = await fetchClientBadges(repo, env.BOT_KV);
   await syncUserWardrobe(env.BOT_KV, user, badgesConfig);
   return ungrantBadgeAndSync({

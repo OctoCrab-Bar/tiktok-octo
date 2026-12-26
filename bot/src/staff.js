@@ -298,6 +298,35 @@ export async function toggleStaffMute(kv, userId, env = {}) {
   return resolveStaff(kv, id, env);
 }
 
+export const DEFAULT_ADMIN_MENTION = '@itschur';
+
+export function formatAdminMentions(members = [], fallback = DEFAULT_ADMIN_MENTION) {
+  const admins = (Array.isArray(members) ? members : []).filter((m) => (m?.rank || 0) >= 60);
+  const activeAdmins = admins.filter((m) => !m.muted);
+  const pool = activeAdmins.length > 0 ? activeAdmins : admins;
+  const seen = new Set();
+  const mentions = [];
+  for (const m of pool) {
+    const uname = String(m?.username || '')
+      .trim()
+      .replace(/^@+/, '');
+    if (!uname) continue;
+    const key = uname.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    mentions.push(`@${uname}`);
+  }
+  if (mentions.length === 0 && fallback) {
+    mentions.push(fallback);
+  }
+  return mentions.join(', ');
+}
+
+export async function getAdminMentions(env) {
+  const members = await listStaff(env?.BOT_KV, env);
+  return formatAdminMentions(members);
+}
+
 export async function getStaffChatId(kv, env = {}) {
   const fromKv = kv ? await kv.get('config:staff_chat_id') : null;
   if (fromKv) return fromKv;

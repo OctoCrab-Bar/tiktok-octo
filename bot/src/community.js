@@ -130,7 +130,7 @@ export function renderHandleBadgeLookup(badgesConfig, handle) {
   if (list.length === 0) {
     blocks.push({
       type: 'paragraph',
-      text: `У профиля @${handle} пока нет значков в badges.json. Вы можете подарить первый значок прямо сейчас!`,
+      text: `У профиля @${handle} пока нет значков. Вы можете подарить первый значок прямо сейчас!`,
     });
   } else {
     blocks.push(

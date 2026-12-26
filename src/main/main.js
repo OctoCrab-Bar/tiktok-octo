@@ -221,6 +221,7 @@ if (!gotLock) {
     const region = require('./region');
     const bypassEngine = require('./bypass-engine');
     const welcome = require('./welcome');
+    const octoCrab = require('./octo-crab');
     const cosmetics = require('./cosmetics');
     const stickers = require('./stickers');
     const chatBridge = require('./chat-bridge');
@@ -260,6 +261,7 @@ if (!gotLock) {
     region.installIpc();
     region.installLoginHandler();
     welcome.sync();
+    octoCrab.sync();
     bypassEngine.sync();
 
     const rebuildMenus = () => {

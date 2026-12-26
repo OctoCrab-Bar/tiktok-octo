@@ -255,8 +255,8 @@ await emit('activate');
 
 Перед сдачей: \`npm run lint\` и \`npx prettier --check\` по своим файлам. Для публикации: публичный репозиторий в \`source\` совпадает с пакетом, есть \`LICENSE\` (SPDX), SemVer + \`changelog\`, минимальные \`permissions\`, неизменные \`author.name\` и ключ подписи между версиями.
 
-- Полная документация: https://github.com/octomood/tiktok-octo/blob/main/docs/plugins/README.md
-- Компактный справочник (\`llms.txt\`): https://github.com/octomood/tiktok-octo/blob/main/docs/plugins/llms.txt
-- Правила публикации: https://github.com/octomood/tiktok-octo/blob/main/docs/plugins/PUBLISHING.md
+- Полная документация: https://github.com/OctoCrab-Bar/tiktok-octo/blob/main/docs/plugins/README.md
+- Компактный справочник (\`llms.txt\`): https://github.com/OctoCrab-Bar/tiktok-octo/blob/main/docs/plugins/llms.txt
+- Правила публикации: https://github.com/OctoCrab-Bar/tiktok-octo/blob/main/docs/plugins/PUBLISHING.md
 - Канал плагинов: https://t.me/octo_plugins
 `;

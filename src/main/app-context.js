@@ -157,6 +157,8 @@ const ctx = {
   paletteOpen: false,
   /** Мастер первого запуска: язык и прокси поверх скрытой ленты. */
   welcome: { open: false, done: false, mutedByUs: false, muteTouched: false },
+  /** Модальное окно анонса нового клиента Octo Crab. */
+  octoCrabPromo: { open: false, seen: false },
   /** Результат поиска локального прокси для мастера. */
   proxyScan: { state: 'idle', items: [] },
   /** Локальный обход DPI: фрагментация TLS без прокси и VPN (см. dpi-bypass.js). */
@@ -517,6 +519,7 @@ function setPanelOpen(open) {
       !ctx.pluginDialogOpen &&
       !ctx.appDialogOpen &&
       !ctx.welcome.open &&
+      !ctx.octoCrabPromo.open &&
       !ctx.find.open
     ) {
       activeContents()?.focus();
@@ -560,6 +563,7 @@ function setPluginDialogOpen(open) {
       !ctx.paletteOpen &&
       !ctx.appDialogOpen &&
       !ctx.welcome.open &&
+      !ctx.octoCrabPromo.open &&
       !ctx.find.open
     ) {
       activeContents()?.focus();
@@ -601,6 +605,7 @@ function setAppDialogOpen(open) {
       !ctx.paletteOpen &&
       !ctx.pluginDialogOpen &&
       !ctx.welcome.open &&
+      !ctx.octoCrabPromo.open &&
       !ctx.find.open
     ) {
       activeContents()?.focus();
@@ -631,6 +636,7 @@ function setPluginsOpen(open) {
       !ctx.pluginDialogOpen &&
       !ctx.appDialogOpen &&
       !ctx.welcome.open &&
+      !ctx.octoCrabPromo.open &&
       !ctx.find.open
     ) {
       activeContents()?.focus();
@@ -759,6 +765,60 @@ function setWelcomeOpen(open) {
   if (ctx.win && !ctx.win.isDestroyed()) {
     const wc = ctx.win.webContents;
     if (wc && !wc.isDestroyed()) wc.focus();
+  }
+
+  pushState();
+}
+
+/** Показать/скрыть модальное окно анонса Octo Crab поверх основного окна. */
+function setOctoCrabPromoOpen(open) {
+  const next = Boolean(open);
+  if (next === ctx.octoCrabPromo.open) return;
+  ctx.octoCrabPromo.open = next;
+  logger.info('ui', 'octo-crab promo toggle', { open: next });
+
+  if (next) {
+    getPanelWindow()?.closePopover?.();
+    if (ctx.popover) ctx.popover = null;
+  }
+
+  syncViewVisibility();
+
+  if (next && ctx.chatView && !ctx.chatView.webContents.isDestroyed()) {
+    try {
+      ctx.chatView.setVisible(false);
+    } catch {
+      /* view уже закрывается */
+    }
+  }
+  if (next && ctx.customChatView && !ctx.customChatView.webContents.isDestroyed()) {
+    try {
+      ctx.customChatView.setVisible(false);
+    } catch {
+      /* view уже закрывается */
+    }
+  }
+  if (!next) {
+    layout();
+  }
+  repaintWindow();
+  setTimeout(repaintWindow, 40);
+
+  if (ctx.win && !ctx.win.isDestroyed()) {
+    const wc = ctx.win.webContents;
+    if (next && wc && !wc.isDestroyed()) wc.focus();
+    else if (
+      !next &&
+      !ctx.panelOpen &&
+      !ctx.pluginsOpen &&
+      !ctx.paletteOpen &&
+      !ctx.pluginDialogOpen &&
+      !ctx.appDialogOpen &&
+      !ctx.welcome.open &&
+      !ctx.find.open
+    ) {
+      activeContents()?.focus();
+    }
   }
 
   pushState();
@@ -992,6 +1052,7 @@ function currentState({ includeStatic = true, includeUiAssets = true } = {}) {
     ambient: ctx.ambient,
     palette: ctx.paletteOpen,
     welcome: { open: ctx.welcome.open, done: ctx.welcome.done },
+    octoCrabPromo: { open: ctx.octoCrabPromo.open, seen: ctx.octoCrabPromo.seen },
     dpi: { ...ctx.dpi },
     proxyTest: { ...ctx.proxyTest },
     profiles: {
@@ -1232,6 +1293,7 @@ module.exports = {
   setPopover,
   setPaletteOpen,
   setWelcomeOpen,
+  setOctoCrabPromoOpen,
   applyWelcomeAudio,
   setCosmeticsState,
   setPluginsState,

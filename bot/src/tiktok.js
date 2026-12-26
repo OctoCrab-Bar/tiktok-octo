@@ -1,5 +1,5 @@
-const BADGES_CACHE_KEY = 'cache:client_badges';
-const BADGES_CACHE_TTL = 300;
+import { getBadgesConfig } from './badges-store.js';
+
 const HANDLE_RE = /^[a-z0-9._]{2,24}$/i;
 
 /**
@@ -17,27 +17,10 @@ export function parseTikTokHandle(raw) {
 }
 
 /**
- * Загружает badges.json из репозитория клиента с кэшированием в KV.
+ * Загружает конфигурацию бейджей из D1-хранилища бота.
  */
-export async function fetchClientBadges(repo, kv) {
-  if (kv) {
-    const cached = await kv.get(BADGES_CACHE_KEY, 'json');
-    if (cached && cached.roles) return cached;
-  }
-
-  try {
-    const res = await fetch(`https://raw.githubusercontent.com/${repo}/main/src/main/badges.json`, {
-      headers: { 'User-Agent': 'tiktok-octo-telegram-bot' },
-    });
-    if (!res.ok) return null;
-    const data = await res.json();
-    if (kv && data && data.roles) {
-      await kv.put(BADGES_CACHE_KEY, JSON.stringify(data), { expirationTtl: BADGES_CACHE_TTL });
-    }
-    return data;
-  } catch {
-    return null;
-  }
+export async function fetchClientBadges(_repo, kv) {
+  return getBadgesConfig(kv);
 }
 
 /**

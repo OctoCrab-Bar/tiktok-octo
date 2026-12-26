@@ -7,6 +7,7 @@ import {
   parseGrantArgs,
   processExpiredBadges,
 } from '../src/badge-admin.js';
+import { saveBadgesConfig, uploadBadgeImage } from '../src/badges-store.js';
 import {
   buildContestReplyMarkup,
   getContest,
@@ -36,7 +37,7 @@ import {
   resetAiRuntimeStateForTests,
 } from '../src/group-ai.js';
 import { getUserWarns, parseGroupCommand, renderGroupModSettings } from '../src/group-mod.js';
-import { handleUpdate } from '../src/index.js';
+import worker, { handleUpdate } from '../src/index.js';
 import { getPromo } from '../src/promo.js';
 import { resolveStaff } from '../src/staff.js';
 import {
@@ -275,20 +276,32 @@ test('renderHome и renderDownload формируют самобытные Rich 
   assert.equal(adminHome.rich_message.blocks.filter((b) => b.type === 'buttons').length, 6);
   const dlBtn = buttonBlocks[0].buttons[0];
   assert.equal(dlBtn.style, 'primary');
-  assert.equal(typeof dlBtn.text, 'string');
-  assert.equal(dlBtn.text, '📦 Скачать 2.2.5');
+  assert.equal(Array.isArray(dlBtn.text), true);
+  assert.equal(dlBtn.text[0].type, 'custom_emoji');
+  assert.equal(dlBtn.text[0].custom_emoji_id, '4924830237142812787');
+  assert.equal(dlBtn.text[0].alternative_text, '📦');
+  assert.equal(dlBtn.text[1], ' Скачать 2.2.5');
 
   const pluginsBtn = buttonBlocks[2].buttons[1];
   assert.equal(pluginsBtn.url, 'https://t.me/octo_plugins');
-  assert.equal(pluginsBtn.text, '🧩 Плагины');
+  assert.equal(Array.isArray(pluginsBtn.text), true);
+  assert.equal(pluginsBtn.text[0].type, 'custom_emoji');
+  assert.equal(pluginsBtn.text[0].custom_emoji_id, '4927439657408399861');
+  assert.equal(pluginsBtn.text[1], ' Плагины');
   assert.equal(
     buttonBlocks.flatMap((row) => row.buttons).some((b) => b.callback_data === 'menu:subscription'),
     false,
   );
 
   for (const b of buttonBlocks.flatMap((row) => row.buttons)) {
-    assert.equal(typeof b.text, 'string');
-    assert.equal(/\p{Extended_Pictographic}/u.test(b.text), true, `Кнопка без эмодзи: ${b.text}`);
+    if (Array.isArray(b.text)) {
+      assert.equal(b.text[0].type, 'custom_emoji');
+      assert.ok(b.text[0].custom_emoji_id);
+      assert.equal(typeof b.text[1], 'string');
+    } else {
+      assert.equal(typeof b.text, 'string');
+      assert.equal(/\p{Extended_Pictographic}/u.test(b.text), true, `Кнопка без эмодзи: ${b.text}`);
+    }
   }
 
   const dl = renderDownload(user, snapshot);
@@ -342,8 +355,25 @@ test('toggleNotifyOs включает и выключает подписки в 
   assert.equal(await kv.get('notify:linux:101'), null);
 });
 
+function seedTestBadges(kv) {
+  return saveBadgesConfig(kv, {
+    version: 3,
+    roles: {
+      creator: { title: 'Разработчик', icon: '01_code_brackets', description: 'Создаёт клиент' },
+      bug_hunter: { title: 'Искатель багов', icon: '03_bug_radar', description: 'Находит баги' },
+      supporter: {
+        title: 'Поддержал проект',
+        icon: '09_heart_pulse',
+        description: 'Поддержал проект',
+      },
+    },
+    users: { churros_dev: { role: 'creator', title: 'Создатель TikTok Octo' } },
+  });
+}
+
 test('Полный цикл: /start, TikTok, тема обращения, SKILL.md и Telegram Stars', async () => {
   const kv = createMemoryKv();
+  await seedTestBadges(kv);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = mockFetch(calls);
@@ -587,13 +617,12 @@ test('Полный цикл: /start, TikTok, тема обращения, SKILL.
         text: 'Главный разработчик | Пишет код',
       },
     });
-    const customPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.ok(Array.isArray(customPut.body.users.churros_dev));
-    assert.equal(customPut.body.users.churros_dev.length, 2);
-    assert.equal(customPut.body.users.churros_dev[0].role, 'creator');
-    assert.equal(customPut.body.users.churros_dev[1].icon, '01_code_brackets');
-    assert.equal(customPut.body.users.churros_dev[1].title, 'Главный разработчик');
-    assert.doesNotMatch(customPut.body.message, /бейдж|badge|churros_dev|@/i);
+    const customBadges = await kv.get('badges:config', 'json');
+    assert.ok(Array.isArray(customBadges.users.churros_dev));
+    assert.equal(customBadges.users.churros_dev.length, 2);
+    assert.equal(customBadges.users.churros_dev[0].role, 'creator');
+    assert.equal(customBadges.users.churros_dev[1].icon, '01_code_brackets');
+    assert.equal(customBadges.users.churros_dev[1].title, 'Главный разработчик');
 
     // Снятие бейджа через кнопку
     await handleUpdate(envWithGh, {
@@ -604,9 +633,8 @@ test('Полный цикл: /start, TikTok, тема обращения, SKILL.
         data: 'admin:ungrant:churros_dev',
       },
     });
-    const lastPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.equal(lastPut.body.users.churros_dev, undefined);
-    assert.doesNotMatch(lastPut.body.message, /бейдж|badge|churros_dev|@/i);
+    const afterUngrant = await kv.get('badges:config', 'json');
+    assert.equal(afterUngrant.users.churros_dev, undefined);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -614,6 +642,7 @@ test('Полный цикл: /start, TikTok, тема обращения, SKILL.
 
 test('Магазин значков Stars (100 ⭐ / 250 ⭐), модерация с правкой и авто-возврат', async () => {
   const kv = createMemoryKv();
+  await seedTestBadges(kv);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = mockFetch(calls);
@@ -718,16 +747,17 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
         (c) =>
           c.method === 'sendRichMessage' &&
           String(c.body.chat_id) === '8124619753' &&
-          JSON.stringify(c.body.rich_message).includes('Установлен значок #1'),
+          JSON.stringify(c.body.rich_message).includes('Установлен значок #1') &&
+          JSON.stringify(c.body.rich_message).includes('Выдан автоматически') &&
+          JSON.stringify(c.body.rich_message).includes('@itschur'),
       ),
     );
 
-    const stdPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.ok(Array.isArray(stdPut.body.users.churros_dev));
-    assert.equal(stdPut.body.users.churros_dev.length, 2);
-    assert.equal(stdPut.body.users.churros_dev[0].role, 'creator');
-    assert.equal(stdPut.body.users.churros_dev[1].role, 'supporter');
-    assert.doesNotMatch(stdPut.body.message, /бейдж|badge|churros_dev|@/i);
+    const stdBadges = await kv.get('badges:config', 'json');
+    assert.ok(Array.isArray(stdBadges.users.churros_dev));
+    assert.equal(stdBadges.users.churros_dev.length, 2);
+    assert.equal(stdBadges.users.churros_dev[0].role, 'creator');
+    assert.equal(stdBadges.users.churros_dev[1].role, 'supporter');
     assert.ok(
       calls.some(
         (c) =>
@@ -807,15 +837,14 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
 
     // Кастомный значок #2 выдаётся сразу автоматически после оплаты без модерации,
     // а админ (8124619753) получает фото и карточку «Установлен значок #2» (модератор 9001 — нет)
-    const assetPut = calls.filter((c) => c.method === 'GITHUB_ASSET_PUT').at(-1);
-    assert.ok(assetPut);
-    assert.match(assetPut.url, /\/assets\/badges\/custom_hero-ord2-[a-f0-9]+\.png$/);
-    assert.doesNotMatch(assetPut.body.message, /бейдж|badge|@/i);
-
-    const customBadgePut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.equal(customBadgePut.body.users.custom_hero.title, 'Звезда Octo');
-    assert.equal(customBadgePut.body.users.custom_hero.description, 'Первая версия описания');
-    assert.match(customBadgePut.body.users.custom_hero.image, /^assets\/badges\/custom_hero-ord2-/);
+    const customBadgeCfg = await kv.get('badges:config', 'json');
+    assert.equal(customBadgeCfg.users.custom_hero.title, 'Звезда Octo');
+    assert.equal(customBadgeCfg.users.custom_hero.description, 'Первая версия описания');
+    assert.match(customBadgeCfg.users.custom_hero.image, /^assets\/badges\/custom_hero-ord2-/);
+    const assetName = customBadgeCfg.users.custom_hero.image.slice('assets/badges/'.length);
+    const storedAsset = await kv.get(`badge_asset:${assetName}`, 'json');
+    assert.ok(storedAsset);
+    assert.equal(storedAsset.contentType, 'image/png');
 
     assert.ok(
       calls.some(
@@ -831,7 +860,8 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
         (c) =>
           c.method === 'sendPhoto' &&
           String(c.body.chat_id) === '8124619753' &&
-          c.body.photo === 'custom_ph_1',
+          c.body.photo === 'custom_ph_1' &&
+          String(c.body.caption || '').includes('@itschur'),
       ),
     );
     const adminCard2 = calls.find(
@@ -842,7 +872,9 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
     );
     assert.ok(adminCard2);
     const adminCard2Json = JSON.stringify(adminCard2.body.rich_message);
-    assert.ok(adminCard2Json.includes('Коммит'));
+    assert.ok(adminCard2Json.includes('Выдан автоматически'));
+    assert.ok(adminCard2Json.includes('@itschur'));
+    assert.ok(!adminCard2Json.includes('Коммит'));
     assert.ok(adminCard2Json.includes('Бейджи'));
     assert.ok(adminCard2Json.includes('Возврат 250 ⭐'));
     assert.equal(
@@ -931,8 +963,8 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
     assert.equal(String(refundCall.body.user_id), '7001');
     assert.equal(refundCall.body.telegram_payment_charge_id, 'chg_refund_3');
 
-    // Если автовыдача не сработала (нет GITHUB_TOKEN), заказ уходит в fallback-очередь, где модератор может запросить правку и одобрить
-    const envNoGh = { ...env, GITHUB_TOKEN: '' };
+    // Если автовыдача не сработала (ошибка записи в хранилище), заказ уходит в fallback-очередь, где модератор может запросить правку и одобрить
+    const envNoGh = { ...env };
     await handleUpdate(envNoGh, {
       callback_query: {
         id: 'cb_std_4',
@@ -957,25 +989,36 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
         data: 'shop:pay',
       },
     });
-    await handleUpdate(envNoGh, {
-      message: {
-        message_id: 21,
-        from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
-        chat: { id: 7001, type: 'private' },
-        successful_payment: {
-          currency: 'XTR',
-          total_amount: 100,
-          invoice_payload: 'badge_order:4',
-          telegram_payment_charge_id: 'chg_fallback_4',
+    const origKvPut = kv.put;
+    kv.put = async (key, value, options) => {
+      if (key === 'badges:config') throw new Error('Simulated D1 write error');
+      return origKvPut.call(kv, key, value, options);
+    };
+    try {
+      await handleUpdate(envNoGh, {
+        message: {
+          message_id: 21,
+          from: { id: 7001, first_name: 'Покупатель', username: 'buyer_one' },
+          chat: { id: 7001, type: 'private' },
+          successful_payment: {
+            currency: 'XTR',
+            total_amount: 100,
+            invoice_payload: 'badge_order:4',
+            telegram_payment_charge_id: 'chg_fallback_4',
+          },
         },
-      },
-    });
+      });
+    } finally {
+      kv.put = origKvPut;
+    }
     assert.ok(
       calls.some(
         (c) =>
           c.method === 'sendRichMessage' &&
           String(c.body.chat_id) === '9001' &&
-          JSON.stringify(c.body.rich_message).includes('Заказ значка #4'),
+          JSON.stringify(c.body.rich_message).includes('Заказ значка #4') &&
+          JSON.stringify(c.body.rich_message).includes('Ошибка автовыдачи') &&
+          JSON.stringify(c.body.rich_message).includes('@itschur'),
       ),
     );
     await handleUpdate(env, {
@@ -1002,10 +1045,8 @@ test('Магазин значков Stars (100 ⭐ / 250 ⭐), модераци�
         data: 'order:approve:4',
       },
     });
-    assert.equal(
-      calls.filter((c) => c.method === 'GITHUB_PUT').at(-1).body.users.fallback_mod.role,
-      'supporter',
-    );
+    const afterFallbackApprove = await kv.get('badges:config', 'json');
+    assert.equal(afterFallbackApprove.users.fallback_mod.role, 'supporter');
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -1118,6 +1159,7 @@ test('RBAC: роли админов и модераторов, точечные 
 
 test('Стекирование значков (append), прямой значок с картинкой и Гардероб (/wardrobe)', async () => {
   const kv = createMemoryKv();
+  await seedTestBadges(kv);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = mockFetch(calls);
@@ -1178,12 +1220,12 @@ test('Стекирование значков (append), прямой значо�
       },
     });
 
-    const ghPut1 = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.ok(Array.isArray(ghPut1.body.users.churros_dev));
-    assert.equal(ghPut1.body.users.churros_dev.length, 2);
-    assert.equal(ghPut1.body.users.churros_dev[0].role, 'creator');
-    assert.equal(ghPut1.body.users.churros_dev[1].title, 'Окто Кот');
-    assert.match(ghPut1.body.users.churros_dev[1].image, /^assets\/badges\/churros_dev-adm-/);
+    const badges1 = await kv.get('badges:config', 'json');
+    assert.ok(Array.isArray(badges1.users.churros_dev));
+    assert.equal(badges1.users.churros_dev.length, 2);
+    assert.equal(badges1.users.churros_dev[0].role, 'creator');
+    assert.equal(badges1.users.churros_dev[1].title, 'Окто Кот');
+    assert.match(badges1.users.churros_dev[1].image, /^assets\/badges\/churros_dev-adm-/);
 
     // Админ поднимает второй значок на #1 (admin:badge_top:churros_dev:1)
     await handleUpdate(env, {
@@ -1194,9 +1236,9 @@ test('Стекирование значков (append), прямой значо�
         data: 'admin:badge_top:churros_dev:1',
       },
     });
-    const ghPut2 = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.equal(ghPut2.body.users.churros_dev[0].title, 'Окто Кот');
-    assert.equal(ghPut2.body.users.churros_dev[1].role, 'creator');
+    const badges2 = await kv.get('badges:config', 'json');
+    assert.equal(badges2.users.churros_dev[0].title, 'Окто Кот');
+    assert.equal(badges2.users.churros_dev[1].role, 'creator');
 
     // Пользователь открывает /wardrobe, убирает первый значок в гардероб и надевает обратно
     await handleUpdate(env, {
@@ -1219,8 +1261,8 @@ test('Стекирование значков (append), прямой значо�
         data: 'wardrobe:unequip:0',
       },
     });
-    const ghPut3 = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.equal(ghPut3.body.users.churros_dev.role, 'creator');
+    const badges3 = await kv.get('badges:config', 'json');
+    assert.equal(badges3.users.churros_dev.role, 'creator');
 
     await handleUpdate(env, {
       callback_query: {
@@ -1230,9 +1272,9 @@ test('Стекирование значков (append), прямой значо�
         data: `wardrobe:equip:${hiddenUid}`,
       },
     });
-    const ghPut4 = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.ok(Array.isArray(ghPut4.body.users.churros_dev));
-    assert.equal(ghPut4.body.users.churros_dev.length, 2);
+    const badges4 = await kv.get('badges:config', 'json');
+    assert.ok(Array.isArray(badges4.users.churros_dev));
+    assert.equal(badges4.users.churros_dev.length, 2);
   } finally {
     globalThis.fetch = origFetch;
   }
@@ -1331,8 +1373,8 @@ test('Подарок значка другу и промокоды (беспла
 
     // sendInvoice НЕ вызывается для 0 ⭐, а обычный подарок сразу выдаётся автоматически и уведомляет получателя 7002
     assert.equal(calls.filter((c) => c.method === 'sendInvoice').length, 0);
-    const ghGiftPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.equal(ghGiftPut.body.users.friend_tt.role, 'supporter');
+    const giftBadgesCfg = await kv.get('badges:config', 'json');
+    assert.equal(giftBadgesCfg.users.friend_tt.role, 'supporter');
     assert.ok(
       calls.some(
         (c) =>
@@ -1514,10 +1556,10 @@ test('Подарок значка другу и промокоды (беспла
           JSON.stringify(c.body.rich_message).includes('Установлен значок #3'),
       ),
     );
-    const freeCustPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
+    const freeCustCfg = await kv.get('badges:config', 'json');
     assert.ok(
-      Array.isArray(freeCustPut.body.users.friend_tt) &&
-        freeCustPut.body.users.friend_tt.some((b) => b.title === 'Подарок Себе'),
+      Array.isArray(freeCustCfg.users.friend_tt) &&
+        freeCustCfg.users.friend_tt.some((b) => b.title === 'Подарок Себе'),
     );
   } finally {
     globalThis.fetch = origFetch;
@@ -1526,6 +1568,7 @@ test('Подарок значка другу и промокоды (беспла
 
 test('Сообщество (/top, /check), FAQ, макросы, KPI + CSAT, баны и таргет-рассылка', async () => {
   const kv = createMemoryKv();
+  await seedTestBadges(kv);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = mockFetch(calls);
@@ -3485,9 +3528,15 @@ test('Кнопки бота содержат эмодзи и имеют комп
       .flatMap((b) => b.buttons);
     assert.ok(btns.length > 0);
     for (const btn of btns) {
-      assert.equal(typeof btn.text, 'string');
-      if (!numericBtnRe.test(btn.text)) {
-        assert.equal(emojiRe.test(btn.text), true, `Кнопка без эмодзи: ${btn.text}`);
+      if (Array.isArray(btn.text)) {
+        assert.equal(btn.text[0].type, 'custom_emoji');
+        assert.ok(btn.text[0].custom_emoji_id);
+        assert.equal(typeof btn.text[1], 'string');
+      } else {
+        assert.equal(typeof btn.text, 'string');
+        if (!numericBtnRe.test(btn.text)) {
+          assert.equal(emojiRe.test(btn.text), true, `Кнопка без эмодзи: ${btn.text}`);
+        }
       }
     }
   }
@@ -3503,12 +3552,14 @@ test('Кнопки бота содержат эмодзи и имеют комп
     'tiktokoctobot',
   ).inline_keyboard.flat();
   for (const btn of contestKb) {
-    assert.equal(emojiRe.test(btn.text), true, `Кнопка конкурса без эмодзи: ${btn.text}`);
+    assert.ok(btn.icon_custom_emoji_id, `Кнопка конкурса без custom_emoji: ${btn.text}`);
+    assert.equal(typeof btn.text, 'string');
   }
 });
 
 test('Временные значки (на 3 дня и т.д.): выдача в админке, /grant и автоснятие по cron', async () => {
   const kv = createMemoryKv();
+  await seedTestBadges(kv);
   const calls = [];
   const origFetch = globalThis.fetch;
   globalThis.fetch = mockFetch(calls);
@@ -3517,7 +3568,6 @@ test('Временные значки (на 3 дня и т.д.): выдача в
     const env = {
       BOT_TOKEN: 'test-token',
       ADMIN_ID: '8124619753',
-      GITHUB_TOKEN: 'ghp_test_token',
       GITHUB_REPO: 'octomood/tiktok-octo',
       BOT_KV: kv,
     };
@@ -3593,8 +3643,8 @@ test('Временные значки (на 3 дня и т.д.): выдача в
     assert.equal((await listTempBadges(kv, 'churros_dev')).length, 0);
 
     // Постоянная роль creator осталась, временная bug_hunter удалена
-    const lastPut = calls.filter((c) => c.method === 'GITHUB_PUT').at(-1);
-    assert.deepEqual(lastPut.body.users.churros_dev, {
+    const afterExpire = await kv.get('badges:config', 'json');
+    assert.deepEqual(afterExpire.users.churros_dev, {
       role: 'creator',
       title: 'Создатель TikTok Octo',
     });
@@ -3676,7 +3726,11 @@ test('Кнопка «Розыгрыш» на главном экране, лим
       .flatMap((b) => b.buttons);
     const giveawayBtn = homeBtns.find((b) => b.callback_data === 'admin:contests');
     assert.ok(giveawayBtn);
-    assert.equal(giveawayBtn.text, '🎁 Розыгрыш');
+    assert.equal(Array.isArray(giveawayBtn.text), true);
+    assert.equal(giveawayBtn.text[0].type, 'custom_emoji');
+    assert.equal(giveawayBtn.text[0].custom_emoji_id, '4927238133247904195');
+    assert.equal(giveawayBtn.text[0].alternative_text, '🎁');
+    assert.equal(giveawayBtn.text[1], ' Розыгрыш');
     assert.equal(giveawayBtn.style, 'primary');
 
     // 2. Создаём розыгрыш, ставим лимит 2 участника, 1 победителя, обычный значок на 3 дня и срок 3 дня
@@ -4003,4 +4057,316 @@ test('Неподтверждённый TikTok не захватывает вла
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('Стикер владельца в ответ на сообщение даёт участнику мут на 5 минут', async () => {
+  const kv = createMemoryKv();
+  const calls = [];
+  const origFetch = globalThis.fetch;
+
+  const ownerId = 8124619753;
+  const targetId = 555123;
+  const adminId = 555777;
+  const regularUserId = 444001;
+  const botId = 999123;
+  const chatId = -100999123;
+  const chat = {
+    id: chatId,
+    type: 'supergroup',
+    title: 'Octo Chat',
+    username: 'octo_chat',
+  };
+
+  await kv.put(
+    `gmod:cfg:${chatId}`,
+    JSON.stringify({ aiEnabled: false, aiModEnabled: false, funEnabled: false }),
+  );
+
+  globalThis.fetch = async (url, options = {}) => {
+    const m = String(url).match(/\/bot[^/]+\/([^/?]+)/);
+    const method = m ? m[1] : 'UNKNOWN';
+    let body = {};
+    if (typeof options.body === 'string') {
+      try {
+        body = JSON.parse(options.body);
+      } catch {
+        body = {};
+      }
+    }
+    calls.push({ method, body });
+    const ok = (result) =>
+      new Response(JSON.stringify({ ok: true, result }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    if (method === 'getMe') {
+      return ok({ id: botId, is_bot: true, username: 'tiktokoctobot' });
+    }
+    if (method === 'getWebhookInfo') return ok({ url: '' });
+    if (method === 'getChatMember') {
+      const userId = Number(body.user_id);
+      const status =
+        userId === ownerId ? 'creator' : userId === adminId ? 'administrator' : 'member';
+      return ok({ status, user: { id: userId, is_bot: false } });
+    }
+    if (method === 'restrictChatMember') return ok(true);
+    return ok({ message_id: 500 + calls.length, chat: { id: body.chat_id || 0 } });
+  };
+
+  const env = {
+    BOT_TOKEN: 'TEST_OWNER_STICKER_MUTE_TOKEN',
+    BOT_USERNAME: 'tiktokoctobot',
+    ADMIN_ID: String(ownerId),
+    BOT_KV: kv,
+  };
+  const sticker = {
+    file_id: 'STICKER_FILE_1',
+    file_unique_id: 'STICKER_UNIQUE_1',
+    emoji: '😡',
+    is_video: true,
+  };
+  const owner = { id: ownerId, first_name: 'Churros', username: 'itschur' };
+  const target = { id: targetId, first_name: 'Петя', username: 'petya' };
+
+  try {
+    // 1. Владелец привязывает стикер: отвечает на него командой /mute_sticker
+    await handleUpdate(env, {
+      message: {
+        message_id: 1,
+        chat,
+        from: owner,
+        text: '/mute_sticker',
+        reply_to_message: {
+          message_id: 900,
+          chat,
+          from: { id: regularUserId, first_name: 'Кто-то' },
+          sticker,
+        },
+      },
+    });
+    const setText = calls
+      .filter((c) => c.method === 'sendMessage')
+      .map((c) => String(c.body.text))
+      .join('\n');
+    assert.match(setText, /Стикер-мут настроен/i);
+    assert.match(setText, /5 минут/i);
+
+    // 2. Обычный участник с тем же стикером никого не мутит
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: {
+        message_id: 2,
+        chat,
+        from: { id: regularUserId, first_name: 'Вася' },
+        sticker,
+        reply_to_message: { message_id: 201, chat, from: target },
+      },
+    });
+    assert.equal(calls.filter((c) => c.method === 'restrictChatMember').length, 0);
+
+    // 3. Другой стикер владельца не срабатывает
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: {
+        message_id: 3,
+        chat,
+        from: owner,
+        sticker: { file_id: 'OTHER_FILE', file_unique_id: 'OTHER_UNIQUE', emoji: '🙂' },
+        reply_to_message: { message_id: 202, chat, from: target },
+      },
+    });
+    assert.equal(calls.filter((c) => c.method === 'restrictChatMember').length, 0);
+
+    // 4. Владелец отвечает нужным стикером на сообщение участника -> мут на 5 минут
+    calls.length = 0;
+    const tsBefore = Math.floor(Date.now() / 1000);
+    await handleUpdate(env, {
+      message: {
+        message_id: 4,
+        chat,
+        from: owner,
+        sticker,
+        reply_to_message: { message_id: 203, chat, from: target },
+      },
+    });
+    const muteCall = calls.find((c) => c.method === 'restrictChatMember');
+    assert.ok(muteCall, 'должен быть restrictChatMember');
+    assert.equal(Number(muteCall.body.user_id), targetId);
+    assert.equal(muteCall.body.permissions.can_send_messages, false);
+    assert.equal(muteCall.body.use_independent_chat_permissions, true);
+    const muteDelta = muteCall.body.until_date - tsBefore;
+    assert.ok(muteDelta >= 295 && muteDelta <= 310, `ожидался мут ~300 сек, получено ${muteDelta}`);
+    const confirmCall = calls.find(
+      (c) => c.method === 'sendMessage' && /замьючен/.test(String(c.body.text)),
+    );
+    assert.ok(confirmCall);
+    assert.match(String(confirmCall.body.text), /5 мин/);
+    const audit = await kv.get('audit:log', 'json');
+    assert.ok(
+      Array.isArray(audit) &&
+        audit.some(
+          (entry) =>
+            entry.action === 'group_mute' &&
+            String(entry.target).includes(String(targetId)) &&
+            /стикер/i.test(entry.details || ''),
+        ),
+    );
+
+    // 5. Администратора беседы замутить нельзя — бот отвечает ошибкой
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: {
+        message_id: 5,
+        chat,
+        from: owner,
+        sticker,
+        reply_to_message: {
+          message_id: 204,
+          chat,
+          from: { id: adminId, first_name: 'Админ' },
+        },
+      },
+    });
+    assert.equal(calls.filter((c) => c.method === 'restrictChatMember').length, 0);
+    assert.ok(
+      calls.some((c) => c.method === 'sendMessage' && /администратор/i.test(String(c.body.text))),
+    );
+
+    // 6. Стикер без реплая — обычный стикер, не мут
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: { message_id: 6, chat, from: owner, sticker },
+    });
+    assert.equal(calls.filter((c) => c.method === 'restrictChatMember').length, 0);
+
+    // 7. Отключение: /mute_sticker off, после чего стикер больше не мутит
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: { message_id: 7, chat, from: owner, text: '/mute_sticker off' },
+    });
+    assert.ok(
+      calls.some(
+        (c) => c.method === 'sendMessage' && /Стикер-мут отключён/i.test(String(c.body.text)),
+      ),
+    );
+    calls.length = 0;
+    await handleUpdate(env, {
+      message: {
+        message_id: 8,
+        chat,
+        from: owner,
+        sticker,
+        reply_to_message: { message_id: 205, chat, from: target },
+      },
+    });
+    assert.equal(calls.filter((c) => c.method === 'restrictChatMember').length, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test('Публичная раздача /badges.json и /assets/badges/* из D1-хранилища с ETag и валидацией', async () => {
+  const kv = createMemoryKv();
+  await seedTestBadges(kv);
+  const env = { BOT_KV: kv };
+
+  // 1. GET /badges.json -> 200, roles/users, ETag, Cache-Control
+  const res1 = await worker.fetch(new Request('https://example.workers.dev/badges.json'), env, {});
+  assert.equal(res1.status, 200);
+  assert.match(res1.headers.get('content-type') || '', /application\/json/);
+  assert.equal(res1.headers.get('cache-control'), 'public, max-age=60');
+  const etag = res1.headers.get('etag');
+  assert.ok(etag && etag.startsWith('"'));
+  const json = await res1.json();
+  assert.ok(json.roles?.creator);
+  assert.equal(json.users?.churros_dev?.title, 'Создатель TikTok Octo');
+
+  // 2. If-None-Match -> 304 Not Modified
+  const res304 = await worker.fetch(
+    new Request('https://example.workers.dev/badges.json', {
+      headers: { 'If-None-Match': etag },
+    }),
+    env,
+    {},
+  );
+  assert.equal(res304.status, 304);
+  assert.equal(res304.headers.get('etag'), etag);
+
+  // 3. HEAD /badges.json -> 200, пустое тело, ETag
+  const resHead = await worker.fetch(
+    new Request('https://example.workers.dev/badges.json', { method: 'HEAD' }),
+    env,
+    {},
+  );
+  assert.equal(resHead.status, 200);
+  assert.equal(resHead.headers.get('etag'), etag);
+  assert.equal(await resHead.text(), '');
+
+  // 4. uploadBadgeImage: проверка magic bytes, лимита 256 КБ и защиты пути
+  const fakeRes = await uploadBadgeImage({
+    kv,
+    path: 'assets/badges/bad-fake.png',
+    bytes: new TextEncoder().encode('<svg></svg>'),
+  });
+  assert.equal(fakeRes.ok, false);
+
+  const bigRes = await uploadBadgeImage({
+    kv,
+    path: 'assets/badges/too-big.png',
+    bytes: new Uint8Array(256 * 1024 + 1).fill(0x89),
+  });
+  assert.equal(bigRes.ok, false);
+
+  const travRes = await uploadBadgeImage({
+    kv,
+    path: 'assets/badges/../evil.png',
+    bytes: TINY_PNG,
+  });
+  assert.equal(travRes.ok, false);
+
+  // 5. Успешная загрузка и раздача /assets/badges/<file>
+  const up = await uploadBadgeImage({
+    kv,
+    path: 'assets/badges/test-ok.png',
+    bytes: TINY_PNG,
+  });
+  assert.equal(up.ok, true);
+  assert.equal(up.contentType, 'image/png');
+
+  const imgRes = await worker.fetch(
+    new Request('https://example.workers.dev/assets/badges/test-ok.png'),
+    env,
+    {},
+  );
+  assert.equal(imgRes.status, 200);
+  assert.equal(imgRes.headers.get('content-type'), 'image/png');
+  assert.equal(imgRes.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  const imgEtag = imgRes.headers.get('etag');
+  assert.ok(imgEtag);
+  const imgBytes = Buffer.from(await imgRes.arrayBuffer());
+  assert.deepEqual(imgBytes, TINY_PNG);
+
+  const img304 = await worker.fetch(
+    new Request('https://example.workers.dev/assets/badges/test-ok.png', {
+      headers: { 'If-None-Match': imgEtag },
+    }),
+    env,
+    {},
+  );
+  assert.equal(img304.status, 304);
+
+  // 6. Path traversal и отсутствующий файл -> 404
+  const missingRes = await worker.fetch(
+    new Request('https://example.workers.dev/assets/badges/missing.png'),
+    env,
+    {},
+  );
+  assert.equal(missingRes.status, 404);
+
+  const nestedRes = await worker.fetch(
+    new Request('https://example.workers.dev/assets/badges/sub/evil.png'),
+    env,
+    {},
+  );
+  assert.equal(nestedRes.status, 404);
 });

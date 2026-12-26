@@ -74,7 +74,15 @@ test('зависшее видео восстанавливается, пауза
       /** Видео с полностью управляемыми часами, кадрами и паузой. */
       const makeVideo = ({ source, time, frames }) => {
         const video = document.createElement('video');
-        const control = { playCalls: 0, loadCalls: 0, seekCalls: 0, time, frames, paused: false };
+        const control = {
+          playCalls: 0,
+          loadCalls: 0,
+          seekCalls: 0,
+          time,
+          frames,
+          paused: false,
+          error: null,
+        };
 
         Object.defineProperties(video, {
           paused: { get: () => control.paused },
@@ -89,7 +97,7 @@ test('зависшее видео восстанавливается, пауза
           seekable: { get: () => ({ length: 1, end: () => 30 }) },
           readyState: { get: () => 4 },
           networkState: { get: () => 1 },
-          error: { get: () => null },
+          error: { get: () => control.error },
           currentSrc: { get: () => source },
         });
         video.getVideoPlaybackQuality = () => ({ totalVideoFrames: control.frames });
@@ -187,6 +195,40 @@ test('зависшее видео восстанавливается, пауза
       const pausedPlayAfter = blob.control.playCalls;
 
       blob.video.remove();
+
+      // --- 4. paused + video.error запускает восстановление, а обычная пауза нет ---
+      const errored = makeVideo({
+        source: 'https://example.test/broken.mp4',
+        time: 4,
+        frames: 10,
+      });
+      errored.control.paused = true;
+      errored.control.error = { code: 2 };
+      const errScope = document.createElement('div');
+      errScope.className = 'DivBasicPlayerWrapper';
+      let retryClicks = 0;
+      const retryBtn = document.createElement('button');
+      retryBtn.className = 'xgplayer-error-refresh';
+      retryBtn.addEventListener('click', () => {
+        retryClicks += 1;
+      });
+      errored.video.remove();
+      errScope.append(errored.video, retryBtn);
+      document.body.appendChild(errScope);
+
+      media.tick(); // знакомимся с битым видео
+      clock += 5000;
+      media.tick(); // paused && error → клик по кнопке повтора
+      const errRetryClicks = retryClicks;
+
+      // Когда ошибки нет, paused-видео по-прежнему не трогается.
+      errored.control.error = null;
+      clock += 30_000;
+      media.tick();
+      const errRetryClicksAfterClear = retryClicks;
+      const errLoadsAfterClear = errored.control.loadCalls;
+      errScope.remove();
+
       Date.now = realNow;
       delete document.visibilityState;
 
@@ -204,6 +246,9 @@ test('зависшее видео восстанавливается, пауза
         repainted,
         pausedPlayBefore,
         pausedPlayAfter,
+        errRetryClicks,
+        errRetryClicksAfterClear,
+        errLoadsAfterClear,
       };
     });
 
@@ -220,6 +265,9 @@ test('зависшее видео восстанавливается, пауза
     expect(result.blobLoadsAfter).toBe(0);
     expect(result.repainted).toBe(true);
     expect(result.pausedPlayAfter).toBe(result.pausedPlayBefore);
+    expect(result.errRetryClicks).toBe(1);
+    expect(result.errRetryClicksAfterClear).toBe(1);
+    expect(result.errLoadsAfterClear).toBe(0);
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

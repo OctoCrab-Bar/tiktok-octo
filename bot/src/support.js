@@ -72,7 +72,7 @@ export function isAdmin(userId, env) {
 }
 
 export async function sendAdminPanel(env, chatId, msgId = null, staffMember = null) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const [stats, badgesConfig, openTickets, staffList] = await Promise.all([
     getStats(env.BOT_KV),
     fetchClientBadges(repo, env.BOT_KV),
@@ -482,7 +482,7 @@ export async function findUserByQuery(kv, rawQuery) {
 }
 
 export async function buildDossierView(env, targetUser, actor) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const [badgesConfig, staffRole, orders, ticket] = await Promise.all([
     fetchClientBadges(repo, env.BOT_KV),
     resolveStaff(env.BOT_KV, targetUser.id, env),
@@ -734,7 +734,7 @@ export async function handleAdminMessage(
       await denyNoPerm(env, message.chat.id, 'Выдача бейджей');
       return true;
     }
-    const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+    const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
     const badgesConfig = await fetchClientBadges(repo, kv);
     const rolesLines = Object.entries(badgesConfig?.roles || {}).map(
       ([k, r]) =>
@@ -748,7 +748,7 @@ export async function handleAdminMessage(
       env.BOT_TOKEN,
       message.chat.id,
       [
-        `${tgEmoji('star', '⭐')} <b>Роли в badges.json:</b>`,
+        `${tgEmoji('star', '⭐')} <b>Доступные роли бейджей:</b>`,
         ...rolesLines,
         '',
         '<b>Быстрые иконки:</b>',
@@ -767,7 +767,7 @@ export async function handleAdminMessage(
     }
     const isAddOnly = text.startsWith('/addbadge ');
     const rawArgs = text.slice(isAddOnly ? '/addbadge '.length : '/grant '.length);
-    const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+    const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
     const badgesConfig = await fetchClientBadges(repo, kv);
     const parsed = parseGrantArgs(rawArgs, badgesConfig, message);
     if (!parsed) {
@@ -815,8 +815,8 @@ export async function handleAdminMessage(
         ]),
         richButtonsRow([
           {
-            text: '💻 Коммит',
-            url: res.commitUrl,
+            text: `🏅 Бейджи @${res.handle}`,
+            callback_data: `admin:grant_for:${res.handle}`,
             style: 'primary',
           },
         ]),
@@ -859,8 +859,8 @@ export async function handleAdminMessage(
         richTitle('lock', '🔒', `Бейдж снят с @${res.handle}`),
         richButtonsRow([
           {
-            text: '💻 Коммит',
-            url: res.commitUrl,
+            text: '🛡️ Админка',
+            callback_data: 'menu:admin',
           },
         ]),
       ],
@@ -985,7 +985,7 @@ export async function handleAdminMessage(
     }
     targetUser.tiktok.verified = true;
     await bindTikTokHandleOwner(kv, targetUser.tiktok.handle, targetId);
-    const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+    const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
     const badgesConfig = await fetchClientBadges(repo, kv);
     const clientBadge = resolveClientBadge(badgesConfig, targetUser.tiktok.handle);
     if (clientBadge) {

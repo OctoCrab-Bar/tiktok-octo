@@ -1,8 +1,9 @@
 import { grantBadgeAndSync } from './badge-admin.js';
-import { uploadBadgeImageToGitHub } from './github.js';
+import { uploadBadgeImage } from './badges-store.js';
 import { releasePromoUse } from './promo.js';
 import {
   appendAuditLog,
+  getAdminMentions,
   hasPermission,
   incrementStaffKpi,
   notifyStaff,
@@ -252,26 +253,34 @@ export async function handlePreCheckoutQuery(env, query) {
   await answerPreCheckoutQuery(env.BOT_TOKEN, query.id, { ok: true });
 }
 
-export async function notifyModeratorsAboutOrder(env, order) {
-  const modView = renderModerationOrderCard(order);
+export async function notifyModeratorsAboutOrder(env, order, { autoError = null } = {}) {
+  const effectiveAutoError = autoError || order.autoError || null;
+  const adminMentions = effectiveAutoError ? await getAdminMentions(env) : null;
+  const modView = renderModerationOrderCard(order, {
+    adminMentions,
+    autoError: effectiveAutoError,
+  });
   const hasPhoto = order.kind === 'custom';
   return notifyStaff(env, 'orders', modView.rich_message, {
     photoFileId: hasPhoto ? order.photoFileId : null,
     photoIsDocument: Boolean(order.photoIsDocument),
-    photoCaption: hasPhoto ? `Картинка для заказа #${order.id} (@${order.handle})` : null,
+    photoCaption: hasPhoto
+      ? `Картинка для заказа #${order.id} (@${order.handle})${adminMentions ? ` · ${adminMentions}` : ''}`
+      : null,
     trackKey: `order:${order.id}`,
   });
 }
 
 export async function notifyAdminsAboutPublishedOrder(env, order) {
-  const card = renderModerationOrderCard(order);
+  const adminMentions = await getAdminMentions(env);
+  const card = renderModerationOrderCard(order, { adminMentions });
   const hasPhoto = order.kind === 'custom';
   return notifyStaff(env, null, card.rich_message, {
     minRank: 60,
     photoFileId: hasPhoto ? order.photoFileId : null,
     photoIsDocument: Boolean(order.photoIsDocument),
     photoCaption: hasPhoto
-      ? `Установлен значок #${order.id} (@${order.handle}): ${order.title || ''}`
+      ? `Установлен значок #${order.id} (@${order.handle}): ${order.title || ''} · ${adminMentions}`
       : null,
     trackKey: `order:${order.id}`,
   });
@@ -353,7 +362,7 @@ export async function handleSuccessfulPayment(env, user, message) {
     ],
   });
 
-  await notifyModeratorsAboutOrder(env, order);
+  await notifyModeratorsAboutOrder(env, order, { autoError: autoRes.reason });
   return true;
 }
 
@@ -365,7 +374,7 @@ function actorDisplayName(actor) {
 
 export async function approveOrder(env, orderId, actor = null, options = {}) {
   const kv = env.BOT_KV;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  const repo = env.GITHUB_REPO || 'OctoCrab-Bar/tiktok-octo';
   const isAuto = Boolean(options.auto);
   const skipBuyerMessage = Boolean(options.skipBuyerMessage);
   const actorInfo = actor || { userId: 'system', firstName: 'Автовыдача' };
@@ -398,6 +407,7 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
       const dl = await downloadTelegramFile(env.BOT_TOKEN, order.photoFileId, MAX_IMAGE_BYTES);
       if (!dl.ok) {
         order.status = 'pending_review';
+        if (isAuto) order.autoError = dl.reason;
         await saveOrder(kv, order);
         return { ok: false, reason: dl.reason };
       }
@@ -408,14 +418,14 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
         .toLowerCase();
       uploadedImagePath = `assets/badges/${safeHandle}-ord${order.id}-${hash}.${dl.ext}`;
 
-      const uploadRes = await uploadBadgeImageToGitHub({
-        repo,
-        token: env.GITHUB_TOKEN,
+      const uploadRes = await uploadBadgeImage({
+        kv,
         path: uploadedImagePath,
         bytes: dl.bytes,
       });
       if (!uploadRes.ok) {
         order.status = 'pending_review';
+        if (isAuto) order.autoError = uploadRes.reason;
         await saveOrder(kv, order);
         return { ok: false, reason: uploadRes.reason };
       }
@@ -443,23 +453,28 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
       });
     }
   } catch (err) {
+    const reason = err?.message || 'Ошибка при публикации значка.';
     order.status = 'pending_review';
+    if (isAuto) order.autoError = reason;
     await saveOrder(kv, order);
-    return { ok: false, reason: err?.message || 'Ошибка при публикации на GitHub.' };
+    return { ok: false, reason };
   }
 
   if (!grantRes?.ok) {
+    const reason = grantRes?.reason || 'Не удалось обновить конфигурацию значков.';
     order.status = 'pending_review';
+    if (isAuto) order.autoError = reason;
     await saveOrder(kv, order);
-    return { ok: false, reason: grantRes?.reason || 'Не удалось обновить badges.json.' };
+    return { ok: false, reason };
   }
 
   order.status = 'approved';
   order.approvedAt = Date.now();
+  order.autoError = null;
   order.reviewedBy = isAuto
     ? { userId: 'system', name: 'Автовыдача' }
     : { userId: String(actorInfo.userId), name: actorDisplayName(actorInfo) };
-  order.commitUrl = grantRes.commitUrl;
+  order.commitUrl = null;
   order.publishedImagePath = uploadedImagePath;
   await saveOrder(kv, order);
   if (!isAuto && actorInfo.userId) {
@@ -526,16 +541,12 @@ export async function approveOrder(env, orderId, actor = null, options = {}) {
           { type: 'bold', text: `${order.stars} ⭐` },
           `. Значок ${badgeLabel} для `,
           { type: 'code', text: `@${order.handle}` },
-          ` сразу добавлен в `,
-          { type: 'code', text: 'badges.json' },
-          ` и скоро появится у всех пользователей TikTok Octo.`,
+          ` опубликован и скоро появится у всех пользователей TikTok Octo.`,
         ]
       : [
           `Модератор одобрил ваш заказ. Значок для `,
           { type: 'code', text: `@${order.handle}` },
-          ` уже добавлен в `,
-          { type: 'code', text: 'badges.json' },
-          ` и скоро появится у всех пользователей TikTok Octo.`,
+          ` опубликован и скоро появится у всех пользователей TikTok Octo.`,
         ];
 
     await sendRichMessage(env.BOT_TOKEN, order.buyerId, {

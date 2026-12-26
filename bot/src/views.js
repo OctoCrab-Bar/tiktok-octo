@@ -95,11 +95,117 @@ export function stripButtonEmojis(text) {
     .trim();
 }
 
-export function richBtn({ text, style, callback_data, url }) {
+const BUTTON_EMOJI_TO_UI_KEY = {
+  '✨': 'sparkle',
+  '🎁': 'sparkle',
+  '🎉': 'party',
+  '➕': 'sparkle',
+  '🎟': 'sparkle',
+  '♾': 'sparkle',
+  '💡': 'lightbulb',
+  '🆕': 'sparkle',
+  '🌊': 'sparkle',
+  '📦': 'download',
+  '📥': 'download',
+  '🤍': 'heart',
+  '💍': 'heart',
+  '⭐': 'star',
+  '🏅': 'medal',
+  '🎒': 'backpack',
+  '👑': 'crown',
+  '🏆': 'trophy',
+  '💬': 'chat',
+  '❓': 'chat',
+  '🔗': 'link',
+  '📖': 'docs',
+  '🧾': 'docs',
+  '📋': 'docs',
+  '📜': 'docs',
+  '📚': 'docs',
+  '📝': 'docs',
+  '📊': 'chart',
+  '🧩': 'plugin',
+  '⚙': 'gear',
+  '🎮': 'gamepad',
+  '🎛': 'sliders',
+  '🔔': 'bell',
+  '⏳': 'hourglass',
+  '📌': 'pin',
+  '🏠': 'home',
+  '✅': 'check',
+  '🏁': 'check',
+  '👍': 'thumbs_up',
+  '🔒': 'lock',
+  '🚫': 'lock',
+  '🔇': 'lock',
+  '🚪': 'lock',
+  '🔑': 'key',
+  '👤': 'key',
+  '🔓': 'key',
+  '🪪': 'key',
+  '💻': 'code',
+  '🤖': 'code',
+  '⌨': 'terminal',
+  '🌐': 'globe',
+  '🌍': 'globe',
+  '🔍': 'globe',
+  '👁': 'eye',
+  '⚠': 'alert',
+  '❌': 'alert',
+  '🗑': 'alert',
+  '🚨': 'alert',
+  '👎': 'alert',
+  '🧹': 'alert',
+  '🎨': 'palette',
+  '✏': 'wand',
+  '🖼': 'camera',
+  '🎭': 'palette',
+  '🌿': 'branch',
+  '🔄': 'branch',
+  '🐛': 'bug',
+  '🧪': 'bug',
+  '🚀': 'rocket',
+  '📤': 'send',
+  '⚡': 'bolt',
+  '🛡': 'shield',
+  '⚖': 'shield',
+  '✋': 'shield',
+  '⚔': 'swords',
+  '🤝': 'handshake',
+  '👥': 'users',
+  '👋': 'wave',
+  '🙋': 'wave',
+  '📢': 'megaphone',
+  '📰': 'megaphone',
+  '📨': 'send',
+  '🍎': 'apple',
+  '🪙': 'coin',
+  '📅': 'calendar',
+  '🕒': 'clock',
+};
+
+const LEADING_BUTTON_EMOJI_RE = /^([\p{Extended_Pictographic}\uFE0E\uFE0F\u200D\u20E3]+)\s+(.+)$/u;
+
+export function richBtn({ text, icon, fallback, style, callback_data, url }) {
+  const cleanText = String(text || '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  let richText = cleanText;
+  if (icon) {
+    richText = [richEmoji(icon, fallback || '•'), ` ${cleanText}`];
+  } else {
+    const match = cleanText.match(LEADING_BUTTON_EMOJI_RE);
+    if (match) {
+      const lead = match[1];
+      const normalized = lead.replace(/\uFE0F/g, '');
+      const uiKey = BUTTON_EMOJI_TO_UI_KEY[lead] || BUTTON_EMOJI_TO_UI_KEY[normalized];
+      if (uiKey && UI_EMOJI[uiKey]) {
+        richText = [richEmoji(uiKey, lead), ` ${match[2]}`];
+      }
+    }
+  }
   const btn = {
-    text: String(text || '')
-      .replace(/\s{2,}/g, ' ')
-      .trim(),
+    text: richText,
   };
   if (style) btn.style = style;
   if (callback_data) btn.callback_data = callback_data;
@@ -437,7 +543,7 @@ export function renderTikTokAccount(user, clientBadgesOrBadge = null) {
     );
   } else {
     const statusText = tt.verified ? 'Подтверждён ✓' : 'Ожидает проверки';
-    let badgeCell = tt.verified ? 'Не назначен в badges.json' : 'Доступен после подтверждения';
+    let badgeCell = tt.verified ? 'Не назначен' : 'Доступен после подтверждения';
     if (tt.verified && badgesList.length === 1) {
       badgeCell = [
         resolveBadgeEmojiNode(firstBadge.icon),
@@ -612,7 +718,7 @@ export function renderBadge(user, badgeMeta = null, allBadges = []) {
     richTable(rows),
     {
       type: 'paragraph',
-      text: 'Бейджи отображаются у ников внутри клиента TikTok Octo и синхронизируются из badges.json. Можно купить обычный значок за 100 ⭐ или кастомный со своей картинкой за 250 ⭐.',
+      text: 'Бейджи отображаются у ников внутри клиента TikTok Octo и синхронизируются с сервера TikTok Octo. Можно купить обычный значок за 100 ⭐ или кастомный со своей картинкой за 250 ⭐.',
     },
     richButtonsRow([
       {
@@ -989,7 +1095,7 @@ export function renderAdminPanel(
         { type: 'code', text: `${openTicketsCount} открыто / ${stats.totalTickets} всего` },
       ],
       ['Верификация TikTok', { type: 'code', text: `${pendingVerify} в очереди` }],
-      ['Бейджей на GitHub', { type: 'code', text: String(badgesCount) }],
+      ['Выданных бейджей', { type: 'code', text: String(badgesCount) }],
       ...(staffCount ? [['Команда', { type: 'code', text: String(staffCount) }]] : []),
       [
         'Подписки (W/L/M)',
@@ -1254,9 +1360,7 @@ export function renderAdminGrantRoleMenu(
     {
       type: 'paragraph',
       text: [
-        'Выберите готовую роль из ',
-        { type: 'code', text: 'badges.json' },
-        ', создайте кастомный бейдж или загрузите картинку. Текущий срок выдачи: ',
+        'Выберите готовую роль, создайте кастомный бейдж или загрузите картинку. Текущий срок выдачи: ',
         { type: 'bold', text: formatDurationShort(grantDurationMs) },
         '.',
       ],
@@ -1439,7 +1543,7 @@ export function renderAdminBadgesList(badgesConfig, page = 0) {
   const blocks = [richTitle('star', '⭐', `Выданные бейджи (${users.length})`)];
 
   if (users.length === 0) {
-    blocks.push({ type: 'paragraph', text: 'Список пользователей в badges.json пуст.' });
+    blocks.push({ type: 'paragraph', text: 'Список пользователей со значками пуст.' });
   } else {
     blocks.push(
       richTable(
@@ -1567,7 +1671,7 @@ export function renderAdminGrantDurationMenu(targetHandle, currentDurationMs = 0
         richTitle('bell', '⏳', `Срок значка для @${targetHandle}`),
         {
           type: 'paragraph',
-          text: `Текущий срок: ${formatDurationShort(cur)}. После истечения срока временный значок автоматически снимется из badges.json.`,
+          text: `Текущий срок: ${formatDurationShort(cur)}. После истечения срока временный значок автоматически снимется.`,
         },
         richButtonsRow([
           {

@@ -203,6 +203,12 @@ el.panel.addEventListener('click', (event) => {
   api.cmd(row.dataset.cmd);
 });
 
+el.offlineScreen?.addEventListener('click', (event) => {
+  const btn = event.target.closest('[data-cmd]');
+  if (!btn) return;
+  api.cmd(btn.dataset.cmd);
+});
+
 // Быстрые меню под полосой: стикеры и действия активных плагинов.
 el.stickerPopover.addEventListener('click', (event) => {
   if (event.target.closest('[data-sticker-empty-add]')) {
@@ -1089,6 +1095,8 @@ function buildSettingsLayout() {
   }
 
   el.panelBody.append(nav, content);
+  const octoCrabBanner = $('settingsOctoCrabBanner');
+  if (octoCrabBanner) content.append(octoCrabBanner);
   if (el.panelNoResults) content.append(el.panelNoResults);
 
   for (const cat of nav.querySelectorAll('.panel-cat')) {

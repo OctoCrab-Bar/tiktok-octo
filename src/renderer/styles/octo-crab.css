@@ -1,0 +1,833 @@
+/* --- Анонс нового клиента Octo Crab (Material Design 3 Expressive) ------- */
+
+.octo-crab-modal,
+.octo-crab-banner {
+  --crab-accent: #ff8a50;
+  --crab-accent-strong: #ff9f6e;
+  --crab-accent-soft: color-mix(in srgb, #e86a2c 16%, var(--md-surface-container-low, #211d30));
+  --crab-hero-bg:
+    radial-gradient(120% 100% at 15% 0%, rgba(232, 106, 44, 0.24), transparent 60%),
+    radial-gradient(
+      95% 90% at 90% 100%,
+      color-mix(in srgb, var(--md-primary, #8c84a9) 16%, transparent),
+      transparent 65%
+    ),
+    var(--md-surface-container-low, #211d30);
+  --crab-chip-bg: color-mix(in srgb, #e86a2c 24%, var(--md-surface-container-high, #3e3854));
+  --crab-chip-fg: #ffdfc7;
+  --crab-cta-bg: #ff8a50;
+  --crab-cta-fg: #2b0d00;
+  --crab-glow: rgba(232, 106, 44, 0.34);
+}
+
+:root[data-theme='light'] .octo-crab-modal,
+:root[data-theme='light'] .octo-crab-banner {
+  --crab-accent: #b84710;
+  --crab-accent-strong: #9c3807;
+  --crab-accent-soft: color-mix(in srgb, #e86a2c 11%, var(--md-surface-container-low, #efe9f3));
+  --crab-hero-bg:
+    radial-gradient(120% 100% at 15% 0%, rgba(232, 106, 44, 0.16), transparent 60%),
+    radial-gradient(
+      95% 90% at 90% 100%,
+      color-mix(in srgb, var(--md-primary, #564d74) 12%, transparent),
+      transparent 65%
+    ),
+    var(--md-surface-container-low, #efe9f3);
+  --crab-chip-bg: #ffdbc1;
+  --crab-chip-fg: #521b00;
+  --crab-cta-bg: #b84710;
+  --crab-cta-fg: #fff8f3;
+  --crab-glow: rgba(184, 71, 16, 0.2);
+}
+
+/* --- Модальное окно -------------------------------------------------------- */
+
+.octo-crab-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 230;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  -webkit-app-region: no-drag;
+}
+
+.octo-crab-modal[hidden] {
+  display: none;
+}
+
+.octo-crab-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--md-scrim, rgba(14, 12, 22, 0.78));
+  animation: octo-crab-fade 0.22s var(--md-spring-effects-fast, ease);
+}
+
+@keyframes octo-crab-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes octo-crab-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes octo-crab-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes octo-crab-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.8);
+  }
+}
+
+.octo-crab-card {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: min(520px, 100%);
+  max-height: min(88vh, 680px);
+  padding: 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 72%, transparent);
+  border-radius: 32px;
+  background: var(--md-surface-container, #2b263d);
+  color: var(--md-on-surface, #ddd2e0);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--md-on-surface, #ddd2e0) 10%, transparent),
+    var(--md-elev-3, 0 20px 56px rgba(8, 6, 16, 0.56));
+  animation: octo-crab-in 0.42s var(--md-spring-spatial-default, cubic-bezier(0.38, 1.21, 0.22, 1));
+}
+
+:root[data-theme='dark'][data-amoled='true'] .octo-crab-card {
+  background: var(--md-surface-container-low, #0b0a10);
+}
+
+/* Выразительный Hero-блок */
+.octo-crab-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px 22px 20px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--crab-accent) 22%, transparent);
+  border-radius: 24px;
+  background: var(--crab-hero-bg);
+}
+
+.octo-crab-deco {
+  position: absolute;
+  pointer-events: none;
+  z-index: 0;
+  background: var(--crab-accent);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.octo-crab-deco--scallop {
+  top: -54px;
+  inset-inline-end: -46px;
+  width: 176px;
+  height: 176px;
+  opacity: 0.14;
+  -webkit-mask-image: url('../assets/md3-scallop.svg');
+  mask-image: url('../assets/md3-scallop.svg');
+  animation: octo-crab-spin-slow 48s linear infinite;
+}
+
+.octo-crab-deco--burst {
+  bottom: -42px;
+  inset-inline-start: -36px;
+  width: 120px;
+  height: 120px;
+  opacity: 0.09;
+  -webkit-mask-image: url('../assets/md3-burst.svg');
+  mask-image: url('../assets/md3-burst.svg');
+}
+
+:root[data-theme='dark'][data-amoled='true'] .octo-crab-deco--scallop {
+  opacity: 0.09;
+}
+
+:root[data-theme='dark'][data-amoled='true'] .octo-crab-deco--burst {
+  opacity: 0.06;
+}
+
+.octo-crab-close {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 14px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--md-shape-pill, 24px);
+  background: color-mix(in srgb, var(--md-surface-container-high, #3e3854) 84%, transparent);
+  color: var(--md-on-surface-variant, #b8aec8);
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast, ease),
+    color 0.16s var(--md-spring-effects-fast, ease),
+    border-radius 0.24s var(--md-shape-ease, cubic-bezier(0.2, 0, 0, 1)),
+    transform 0.3s var(--md-spring-spatial-fast, cubic-bezier(0.42, 1.67, 0.21, 0.9));
+}
+
+.octo-crab-close svg {
+  width: 17px;
+  height: 17px;
+}
+
+.octo-crab-close:hover {
+  background: var(--md-secondary-container, #564e70);
+  color: var(--md-on-secondary-container, #ddd2e0);
+  border-radius: 12px;
+}
+
+.octo-crab-close:active {
+  transform: scale(0.92);
+  border-radius: 12px;
+}
+
+.octo-crab-hero-top {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-inline-end: 34px;
+}
+
+.octo-crab-emblem {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 84px;
+  height: 84px;
+}
+
+.octo-crab-emblem::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--crab-chip-bg);
+  -webkit-mask-image: url('../assets/md3-scallop.svg');
+  mask-image: url('../assets/md3-scallop.svg');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  transition: transform 0.45s var(--md-spring-spatial-fast, cubic-bezier(0.42, 1.67, 0.21, 0.9));
+}
+
+.octo-crab-hero:hover .octo-crab-emblem::before {
+  transform: rotate(16deg) scale(1.06);
+}
+
+.octo-crab-icon {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 68px;
+  height: 68px;
+  border-radius: 20px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, #fff 24%, transparent),
+    0 10px 22px var(--crab-glow);
+  pointer-events: none;
+}
+
+.octo-crab-hero-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.octo-crab-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: var(--md-shape-full, 9999px);
+  background: var(--crab-chip-bg);
+  color: var(--crab-chip-fg);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+
+.octo-crab-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--crab-accent);
+  animation: octo-crab-pulse 2.2s ease-in-out infinite;
+}
+
+.octo-crab-title {
+  margin: 0;
+  color: var(--md-on-surface, #ddd2e0);
+  font-size: 25px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.octo-crab-desc {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 13.5px;
+  line-height: 1.52;
+}
+
+/* 3 карточки-преимущества */
+.octo-crab-highlights {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.octo-crab-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid color-mix(in srgb, var(--md-outline-variant, #47405e) 42%, transparent);
+  border-radius: 18px;
+  background: var(--md-surface-container-low, #211d30);
+  transition:
+    background 0.16s var(--md-spring-effects-fast, ease),
+    border-color 0.16s var(--md-spring-effects-fast, ease);
+}
+
+.octo-crab-tile:hover {
+  background: var(--md-surface-container-high, #3e3854);
+  border-color: color-mix(in srgb, var(--crab-accent) 32%, transparent);
+}
+
+.octo-crab-tile-icon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  color: var(--crab-chip-fg);
+}
+
+.octo-crab-tile-icon::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--crab-chip-bg);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.octo-crab-tile-icon--clover::before {
+  -webkit-mask-image: url('../assets/md3-clover.svg');
+  mask-image: url('../assets/md3-clover.svg');
+}
+
+.octo-crab-tile-icon--diamond::before {
+  -webkit-mask-image: url('../assets/md3-diamond.svg');
+  mask-image: url('../assets/md3-diamond.svg');
+}
+
+.octo-crab-tile-icon--burst::before {
+  -webkit-mask-image: url('../assets/md3-burst.svg');
+  mask-image: url('../assets/md3-burst.svg');
+}
+
+.octo-crab-tile-icon svg {
+  position: relative;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+}
+
+.octo-crab-tile-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.octo-crab-tile-title {
+  color: var(--md-on-surface, #ddd2e0);
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.octo-crab-tile-sub {
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* Карточка Telegram-канала */
+.octo-crab-tg-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--crab-accent) 26%, transparent);
+  border-radius: 22px;
+  background: var(--crab-accent-soft);
+}
+
+.octo-crab-tg-badge {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: var(--crab-cta-fg);
+}
+
+.octo-crab-tg-badge::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--crab-accent);
+  -webkit-mask-image: url('../assets/md3-scallop.svg');
+  mask-image: url('../assets/md3-scallop.svg');
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+.octo-crab-tg-badge svg {
+  position: relative;
+  z-index: 1;
+  width: 19px;
+  height: 19px;
+}
+
+.octo-crab-tg-copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.octo-crab-tg-title {
+  color: var(--md-on-surface, #ddd2e0);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.octo-crab-tg-sub {
+  margin: 0;
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.octo-crab-handle-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--crab-accent) 36%, transparent);
+  border-radius: var(--md-shape-full, 9999px);
+  background: var(--crab-chip-bg);
+  color: var(--crab-chip-fg);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast, ease),
+    transform 0.28s var(--md-spring-spatial-fast, cubic-bezier(0.42, 1.67, 0.21, 0.9));
+}
+
+.octo-crab-handle-btn:hover {
+  filter: brightness(1.06);
+}
+
+.octo-crab-handle-btn:active {
+  transform: scale(0.95);
+}
+
+/* Сегментированная группа кнопок MD3 Expressive */
+.octo-crab-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.octo-crab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--md-surface-container-high, #3e3854);
+  color: var(--md-on-surface, #ddd2e0);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast, ease),
+    color 0.16s var(--md-spring-effects-fast, ease),
+    filter 0.16s var(--md-spring-effects-fast, ease),
+    box-shadow 0.16s var(--md-spring-effects-fast, ease),
+    border-radius 0.24s var(--md-shape-ease, cubic-bezier(0.2, 0, 0, 1)),
+    transform 0.34s var(--md-spring-spatial-fast, cubic-bezier(0.42, 1.67, 0.21, 0.9));
+}
+
+.octo-crab-btn:first-child {
+  border-start-start-radius: var(--md-shape-pill, 24px);
+  border-end-start-radius: var(--md-shape-pill, 24px);
+}
+
+.octo-crab-btn:last-child {
+  border-start-end-radius: var(--md-shape-pill, 24px);
+  border-end-end-radius: var(--md-shape-pill, 24px);
+}
+
+.octo-crab-btn:hover {
+  border-radius: 14px;
+  background: var(--md-secondary-container, #564e70);
+  color: var(--md-on-secondary-container, #ddd2e0);
+}
+
+.octo-crab-btn:first-child:hover {
+  border-start-start-radius: var(--md-shape-pill, 24px);
+  border-end-start-radius: var(--md-shape-pill, 24px);
+}
+
+.octo-crab-btn:last-child:hover {
+  border-start-end-radius: var(--md-shape-pill, 24px);
+  border-end-end-radius: var(--md-shape-pill, 24px);
+}
+
+.octo-crab-btn:active {
+  transform: scale(0.97);
+}
+
+.octo-crab-btn--primary {
+  flex: 1 1 auto;
+  background: var(--crab-cta-bg);
+  color: var(--crab-cta-fg);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--crab-glow) 72%, transparent);
+}
+
+.octo-crab-btn--primary:hover {
+  background: var(--crab-accent-strong);
+  color: var(--crab-cta-fg);
+  box-shadow: 0 6px 22px var(--crab-glow);
+}
+
+.octo-crab-btn svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+}
+
+.octo-crab-foot-note {
+  margin: -2px 0 0;
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+}
+
+/* --- Баннер в настройках --------------------------------------------------- */
+
+.octo-crab-banner {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  max-width: 680px;
+  margin: 0 0 18px;
+  padding: 14px 16px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--crab-accent) 24%, transparent);
+  border-radius: 22px;
+  background: var(--crab-hero-bg);
+  transition:
+    border-color 0.16s var(--md-spring-effects-fast, ease),
+    box-shadow 0.16s var(--md-spring-effects-fast, ease);
+}
+
+.octo-crab-banner:hover {
+  border-color: color-mix(in srgb, var(--crab-accent) 44%, transparent);
+  box-shadow: 0 6px 20px color-mix(in srgb, var(--crab-glow) 35%, transparent);
+}
+
+.panel[data-view='search'] .octo-crab-banner {
+  display: none;
+}
+
+.octo-crab-banner-icon-wrap {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+}
+
+.octo-crab-banner-icon {
+  display: block;
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  object-fit: cover;
+  box-shadow:
+    0 0 0 1.5px color-mix(in srgb, #fff 20%, transparent),
+    0 6px 14px var(--crab-glow);
+  pointer-events: none;
+}
+
+.octo-crab-banner-copy {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 210px;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.octo-crab-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.octo-crab-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--md-shape-full, 9999px);
+  background: var(--crab-chip-bg);
+  color: var(--crab-chip-fg);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.4;
+}
+
+.octo-crab-banner-title {
+  color: var(--md-on-surface, #ddd2e0);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.octo-crab-banner-sub {
+  color: var(--md-on-surface-variant, #b8aec8);
+  font-size: 12px;
+  line-height: 1.38;
+}
+
+.octo-crab-banner-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.octo-crab-banner-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--md-shape-pill, 24px);
+  background: var(--md-surface-container-high, #3e3854);
+  color: var(--md-on-surface, #ddd2e0);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background 0.16s var(--md-spring-effects-fast, ease),
+    filter 0.16s var(--md-spring-effects-fast, ease),
+    border-radius 0.24s var(--md-shape-ease, cubic-bezier(0.2, 0, 0, 1)),
+    transform 0.3s var(--md-spring-spatial-fast, cubic-bezier(0.42, 1.67, 0.21, 0.9));
+}
+
+.octo-crab-banner-btn:hover {
+  background: var(--md-secondary-container, #564e70);
+  border-radius: 12px;
+}
+
+.octo-crab-banner-btn:active {
+  transform: scale(0.95);
+}
+
+.octo-crab-banner-btn--accent {
+  background: var(--crab-cta-bg);
+  color: var(--crab-cta-fg);
+}
+
+.octo-crab-banner-btn--accent:hover {
+  background: var(--crab-accent-strong);
+  color: var(--crab-cta-fg);
+  border-radius: 12px;
+}
+
+/* Доступность: заметные фокус-кольца */
+.octo-crab-close:focus-visible,
+.octo-crab-handle-btn:focus-visible,
+.octo-crab-btn:focus-visible,
+.octo-crab-banner-btn:focus-visible {
+  outline: 2px solid var(--md-primary, #8c84a9);
+  outline-offset: 2px;
+}
+
+/* Адаптив для узкого окна */
+@media (max-width: 520px) {
+  .octo-crab-modal {
+    padding: 12px;
+  }
+
+  .octo-crab-card {
+    padding: 16px;
+    border-radius: 26px;
+  }
+
+  .octo-crab-hero-top {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .octo-crab-highlights {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .octo-crab-tg-card {
+    flex-wrap: wrap;
+  }
+
+  .octo-crab-actions {
+    flex-direction: column-reverse;
+  }
+
+  .octo-crab-btn,
+  .octo-crab-btn:first-child,
+  .octo-crab-btn:last-child,
+  .octo-crab-btn:first-child:hover,
+  .octo-crab-btn:last-child:hover {
+    border-radius: var(--md-shape-pill, 24px);
+  }
+}
+
+/* RTL-зеркалирование */
+[dir='rtl'] .octo-crab-hero-copy,
+[dir='rtl'] .octo-crab-desc,
+[dir='rtl'] .octo-crab-tile-copy,
+[dir='rtl'] .octo-crab-tg-copy,
+[dir='rtl'] .octo-crab-banner-copy {
+  text-align: right;
+}
+
+/* Low-spec и prefers-reduced-motion */
+:root[data-low-spec='true'] .octo-crab-deco--scallop,
+:root[data-low-spec='true'] .octo-crab-badge-dot,
+:root[data-low-spec='true'] .octo-crab-card,
+:root[data-low-spec='true'] .octo-crab-backdrop {
+  animation: none !important;
+}
+
+:root[data-low-spec='true'] .octo-crab-card,
+:root[data-low-spec='true'] .octo-crab-icon,
+:root[data-low-spec='true'] .octo-crab-btn--primary,
+:root[data-low-spec='true'] .octo-crab-banner,
+:root[data-low-spec='true'] .octo-crab-banner-icon {
+  box-shadow: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .octo-crab-deco--scallop,
+  .octo-crab-badge-dot,
+  .octo-crab-card,
+  .octo-crab-backdrop {
+    animation: none !important;
+  }
+
+  .octo-crab-close,
+  .octo-crab-emblem::before,
+  .octo-crab-tile,
+  .octo-crab-handle-btn,
+  .octo-crab-btn,
+  .octo-crab-banner,
+  .octo-crab-banner-btn {
+    transition-duration: 0.001ms !important;
+  }
+}

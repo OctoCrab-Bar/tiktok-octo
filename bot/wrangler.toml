@@ -3,7 +3,7 @@ main = "src/index.js"
 compatibility_date = "2025-11-01"
 
 [vars]
-GITHUB_REPO = "octomood/tiktok-octo"
+GITHUB_REPO = "OctoCrab-Bar/tiktok-octo"
 
 # Создайте KV namespace командой `npx wrangler kv namespace create BOT_KV`
 # и подставьте полученный id ниже:

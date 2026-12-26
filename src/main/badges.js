@@ -3,9 +3,9 @@
 /**
  * Бейджи сообщества у ников пользователей в TikTok Octo.
  *
- * Список ролей и пользователей хранится в `src/main/badges.json` (работает
- * офлайн из сборки) и обновляется из GitHub в фоне main-процессом через
- * изолированную сессию с поддержкой ETag и локальным кэшем.
+ * Список ролей и пользователей хранится в `src/main/badges.json` (офлайн-резерв
+ * из сборки) и обновляется с Cloudflare Workers (`DEFAULT_REMOTE_URL`) в фоне
+ * main-процессом через изолированную сессию с поддержкой ETag и локальным кэшем.
  *
  * Сами иконки — встроенные векторные SVG из `badge-icons.js` с `currentColor`
  * и CSS-анимацией: цвета автоматически подстраиваются под выбранную палитру
@@ -22,8 +22,7 @@ const { t } = require('./i18n');
 const logger = require('./logger');
 
 const BUNDLED_PATH = path.join(__dirname, 'badges.json');
-const DEFAULT_REMOTE_URL =
-  'https://raw.githubusercontent.com/octomood/tiktok-octo/main/src/main/badges.json';
+const DEFAULT_REMOTE_URL = 'https://tiktok-octo-bot.drmutg.workers.dev/badges.json';
 const SYNC_TIMEOUT_MS = 8000;
 const SYNC_INTERVAL_MS = 3 * 60 * 60 * 1000;
 const MAX_REMOTE_BYTES = 512 * 1024;
@@ -32,7 +31,7 @@ const IMAGE_FETCH_CONCURRENCY = 4;
 const SAFE_REL_IMAGE_RE = /^assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
 const SAFE_GH_IMAGE_RE =
   /^\/octomood\/tiktok-octo\/[^/]+\/assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
-const SAFE_LOCAL_IMAGE_RE = /^\/assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
+const SAFE_ASSET_PATH_RE = /^\/assets\/badges\/[a-z0-9._-]+\.(png|jpe?g|webp|gif)$/i;
 const COLOR_RE = /^#[0-9a-f]{3,8}$/i;
 const ACCENTS = new Set(['primary', 'secondary', 'tertiary']);
 
@@ -91,6 +90,7 @@ function resolveImageUrl(raw, baseBadgesUrl) {
   if (!str || str.length > 300 || str.includes('..') || str.includes('\\')) return '';
 
   const base = baseBadgesUrl || remoteUrl() || DEFAULT_REMOTE_URL;
+  const defaultOrigin = new URL(DEFAULT_REMOTE_URL).origin;
 
   if (SAFE_REL_IMAGE_RE.test(str)) {
     try {
@@ -101,28 +101,25 @@ function resolveImageUrl(raw, baseBadgesUrl) {
           return `https://raw.githubusercontent.com/${segs[0]}/${segs[1]}/${segs[2]}/${str}`;
         }
       }
-      if (parsedBase.protocol === 'http:' && isLocalHost(parsedBase.hostname)) {
+      if (
+        parsedBase.protocol === 'https:' ||
+        (parsedBase.protocol === 'http:' && isLocalHost(parsedBase.hostname))
+      ) {
         return new URL(`/${str}`, parsedBase.origin).toString();
       }
     } catch {
       /* fallback ниже */
     }
-    return `https://raw.githubusercontent.com/octomood/tiktok-octo/main/${str}`;
+    return new URL(`/${str}`, defaultOrigin).toString();
   }
 
   try {
     const u = new URL(str);
-    if (
-      u.protocol === 'https:' &&
-      u.hostname === 'raw.githubusercontent.com' &&
-      SAFE_GH_IMAGE_RE.test(u.pathname)
-    ) {
-      return u.toString();
-    }
-
+    let baseOrigin = '';
     let isBaseLocal = Boolean(process.env.OCTO_E2E);
     try {
       const parsedBase = new URL(base);
+      baseOrigin = parsedBase.origin;
       if (parsedBase.protocol === 'http:' && isLocalHost(parsedBase.hostname)) {
         isBaseLocal = true;
       }
@@ -131,10 +128,26 @@ function resolveImageUrl(raw, baseBadgesUrl) {
     }
 
     if (
+      u.protocol === 'https:' &&
+      SAFE_ASSET_PATH_RE.test(u.pathname) &&
+      (u.origin === baseOrigin || u.origin === defaultOrigin)
+    ) {
+      return u.toString();
+    }
+
+    if (
+      u.protocol === 'https:' &&
+      u.hostname === 'raw.githubusercontent.com' &&
+      SAFE_GH_IMAGE_RE.test(u.pathname)
+    ) {
+      return u.toString();
+    }
+
+    if (
       isBaseLocal &&
       u.protocol === 'http:' &&
       isLocalHost(u.hostname) &&
-      SAFE_LOCAL_IMAGE_RE.test(u.pathname)
+      SAFE_ASSET_PATH_RE.test(u.pathname)
     ) {
       return u.toString();
     }
@@ -519,7 +532,13 @@ async function syncFromRemote() {
       await syncBadgeImages(getConfig());
       return false;
     }
-    if (!response.ok) return false;
+    if (!response.ok) {
+      logger.warn('badges', 'remote sync failed', {
+        url: logger.sanitizeUrl(url),
+        status: response.status,
+      });
+      return false;
+    }
 
     const contentLength = Number(response.headers.get('content-length'));
     if (Number.isFinite(contentLength) && contentLength > MAX_REMOTE_BYTES) return false;
@@ -561,7 +580,11 @@ async function syncFromRemote() {
     if (onUpdate) onUpdate();
     await syncBadgeImages(cachedConfig);
     return true;
-  } catch {
+  } catch (err) {
+    logger.warn('badges', 'remote sync failed', {
+      url: logger.sanitizeUrl(url),
+      error: err?.message || String(err),
+    });
     return false;
   } finally {
     clearTimeout(timeout);
@@ -1720,6 +1743,7 @@ module.exports = {
   stopSync,
   syncFromRemote,
   getConfig,
+  resolveImageUrl,
   resetCacheForTests,
   BADGES_CSS,
   badgesScript,

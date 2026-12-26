@@ -207,3 +207,85 @@ test('авторизованный профиль не попадает на /lo
     fs.rmSync(userData, { recursive: true, force: true });
   }
 });
+
+test('без входа клик по «Профиль» с href="/@" не закрывает модалку входа и не перезагружает /foryou', async () => {
+  test.setTimeout(60_000);
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'octo-profile-modal-'));
+  let app;
+
+  try {
+    app = await electron.launch({
+      args: [path.join(__dirname, '..'), '--no-sandbox'],
+      env: {
+        ...process.env,
+        OCTO_E2E: '1',
+        OCTO_USER_DATA: userData,
+        OCTO_HOME_URL: 'about:blank',
+      },
+    });
+
+    await app.firstWindow();
+    const page = await waitForWindow(
+      app,
+      (candidate) => candidate.url().endsWith('/index.html'),
+      'главное окно',
+    );
+    const site = await waitForWindow(
+      app,
+      (candidate) => candidate.url() === 'about:blank',
+      'страница сайта',
+    );
+
+    await app.evaluate(async ({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((w) =>
+        w.webContents.getURL().endsWith('/index.html'),
+      );
+      const ses = win.contentView.children[0].webContents.session;
+      globalThis.__atProfileHits = 0;
+
+      ses.protocol.handle('https', (req) => {
+        const u = new URL(req.url);
+        if (u.pathname === '/@') globalThis.__atProfileHits += 1;
+        if (u.pathname === '/foryou') {
+          return new Response(
+            `<!doctype html><html><head><title>TikTok</title></head><body>
+              <a data-e2e="nav-profile" href="/@" id="navProf">
+                <button type="button">Профиль</button>
+              </a>
+              <script>
+                document.getElementById('navProf').addEventListener('click', (e) => {
+                  e.preventDefault();
+                  if (!document.getElementById('loginModal')) {
+                    const dlg = document.createElement('div');
+                    dlg.id = 'loginModal';
+                    dlg.setAttribute('role', 'dialog');
+                    dlg.textContent = 'Войдите в TikTok';
+                    document.body.appendChild(dlg);
+                  }
+                });
+              </script>
+            </body></html>`,
+            { headers: { 'content-type': 'text/html; charset=utf-8' } },
+          );
+        }
+        return new Response('<!doctype html><html><body>OK</body></html>', {
+          headers: { 'content-type': 'text/html; charset=utf-8' },
+        });
+      });
+
+      await win.contentView.children[0].webContents.loadURL('https://www.tiktok.com/foryou');
+    });
+
+    await expect.poll(async () => (await viewInfo(app))?.url).toBe('https://www.tiktok.com/foryou');
+    await page.locator('[data-sidenav="profile"]').click();
+    await expect(site.locator('#loginModal')).toBeVisible({ timeout: 5000 });
+    await site.waitForTimeout(700);
+    expect((await viewInfo(app))?.url).toBe('https://www.tiktok.com/foryou');
+    await expect(site.locator('#loginModal')).toBeVisible();
+    const hits = await app.evaluate(() => globalThis.__atProfileHits);
+    expect(hits).toBe(0);
+  } finally {
+    if (app) await app.close();
+    fs.rmSync(userData, { recursive: true, force: true });
+  }
+});

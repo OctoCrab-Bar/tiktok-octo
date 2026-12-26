@@ -39,6 +39,7 @@ const ads = require('./ads');
 const region = require('./region');
 const bypassEngine = require('./bypass-engine');
 const welcome = require('./welcome');
+const octoCrab = require('./octo-crab');
 const find = require('./find');
 const plugins = require('./plugins');
 const dialogs = require('./dialogs');
@@ -256,6 +257,11 @@ async function openProfileRoute(wc) {
     const result = await wc.executeJavaScript(
       `(() => {
         const loggedIn = ${JSON.stringify(loggedIn)};
+        const MODAL_SEL = '[role="dialog"], [aria-modal="true"], #loginContainer, [data-e2e="modal-close-inner-button"]';
+        const hadDialogBefore = Boolean(document.querySelector(MODAL_SEL));
+        const hasLoginButton = Boolean(
+          document.querySelector('[data-e2e="top-login-button"], [data-e2e="nav-login-button"]'),
+        );
         const isLoginHref = (href) =>
           /^\\/(?:login|signup|register|passport|auth|verify)(?:\\/|$)/i.test(String(href || '')) ||
           /^https?:\\/\\/[^/]+\\/(?:login|signup|register|passport|auth|verify)(?:\\/|$)/i.test(String(href || ''));
@@ -290,7 +296,9 @@ async function openProfileRoute(wc) {
         if (navProfile) {
           const h = hrefOf(navProfile);
           if (!loggedIn || !isLoginHref(h)) {
-            target = navProfile;
+            target = navProfile.matches('a, button, [role="button"]')
+              ? navProfile
+              : navProfile.querySelector('a[href], button, [role="button"]') || navProfile;
             href = h;
           }
         }
@@ -369,6 +377,8 @@ async function openProfileRoute(wc) {
           href,
           detectedPath,
           alreadyAtProfile,
+          hadDialogBefore,
+          hasLoginButton,
         };
       })()`,
       true,
@@ -382,34 +392,67 @@ async function openProfileRoute(wc) {
       reloadFreshProfile(wc);
     } else if (result?.clicked) {
       const clickedHref = String(result.href || '');
+      const absHref = clickedHref.startsWith('/')
+        ? `https://www.tiktok.com${clickedHref}`
+        : isTikTokUrl(clickedHref)
+          ? clickedHref
+          : '';
       const nextUrl = resolvedPath
         ? `https://www.tiktok.com${resolvedPath}`
-        : clickedHref.startsWith('/')
-          ? `https://www.tiktok.com${clickedHref}`
-          : isTikTokUrl(clickedHref)
-            ? clickedHref
-            : '';
-      logger.info('sidenav', 'clicked profile item', { hasResolvedPath: Boolean(resolvedPath) });
-      if (nextUrl && (!loggedIn || !isTikTokAuthUrl(nextUrl))) {
+        : profileRoute.isProfilePageUrl(absHref) || (!loggedIn && isTikTokAuthUrl(absHref))
+          ? absHref
+          : '';
+      logger.info('sidenav', 'clicked profile item', {
+        hasResolvedPath: Boolean(resolvedPath),
+        hasNextUrl: Boolean(nextUrl),
+      });
+      if ((nextUrl && (!loggedIn || !isTikTokAuthUrl(nextUrl))) || !loggedIn) {
         setTimeout(() => {
-          if (wc.isDestroyed()) return;
-          const nowUrl = wc.getURL();
-          if (nowUrl === currentUrl && nowUrl !== nextUrl) {
-            logger.info('sidenav', 'SPA profile click did not change URL, loading directly');
-            loadFreshProfileUrl(wc, nextUrl);
-          }
-        }, 260);
+          if (wc.isDestroyed() || wc.getURL() !== currentUrl) return;
+          wc.executeJavaScript(
+            'Boolean(document.querySelector(\'[role="dialog"], [aria-modal="true"], #loginContainer, [data-e2e="modal-close-inner-button"]\'))',
+            false,
+          )
+            .catch(() => false)
+            .then((modalOpen) => {
+              if (wc.isDestroyed() || wc.getURL() !== currentUrl) return;
+              if (modalOpen && (!result.hadDialogBefore || !loggedIn)) {
+                logger.info('sidenav', 'keeping login modal open after profile click');
+                return;
+              }
+              if (nextUrl && wc.getURL() !== nextUrl) {
+                logger.info('sidenav', 'SPA profile click did not change URL, loading directly');
+                loadFreshProfileUrl(wc, nextUrl);
+              } else if (!loggedIn && !isTikTokAuthUrl(wc.getURL())) {
+                logger.info('sidenav', 'not logged in after profile click, opening login');
+                wc.loadURL('https://www.tiktok.com/login').catch(() => {});
+              }
+            });
+        }, 320);
       }
     } else if (resolvedPath) {
       logger.info('sidenav', 'opening resolved profile URL directly');
       loadFreshProfileUrl(wc, `https://www.tiktok.com${resolvedPath}`);
     } else if (loggedIn) {
-      logger.info(
-        'sidenav',
-        'logged-in session without handle on current page, resolving via home',
-      );
-      profileRoute.setPendingRedirect(wc, true);
-      wc.loadURL(PROFILE_RESOLVE_URL).catch(() => {});
+      let currentPath = '';
+      try {
+        currentPath = new URL(currentUrl).pathname;
+      } catch {
+        currentPath = '';
+      }
+      const onFeedHome = /^\/(?:foryou)?\/?$/i.test(currentPath);
+      if (onFeedHome && result?.hasLoginButton) {
+        logger.info('sidenav', 'stale auth cookies on feed home, opening login');
+        profileRoute.clearKnownProfilePath(partition);
+        wc.loadURL('https://www.tiktok.com/login').catch(() => {});
+      } else {
+        logger.info(
+          'sidenav',
+          'logged-in session without handle on current page, resolving via home',
+        );
+        profileRoute.setPendingRedirect(wc, true);
+        wc.loadURL(PROFILE_RESOLVE_URL).catch(() => {});
+      }
     } else {
       logger.info('sidenav', 'not logged in, opening login');
       wc.loadURL('https://www.tiktok.com/login').catch(() => {});
@@ -467,12 +510,21 @@ async function openSideNavRoute(wc, key) {
     const result = await wc.executeJavaScript(
       `(() => {
         const key = ${JSON.stringify(key)};
+        const hadDialogBefore = Boolean(
+          document.querySelector(
+            '[role="dialog"], [aria-modal="true"], #loginContainer, [data-e2e="modal-close-inner-button"]',
+          ),
+        );
         const selectors = {
           foryou: ['[data-e2e="nav-foryou"]', 'a[href="/foryou"]', 'a[href="/"]'],
           explore: ['[data-e2e="nav-explore"]', 'a[href="/explore"]'],
           following: ['[data-e2e="nav-following"]', 'a[href="/following"]'],
           friends: ['[data-e2e="nav-friends"]', 'a[href="/friends"]'],
-          'short-drama': ['[data-e2e="nav-short-drama"]', 'a[href="/short-drama"]'],
+          'short-drama': [
+            '[data-e2e="nav-short-drama"]',
+            'a[href="/short-drama"]',
+            'a[href="/shortdrama"]',
+          ],
           live: ['[data-e2e="nav-live"]', 'a[href="/live"]'],
           upload: ['[data-e2e="nav-upload"]', 'a[href="/upload"]'],
           settings: ['a[href="/setting"]', 'a[href^="/setting"]'],
@@ -486,11 +538,11 @@ async function openSideNavRoute(wc, key) {
             break;
           }
         }
-        if (!target) return { clicked: false, href: '' };
+        if (!target) return { clicked: false, href: '', hadDialogBefore };
         const link = target.closest('a[href]') || target.querySelector('a[href]');
         const href = link ? link.getAttribute('href') || '' : '';
         target.click();
-        return { clicked: true, href };
+        return { clicked: true, href, hadDialogBefore };
       })()`,
       true,
     );
@@ -504,20 +556,44 @@ async function openSideNavRoute(wc, key) {
       const targetUrl = result.href.startsWith('/')
         ? `https://www.tiktok.com${result.href}`
         : result.href;
-      logger.info('sidenav', 'clicked SPA nav item', { key, href: result.href });
-      setTimeout(() => {
-        if (wc.isDestroyed()) return;
-        const nowUrl = wc.getURL();
-        if (nowUrl === currentUrl && nowUrl !== targetUrl) {
-          logger.info('sidenav', 'SPA click did not change URL, loading directly', {
-            key,
-            targetUrl,
-          });
-          wc.loadURL(targetUrl).catch((err) => {
-            logger.warn('sidenav', 'direct loadURL failed', { key, err: err?.message });
-          });
+      let isSameForYouRoute = false;
+      if (key === 'foryou') {
+        try {
+          const curPath = new URL(currentUrl).pathname;
+          const nextPath = new URL(targetUrl).pathname;
+          const isHome = (p) => p === '/' || /^\/foryou\/?$/i.test(p);
+          isSameForYouRoute = isHome(curPath) && isHome(nextPath);
+        } catch {
+          isSameForYouRoute = false;
         }
-      }, 260);
+      }
+      logger.info('sidenav', 'clicked SPA nav item', { key, href: result.href });
+      if (!isSameForYouRoute) {
+        setTimeout(() => {
+          if (wc.isDestroyed()) return;
+          const nowUrl = wc.getURL();
+          if (nowUrl !== currentUrl || nowUrl === targetUrl) return;
+          wc.executeJavaScript(
+            'Boolean(document.querySelector(\'[role="dialog"], [aria-modal="true"], #loginContainer, [data-e2e="modal-close-inner-button"]\'))',
+            false,
+          )
+            .catch(() => false)
+            .then((modalOpen) => {
+              if (wc.isDestroyed() || wc.getURL() !== currentUrl) return;
+              if (!result.hadDialogBefore && modalOpen) {
+                logger.info('sidenav', 'keeping modal open after SPA nav click', { key });
+                return;
+              }
+              logger.info('sidenav', 'SPA click did not change URL, loading directly', {
+                key,
+                targetUrl,
+              });
+              wc.loadURL(targetUrl).catch((err) => {
+                logger.warn('sidenav', 'direct loadURL failed', { key, err: err?.message });
+              });
+            });
+        }, 320);
+      }
     } else {
       logger.info('sidenav', 'clicked item without href', { key });
     }
@@ -561,11 +637,18 @@ function handleCommand(command, payload) {
       break;
     case 'reload':
       if (activeWc.isLoading()) activeWc.stop();
-      else if (profileRoute.isProfilePageUrl(activeWc.getURL())) reloadFreshProfile(activeWc);
+      else if (
+        activeWc === wc &&
+        (ctx.offline || /^chrome-error:/i.test(activeWc.getURL() || ''))
+      ) {
+        require('./view').retryLoad();
+      } else if (profileRoute.isProfilePageUrl(activeWc.getURL())) reloadFreshProfile(activeWc);
       else activeWc.reload();
       break;
     case 'hardReload':
-      activeWc.reloadIgnoringCache();
+      if (activeWc === wc && (ctx.offline || /^chrome-error:/i.test(activeWc.getURL() || ''))) {
+        require('./view').retryLoad();
+      } else activeWc.reloadIgnoringCache();
       break;
     case 'home':
       find.close({ focusView: false });
@@ -2052,6 +2135,15 @@ function handleCommand(command, payload) {
       // Открывается из панели и палитры: панель уступает место мастеру.
       setPanelOpen(false);
       welcome.open();
+      break;
+    case 'octoCrabPromoOpen':
+      octoCrab.open();
+      break;
+    case 'octoCrabPromoDismiss':
+      octoCrab.dismiss();
+      break;
+    case 'octoCrabPromoTelegram':
+      octoCrab.openTelegram();
       break;
     case 'stickerPanel':
       if (!ctx.htmlFullscreen && !ctx.pipActive && !ctx.barOnly) setPopover('stickers');

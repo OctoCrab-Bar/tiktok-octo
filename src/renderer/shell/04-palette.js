@@ -49,6 +49,7 @@ function paletteItems() {
     { label: 'Окти (ИИ-агент)', cmd: 'aiAgentDrawer', hint: 'Ctrl Shift A' },
     { label: 'Настройки ИИ-агента «Окти»', cmd: 'aiAgentPanel' },
     { label: 'Мастер настройки', cmd: 'welcomeOpen' },
+    { label: 'Анонс Octo Crab', cmd: 'octoCrabPromoOpen' },
     { label: 'Язык', cmd: 'languagePanel' },
     { label: 'Снимок кадра', cmd: 'screenshot', hint: 'Ctrl Shift S' },
     { label: 'Снимок с аннотацией', cmd: 'screenshotAnnotate' },

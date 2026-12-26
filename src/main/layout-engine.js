@@ -63,7 +63,8 @@ function createLayoutEngine(ctx) {
       ctx.panelOpen ||
       ctx.pluginsOpen ||
       ctx.pluginDialogOpen ||
-      ctx.appDialogOpen
+      ctx.appDialogOpen ||
+      ctx.octoCrabPromo.open
     ) {
       return 0;
     }
@@ -197,7 +198,8 @@ function createLayoutEngine(ctx) {
       ctx.pluginDialogOpen ||
       ctx.appDialogOpen ||
       ctx.barOnly ||
-      ctx.welcome.open;
+      ctx.welcome.open ||
+      ctx.octoCrabPromo.open;
     // Полноэкранный Octo-чат занимает всю область контента: ленту и вкладки прячем.
     const chatFullHidden = Boolean(ctx.chatOpen && ctx.chatFull && ctx.chatCustomUi !== false);
     const visible = !ctx.offline && !ctx.viewLoading && !overlayHidden && !chatFullHidden;
@@ -323,7 +325,8 @@ function createLayoutEngine(ctx) {
         ctx.pluginDialogOpen ||
         ctx.appDialogOpen ||
         ctx.barOnly ||
-        ctx.welcome.open;
+        ctx.welcome.open ||
+        ctx.octoCrabPromo.open;
       const useCustomChat = ctx.chatCustomUi !== false;
       const activeChatAlive = useCustomChat
         ? Boolean(ctx.customChatView && !ctx.customChatView.webContents?.isDestroyed())
@@ -488,7 +491,8 @@ function createLayoutEngine(ctx) {
         ctx.pluginDialogOpen ||
         ctx.appDialogOpen ||
         ctx.barOnly ||
-        ctx.welcome.open;
+        ctx.welcome.open ||
+        ctx.octoCrabPromo.open;
       const activeChatAlive = useCustomChat ? customChatAlive : chatAlive;
       const chatVisible = activeChatAlive && ctx.chatOpen && !overlayBlocked;
       const chatWidth = Math.min(ctx.chatWidth, chatWidthLimit(available));
@@ -516,6 +520,7 @@ function createLayoutEngine(ctx) {
         ctx.appDialogOpen ||
         ctx.barOnly ||
         ctx.welcome.open ||
+        ctx.octoCrabPromo.open ||
         (sb?.side !== 'left' && (ctx.popover === 'plugins' || ctx.popover === 'agent'));
       const sbVisible = sbAlive && !sbOverlayHidden && !chatFull;
       let sbWidth = 0;
@@ -697,6 +702,7 @@ function createLayoutEngine(ctx) {
           !ctx.appDialogOpen &&
           !ctx.barOnly &&
           !ctx.welcome.open &&
+          !ctx.octoCrabPromo.open &&
           !ctx.popover;
         pop.view.setVisible(popVisible);
         if (popVisible) {

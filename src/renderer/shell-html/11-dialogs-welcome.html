@@ -261,6 +261,181 @@
       </div>
     </div>
 
+    <div class="octo-crab-modal" id="octoCrabModal" hidden>
+      <div class="octo-crab-backdrop" id="octoCrabBackdrop" aria-hidden="true"></div>
+      <div
+        class="octo-crab-card"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="octoCrabTitle"
+        aria-describedby="octoCrabDesc"
+      >
+        <div class="octo-crab-hero">
+          <div class="octo-crab-deco octo-crab-deco--scallop" aria-hidden="true"></div>
+          <div class="octo-crab-deco octo-crab-deco--burst" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="octo-crab-close"
+            id="octoCrabClose"
+            title="Закрыть"
+            aria-label="Закрыть"
+          >
+            <svg
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            >
+              <path d="M6.4 6.4l7.2 7.2M13.6 6.4l-7.2 7.2" />
+            </svg>
+          </button>
+
+          <div class="octo-crab-hero-top">
+            <div class="octo-crab-emblem" aria-hidden="true">
+              <img
+                class="octo-crab-icon"
+                src="assets/octo-crab.png"
+                alt=""
+                width="68"
+                height="68"
+                draggable="false"
+              />
+            </div>
+            <div class="octo-crab-hero-copy">
+              <span class="octo-crab-badge">
+                <span class="octo-crab-badge-dot" aria-hidden="true"></span>
+                <span>Скоро релиз</span>
+              </span>
+              <h2 class="octo-crab-title" id="octoCrabTitle">Скоро выход Octo Crab</h2>
+            </div>
+          </div>
+
+          <p class="octo-crab-desc" id="octoCrabDesc">
+            Мы готовим новый клиент Octo Crab — ещё быстрее, легче и выразительнее. Подпишитесь на
+            наш Telegram-канал, чтобы первыми узнать дату выхода и попробовать ранние сборки.
+          </p>
+        </div>
+
+        <div class="octo-crab-highlights">
+          <div class="octo-crab-tile">
+            <span class="octo-crab-tile-icon octo-crab-tile-icon--clover" aria-hidden="true">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M11 2.5 4.5 11H10l-1 6.5L15.5 9H10l1-6.5Z" />
+              </svg>
+            </span>
+            <div class="octo-crab-tile-copy">
+              <span class="octo-crab-tile-title">Нативный клиент</span>
+              <span class="octo-crab-tile-sub">Быстрый и лёгкий</span>
+            </div>
+          </div>
+
+          <div class="octo-crab-tile">
+            <span class="octo-crab-tile-icon octo-crab-tile-icon--diamond" aria-hidden="true">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M10 2.5 12.2 7.8 17.5 10l-5.3 2.2L10 17.5l-2.2-5.3L2.5 10l5.3-2.2Z" />
+              </svg>
+            </span>
+            <div class="octo-crab-tile-copy">
+              <span class="octo-crab-tile-title">Свежий дизайн</span>
+              <span class="octo-crab-tile-sub" data-i18n-skip>MD3 Expressive</span>
+            </div>
+          </div>
+
+          <div class="octo-crab-tile">
+            <span class="octo-crab-tile-icon octo-crab-tile-icon--burst" aria-hidden="true">
+              <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M10 3a4.5 4.5 0 0 0-4.5 4.5v2.7L4 12.5h12l-1.5-2.3V7.5A4.5 4.5 0 0 0 10 3Z" />
+                <path d="M8.2 15a2 2 0 0 0 3.6 0" />
+              </svg>
+            </span>
+            <div class="octo-crab-tile-copy">
+              <span class="octo-crab-tile-title">Ранний доступ</span>
+              <span class="octo-crab-tile-sub">Анонсы в канале</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="octo-crab-tg-card">
+          <div class="octo-crab-tg-badge" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M21.5 4.2 10 13.7" />
+              <path d="M21.5 4.2 15 20.3l-4.9-6.6L3 10.6 21.5 4.2Z" />
+            </svg>
+          </div>
+          <div class="octo-crab-tg-copy">
+            <span class="octo-crab-tg-title">Вся информация в Telegram</span>
+            <p class="octo-crab-tg-sub">
+              Новости разработки, превью, дата релиза и первые сборки — только в нашем канале.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="octo-crab-handle-btn"
+            id="octoCrabHandleBtn"
+            title="https://t.me/tiktok_octo"
+            aria-label="Открыть канал https://t.me/tiktok_octo"
+            data-i18n-skip
+          >
+            @tiktok_octo
+          </button>
+        </div>
+
+        <div class="octo-crab-actions">
+          <button type="button" class="octo-crab-btn" id="octoCrabLaterBtn">Позже</button>
+          <button
+            type="button"
+            class="octo-crab-btn octo-crab-btn--primary"
+            id="octoCrabTelegramBtn"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M21.5 4.2 10 13.7" />
+              <path d="M21.5 4.2 15 20.3l-4.9-6.6L3 10.6 21.5 4.2Z" />
+            </svg>
+            <span>Открыть @tiktok_octo</span>
+          </button>
+        </div>
+
+        <p class="octo-crab-foot-note">Анонс всегда можно открыть снова в настройках.</p>
+      </div>
+    </div>
+
     <div class="comp-picker-highlight" id="compPickerHighlight" hidden>
       <span class="comp-picker-tag" id="compPickerTag" data-i18n-skip></span>
     </div>

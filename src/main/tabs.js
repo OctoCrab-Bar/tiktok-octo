@@ -508,6 +508,7 @@ function focusActiveIfReady() {
     ctx.pluginDialogOpen ||
     ctx.appDialogOpen ||
     ctx.welcome.open ||
+    ctx.octoCrabPromo?.open ||
     ctx.find.open ||
     ctx.barOnly
   ) {

@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="styles/settings-widgets.css" />
     <link rel="stylesheet" href="styles/sidenav.css" />
     <link rel="stylesheet" href="styles/welcome.css" />
+    <link rel="stylesheet" href="styles/octo-crab.css" />
     <link rel="stylesheet" href="styles/theme-editor.css" />
     <link rel="stylesheet" href="styles/ui-custom-runtime.css" />
     <link rel="stylesheet" href="styles/agent.css" />
@@ -111,6 +112,45 @@
         </header>
 
         <div class="panel-body" id="panelBody">
+          <aside class="octo-crab-banner" id="settingsOctoCrabBanner" aria-label="Новый клиент Octo Crab">
+            <div class="octo-crab-banner-icon-wrap" aria-hidden="true">
+              <img
+                class="octo-crab-banner-icon"
+                src="assets/octo-crab.png"
+                alt=""
+                width="46"
+                height="46"
+                draggable="false"
+              />
+            </div>
+            <div class="octo-crab-banner-copy">
+              <div class="octo-crab-banner-head">
+                <span class="octo-crab-banner-pill">Скоро</span>
+                <span class="octo-crab-banner-title">Новый клиент Octo Crab</span>
+              </div>
+              <span class="octo-crab-banner-sub"
+                >Все новости и дата выхода — в @tiktok_octo</span
+              >
+            </div>
+            <div class="octo-crab-banner-actions">
+              <button
+                type="button"
+                class="octo-crab-banner-btn"
+                id="btnOctoCrabBannerOpen"
+                data-cmd="octoCrabPromoOpen"
+              >
+                Подробнее
+              </button>
+              <button
+                type="button"
+                class="octo-crab-banner-btn octo-crab-banner-btn--accent"
+                id="btnOctoCrabBannerTelegram"
+                data-cmd="octoCrabPromoTelegram"
+              >
+                Telegram
+              </button>
+            </div>
+          </aside>
           <p
             class="panel-empty panel-empty--search"
             id="panelNoResults"
@@ -143,6 +183,7 @@
     <script src="atmosphere.js"></script>
     <script src="md3-select.js"></script>
     <script src="welcome.js"></script>
+    <script src="octo-crab.js"></script>
     <script src="plugins.js"></script>
     <script src="app-dialog.js"></script>
     <script src="ui-custom-core.js"></script>

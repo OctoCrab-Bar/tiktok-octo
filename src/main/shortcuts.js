@@ -67,6 +67,7 @@ function handleShortcut(event, input) {
     if (require('./context-menu').isOpen()) return run(() => require('./context-menu').close());
     if (ctx.appDialogOpen) return run(() => require('./dialogs').cancelActive());
     if (ctx.pluginDialogOpen) return run(() => plugins.cancelDialog());
+    if (ctx.octoCrabPromo?.open) return run(() => handleCommand('octoCrabPromoDismiss'));
     if (ctx.paletteOpen) return run(() => handleCommand('palette'));
     if (ctx.find.open) return run(() => handleCommand('findClose'));
     if (require('./plugins/panel-window').isPopoverOpen()) {
@@ -94,7 +95,7 @@ function handleShortcut(event, input) {
   }
 
   // Модальные диалоги и мастер первого запуска не должны пропускать глобальные хоткеи.
-  if (ctx.welcome?.open || ctx.appDialogOpen || ctx.pluginDialogOpen) {
+  if (ctx.welcome?.open || ctx.appDialogOpen || ctx.pluginDialogOpen || ctx.octoCrabPromo?.open) {
     return undefined;
   }
 

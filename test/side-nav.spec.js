@@ -411,6 +411,37 @@ test('кастомное левое меню навигации: поиск, р�
         gridAttr: null,
         colsInFirstRow: 3,
       });
+
+    // 9. Сайдбар с обфусцированными классами (без DivSideNavContainer/nav/aside),
+    // смонтированный вместе с карточкой ленты, сразу скрывается.
+    await site.evaluate(() => {
+      document.body.innerHTML = `
+        <div id="app">
+          <div id="hashedShell" style="display:flex;width:100vw;height:600px;">
+            <div id="hashedSide" class="css-abc123" style="width:240px;height:600px;flex-shrink:0;">
+              <a data-e2e="nav-foryou" href="/">Рекомендации</a>
+              <a data-e2e="nav-explore" href="/explore">Смотреть</a>
+              <a data-e2e="nav-profile" href="/@">Профиль</a>
+            </div>
+            <div data-e2e="recommend-list-item-container" style="flex:1;height:600px;">feed</div>
+          </div>
+        </div>
+      `;
+    });
+
+    await expect
+      .poll(() =>
+        site.evaluate(() => {
+          const el = document.getElementById('hashedSide');
+          return {
+            hiddenByAttr:
+              el?.getAttribute('data-octo-native-sidenav') === '1' ||
+              el?.getAttribute('data-octo-md3-surface') === 'sidenav',
+            display: el ? getComputedStyle(el).display : null,
+          };
+        }),
+      )
+      .toEqual({ hiddenByAttr: true, display: 'none' });
   } finally {
     if (app) await app.close();
     fs.rmSync(userData, { recursive: true, force: true });

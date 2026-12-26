@@ -1,11 +1,11 @@
-import { BADGE_ICON_MAP, findBadgeIconByCustomEmojiId, tgEmoji } from './emojis.js';
 import {
   badgeEntryKey,
-  moveBadgeToTopOnGitHub,
-  removeBadgeByMatchOnGitHub,
-  removeBadgeOnGitHub,
-  upsertBadgeOnGitHub,
-} from './github.js';
+  moveBadgeToTop,
+  removeBadge,
+  removeBadgeByMatch,
+  upsertBadge,
+} from './badges-store.js';
+import { BADGE_ICON_MAP, findBadgeIconByCustomEmojiId, tgEmoji } from './emojis.js';
 import { appendAuditLog } from './staff.js';
 import { findUserIdByTikTokHandle, getUser, listAllKeys, saveUser } from './storage.js';
 import { sendMessage } from './telegram.js';
@@ -356,7 +356,7 @@ export function addEntryToUserWardrobe(user, entry, resolvedMeta = {}, { expires
 }
 
 /**
- * Выдаёт бейдж в badges.json на GitHub и синхронизирует профиль в боте.
+ * Выдаёт бейдж в D1-хранилище и синхронизирует профиль в боте.
  */
 export async function grantBadgeAndSync({
   env,
@@ -371,10 +371,7 @@ export async function grantBadgeAndSync({
   durationMs = 0,
   grantedBy = null,
 }) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
-  const res = await upsertBadgeOnGitHub({
-    repo,
-    token: env.GITHUB_TOKEN,
+  const res = await upsertBadge({
     kv: env.BOT_KV,
     handle,
     role,
@@ -425,7 +422,7 @@ export async function grantBadgeAndSync({
     await sendMessage(
       env.BOT_TOKEN,
       ownerId,
-      `${tgEmoji('star', '⭐')} На профиль @${escapeHtml(res.handle)} надет значок <b>${escapeHtml(res.title)}</b>${escapeHtml(ttlText)} — он уже отправлен в репозиторий TikTok Octo!`,
+      `${tgEmoji('star', '⭐')} На профиль @${escapeHtml(res.handle)} надет значок <b>${escapeHtml(res.title)}</b>${escapeHtml(ttlText)} — он уже опубликован в TikTok Octo!`,
     ).catch(() => {});
   }
 
@@ -433,21 +430,18 @@ export async function grantBadgeAndSync({
 }
 
 /**
- * Снимает истёкшие временные значки из badges.json и уведомляет владельцев.
+ * Снимает истёкшие временные значки из D1-хранилища и уведомляет владельцев.
  */
 export async function processExpiredBadges(env) {
   const kv = env?.BOT_KV;
-  if (!kv || !env?.GITHUB_TOKEN) return 0;
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
+  if (!kv) return 0;
   const records = await listTempBadges(kv);
   const now = Date.now();
   let removedCount = 0;
 
   for (const rec of records) {
     if (!rec.expiresAt || now < Number(rec.expiresAt)) continue;
-    const res = await removeBadgeByMatchOnGitHub({
-      repo,
-      token: env.GITHUB_TOKEN,
+    const res = await removeBadgeByMatch({
       kv,
       handle: rec.handle,
       matchEntry: rec.entry,
@@ -502,10 +496,7 @@ export async function processExpiredBadges(env) {
  * Перемещает значок на 1-е место (главный) и обновляет профиль владельца в боте.
  */
 export async function moveBadgeToTopAndSync({ env, handle, index }) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
-  const res = await moveBadgeToTopOnGitHub({
-    repo,
-    token: env.GITHUB_TOKEN,
+  const res = await moveBadgeToTop({
     kv: env.BOT_KV,
     handle,
     index,
@@ -532,13 +523,10 @@ export async function moveBadgeToTopAndSync({ env, handle, index }) {
 }
 
 /**
- * Снимает бейдж (или конкретный индекс) из badges.json на GitHub и обновляет профиль в боте.
+ * Снимает бейдж (или конкретный индекс) из D1-хранилища и обновляет профиль в боте.
  */
 export async function ungrantBadgeAndSync({ env, handle, index = null }) {
-  const repo = env.GITHUB_REPO || 'octomood/tiktok-octo';
-  const res = await removeBadgeOnGitHub({
-    repo,
-    token: env.GITHUB_TOKEN,
+  const res = await removeBadge({
     kv: env.BOT_KV,
     handle,
     index,
